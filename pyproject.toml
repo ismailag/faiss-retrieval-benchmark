@@ -12,6 +12,9 @@ dependencies = [
     "matplotlib>=3.9",
 ]
 
+[project.scripts]
+vecbench = "vecbench.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.3",
