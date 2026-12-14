@@ -169,7 +169,7 @@ def _recall_latency_figure(result: BenchmarkResult, theme: Theme) -> Figure:
         theme,
         height,
         f"Recall@{k} against single-query latency",
-        "Each line sweeps efSearch for one HNSW build; higher and further left is better.",
+        "Each line is one HNSW build; efSearch rises from left to right. Up and left is better.",
         _footer(result),
     )
     bottom, plot_height = _plot_area(height)
@@ -197,17 +197,17 @@ def _recall_latency_figure(result: BenchmarkResult, theme: Theme) -> Figure:
         )
 
     first = hnsw[0].searches
-    for case, offset, align in ((first[0], (6, -12), "left"), (first[-1], (-6, 7), "right")):
-        ax.annotate(
-            f"efSearch {case.ef_search}",
-            (case.latency_us.p50.median, case.recall_at_k.median),
-            xytext=offset,
-            textcoords="offset points",
-            ha=align,
-            va="center",
-            color=theme.ink_secondary,
-            fontsize=8,
-        )
+    # Label only the low end of one sweep: the high ends crowd together near recall 1.0.
+    ax.annotate(
+        f"efSearch {first[0].ef_search}",
+        (first[0].latency_us.p50.median, first[0].recall_at_k.median),
+        xytext=(6, -12),
+        textcoords="offset points",
+        ha="left",
+        va="center",
+        color=theme.ink_secondary,
+        fontsize=8,
+    )
 
     flat = _flat(result)
     ax.errorbar(
