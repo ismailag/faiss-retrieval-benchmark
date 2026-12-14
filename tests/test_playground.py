@@ -92,3 +92,7 @@ def test_defaults_lie_within_limits() -> None:
     for name, bounds in LIMITS.items():
         assert bounds.min <= DEFAULTS[name] <= bounds.max, name
     assert DEFAULTS["ef_search"] >= DEFAULTS["k"]
+
+
+def test_k_limit_never_exceeds_the_smallest_dataset() -> None:
+    assert LIMITS["k"].max <= LIMITS["n_points"].min
