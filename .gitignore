@@ -1,0 +1,21 @@
+# Personal, machine-specific Claude Code instructions
+CLAUDE.local.md
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# Frontend
+node_modules/
+frontend/dist/
+
+# Benchmark scratch output (published results live in results/ and docs/)
+*.faissindex
