@@ -1,13 +1,16 @@
 """Command line entry point: ``vecbench <command>``."""
 
 import argparse
+import json
 import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
 
+import uvicorn
 from pydantic import ValidationError
 
+from vecbench.api import create_app
 from vecbench.bench import (
     PRESETS,
     BenchConfig,
@@ -66,6 +69,21 @@ def _report(args: argparse.Namespace) -> int:
     return _render(result, args)
 
 
+def _serve(args: argparse.Namespace) -> int:
+    uvicorn.run(create_app(results_path=args.results), host=args.host, port=args.port)
+    return 0
+
+
+def _openapi(args: argparse.Namespace) -> int:
+    schema = create_app(results_path=DEFAULT_RESULT).openapi()
+    text = json.dumps(schema, indent=2, sort_keys=True) + "\n"
+    if args.out is None:
+        sys.stdout.write(text)
+    else:
+        args.out.write_text(text)
+    return 0
+
+
 def _add_report_paths(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--charts", type=Path, default=DEFAULT_CHARTS, help="SVG output folder")
     parser.add_argument("--readme", type=Path, default=DEFAULT_README, help="README to update")
@@ -89,6 +107,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     report.add_argument("--result", type=Path, default=DEFAULT_RESULT)
     _add_report_paths(report)
     report.set_defaults(handler=_report)
+
+    serve = commands.add_parser("serve", help="serve the API (and the web app, once built)")
+    serve.add_argument("--host", default="127.0.0.1", help="interface to listen on")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--results", type=Path, default=DEFAULT_RESULT, help="benchmark JSON")
+    serve.set_defaults(handler=_serve)
+
+    openapi = commands.add_parser("openapi", help="print the API's OpenAPI schema as JSON")
+    openapi.add_argument("--out", type=Path, help="write to this file instead of stdout")
+    openapi.set_defaults(handler=_openapi)
 
     args = parser.parse_args(argv)
     code: int = args.handler(args)

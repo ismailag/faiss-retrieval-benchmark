@@ -87,4 +87,11 @@ uv run vecbench bench --preset smoke --out /tmp/smoke.json   # sanity run, a few
 uv run vecbench bench --preset full --report                 # regenerates every published result and chart
 ```
 
+API (local only, listens on 127.0.0.1):
+
+```bash
+uv run vecbench serve                  # http://127.0.0.1:8000
+uv run vecbench openapi --out /tmp/openapi.json
+```
+
 Run the full benchmark on a committed, clean tree (the result records the commit and whether tracked files had changes) and on a quiet machine.

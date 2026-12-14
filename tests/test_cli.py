@@ -1,4 +1,6 @@
+import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -75,6 +77,28 @@ def test_report_without_result_file_exits_2(
 
     assert code == 2
     assert "vecbench bench" in capsys.readouterr().err
+
+
+def test_openapi_prints_the_api_schema(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["openapi"]) == 0
+
+    schema = json.loads(capsys.readouterr().out)
+    assert "/api/playground/search" in schema["paths"]
+
+
+def test_openapi_writes_a_file(tmp_path: Path) -> None:
+    out = tmp_path / "openapi.json"
+
+    assert main(["openapi", "--out", str(out)]) == 0
+    assert "/api/benchmark" in json.loads(out.read_text())["paths"]
+
+
+def test_serve_listens_on_localhost_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr("vecbench.cli.uvicorn.run", lambda app, **kwargs: calls.append(kwargs))
+
+    assert main(["serve"]) == 0
+    assert calls == [{"host": "127.0.0.1", "port": 8000}]
 
 
 def test_bench_rejects_unknown_preset(tmp_path: Path) -> None:

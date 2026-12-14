@@ -86,6 +86,20 @@ uv run vecbench bench --preset full --report                  # the published ru
 
 `bench --preset full --report` writes `results/benchmark.json`, the charts in `docs/charts/` and the block between the results markers in this README. `uv run vecbench report` redraws the charts and the README block from an existing result file.
 
+## API
+
+`uv run vecbench serve` starts the API on `http://127.0.0.1:8000` (FastAPI's interactive docs at `/docs` load Swagger UI from a public CDN). It is a local, single-user demo: there is no authentication, and it listens on localhost unless you pass `--host`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/health` | Status, FAISS and NumPy versions, FAISS threads per request |
+| `GET /api/playground/config` | Default values and limits for every playground parameter |
+| `GET /api/playground/points` | The seeded 2-D points of a playground dataset |
+| `POST /api/playground/search` | One clicked query, searched with exact (`IndexFlatL2`) and HNSW indexes on the same points: both neighbor lists, matched, missed and incorrect ids, recall, timing |
+| `GET /api/benchmark` | The published result file, validated |
+
+The playground works in **2-D with Euclidean distance**, so that "near on screen" means "near in the search". It is for intuition only: in 2-D, HNSW rarely misses unless `M` and `efConstruction` are very small, while at 128 dimensions the same index misses far more often (see "Results"). Each request builds its own indexes on one FAISS thread; limits on every parameter keep a request under about half a second on the reference laptop.
+
 ## Exact versus approximate search
 
 **Exact search** compares the query with every stored vector. With cosine similarity on normalized vectors that is one dot product per vector: 100,000 × 128 multiply-adds per query here. It always finds the true nearest neighbors, and its cost grows linearly with the collection.
@@ -124,7 +138,9 @@ src/vecbench/
   metrics.py    recall@k, latency percentiles, run summaries
   bench.py      benchmark protocol and the result file format
   report.py     charts and the README results block
-  cli.py        vecbench bench | report
+  playground.py 2-D exact versus HNSW comparison for one query
+  api.py        FastAPI app: playground and benchmark endpoints
+  cli.py        vecbench bench | report | serve | openapi
 tests/          pytest suite (synthetic data, fixed seeds, no timing assertions)
 results/        published benchmark result (JSON)
 docs/           methodology and generated charts
