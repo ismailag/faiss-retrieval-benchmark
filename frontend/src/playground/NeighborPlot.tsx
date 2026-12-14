@@ -1,0 +1,201 @@
+import type { ECharts, EChartsCoreOption } from "echarts/core";
+import { useMemo, useRef } from "react";
+import type { PointsResponse, SearchResponse } from "../api";
+import type { Palette } from "../theme";
+import { useChart } from "../useChart";
+
+type Point = [number, number];
+
+export interface Extent {
+  min: number;
+  max: number;
+}
+
+/** A square extent around all points, so both axes share one scale and circles stay round. */
+export function squareExtent(points: Point[]): Extent {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const half = (Math.max(x1 - x0, y1 - y0) / 2) * 1.08;
+  const center = (x0 + x1 + y0 + y1) / 4;
+  return { min: center - half, max: center + half };
+}
+
+interface Marker {
+  value: Point;
+  id: number;
+  rank: number;
+  distance: number;
+  status: string;
+}
+
+const PLUS = "path://M-1,-9H1V-1H9V1H1V9H-1V1H-9V-1H-1Z";
+
+function circle(center: Point, radius: number): Point[] {
+  return Array.from({ length: 73 }, (_, i) => {
+    const angle = (i / 72) * 2 * Math.PI;
+    return [center[0] + radius * Math.cos(angle), center[1] + radius * Math.sin(angle)];
+  });
+}
+
+export function NeighborPlot({
+  mode,
+  points,
+  result,
+  extent,
+  palette,
+  onPick,
+}: {
+  mode: "exact" | "approx";
+  points: PointsResponse;
+  result: SearchResponse | undefined;
+  extent: Extent;
+  palette: Palette;
+  onPick: (query: Point) => void;
+}) {
+  const pick = useRef(onPick);
+  pick.current = onPick;
+
+  const option = useMemo((): EChartsCoreOption => {
+    const at = (id: number): Point => points.points[id] ?? [Number.NaN, Number.NaN];
+    const markers = (
+      ids: number[],
+      list: { ids: number[]; distances: number[] },
+      status: string,
+    ): Marker[] =>
+      ids.map((id) => {
+        const rank = list.ids.indexOf(id);
+        return { value: at(id), id, rank: rank + 1, distance: list.distances[rank] ?? Number.NaN, status };
+      });
+
+    const axis = {
+      type: "value",
+      min: extent.min,
+      max: extent.max,
+      axisLine: { lineStyle: { color: palette.axis } },
+      axisLabel: { color: palette.ink2, formatter: (v: number) => v.toFixed(1) },
+      splitLine: { lineStyle: { color: palette.grid } },
+    };
+    const ring = (color: string) => ({
+      color: "transparent",
+      borderColor: color,
+      borderWidth: 2,
+    });
+
+    const series: object[] = [
+      {
+        name: "points",
+        type: "scatter",
+        data: points.points,
+        symbolSize: 3,
+        large: true,
+        largeThreshold: 2000,
+        silent: true,
+        itemStyle: { color: palette.point },
+        z: 1,
+      },
+    ];
+    if (result) {
+      const radius = result.exact.distances[result.exact.distances.length - 1] ?? 0;
+      series.push({
+        name: `distance of the k-th true neighbor`,
+        type: "line",
+        data: circle(result.query, radius),
+        showSymbol: false,
+        silent: true,
+        lineStyle: { color: palette.ink2, width: 1 },
+        z: 2,
+      });
+      if (mode === "exact") {
+        series.push({
+          name: "exact neighbor",
+          type: "scatter",
+          data: markers(result.exact.ids, result.exact, "exact neighbor"),
+          symbolSize: 11,
+          itemStyle: ring(palette.series[0]),
+          z: 3,
+        });
+      } else {
+        series.push(
+          {
+            name: "correct",
+            type: "scatter",
+            data: markers(result.matched_ids, result.approx, "correct"),
+            symbolSize: 9,
+            itemStyle: { color: palette.good, borderColor: palette.surface, borderWidth: 1.5 },
+            z: 4,
+          },
+          {
+            name: "incorrect",
+            type: "scatter",
+            symbol: "diamond",
+            data: markers(result.incorrect_ids, result.approx, "incorrect: not a true neighbor"),
+            symbolSize: 11,
+            itemStyle: { color: palette.critical, borderColor: palette.surface, borderWidth: 1.5 },
+            z: 4,
+          },
+          {
+            name: "missed",
+            type: "scatter",
+            data: markers(result.missed_ids, result.exact, "missed: true neighbor not returned"),
+            symbolSize: 12,
+            itemStyle: ring(palette.warning),
+            z: 3,
+          },
+        );
+      }
+      series.push({
+        name: "query",
+        type: "scatter",
+        symbol: PLUS,
+        data: [result.query],
+        symbolSize: 16,
+        silent: true,
+        itemStyle: { color: palette.ink },
+        z: 5,
+      });
+    }
+
+    const legendNames =
+      mode === "exact" ? ["exact neighbor", "query"] : ["correct", "incorrect", "missed", "query"];
+    return {
+      animation: false,
+      backgroundColor: "transparent",
+      grid: { left: 44, right: 16, top: 16, bottom: 44 },
+      xAxis: axis,
+      yAxis: axis,
+      legend: {
+        data: legendNames,
+        bottom: 0,
+        textStyle: { color: palette.ink2 },
+        itemWidth: 12,
+        itemHeight: 12,
+      },
+      tooltip: {
+        trigger: "item",
+        backgroundColor: palette.surface,
+        borderColor: palette.axis,
+        textStyle: { color: palette.ink },
+        formatter: (params: { data?: Partial<Marker> }) => {
+          const d = params.data;
+          if (!d || d.id === undefined) return "";
+          const rank = d.rank && d.rank > 0 ? ` · rank ${d.rank}` : "";
+          return `id ${d.id}${rank}<br/>distance ${d.distance?.toFixed(4)}<br/>${d.status}`;
+        },
+      },
+      series,
+    };
+  }, [mode, points, result, extent, palette]);
+
+  const element = useChart(option, (chart: ECharts) => {
+    chart.getZr().on("click", (event) => {
+      const pixel = [event.offsetX, event.offsetY];
+      if (!chart.containPixel({ gridIndex: 0 }, pixel)) return;
+      const value = chart.convertFromPixel({ gridIndex: 0 }, pixel) as number[];
+      const [x, y] = value;
+      if (x !== undefined && y !== undefined) pick.current([x, y]);
+    });
+  });
+
+  return <div ref={element} className="plot" role="img" aria-label={`${mode} search plot`} />;
+}
