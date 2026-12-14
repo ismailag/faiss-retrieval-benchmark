@@ -1,0 +1,138 @@
+from pathlib import Path
+
+import pytest
+
+from vecbench.bench import BenchConfig, BenchmarkResult, DatasetConfig, run_benchmark
+from vecbench.report import BLOCK_END, BLOCK_START, render_report
+from vecbench.search import HnswParams
+
+README = f"""# Title
+
+Intro text that must survive.
+
+{BLOCK_START}
+old numbers that must disappear
+{BLOCK_END}
+
+Closing text that must survive.
+"""
+
+
+@pytest.fixture(scope="module")
+def result() -> BenchmarkResult:
+    config = BenchConfig(
+        preset="test",
+        dataset=DatasetConfig(n_base=300, n_queries=20, dim=8, n_clusters=3, spread=0.5, seed=2),
+        k=5,
+        runs=5,
+        hnsw=[HnswParams(m=8, ef_construction=20), HnswParams(m=4, ef_construction=10)],
+        ef_search=[5, 40],
+        build_threads=1,
+        search_threads=1,
+    )
+    return run_benchmark(config)
+
+
+@pytest.fixture
+def readme(tmp_path: Path) -> Path:
+    path = tmp_path / "README.md"
+    path.write_text(README)
+    return path
+
+
+def block_of(text: str) -> str:
+    return text.split(BLOCK_START, 1)[1].split(BLOCK_END, 1)[0]
+
+
+def test_report_writes_light_and_dark_charts(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    charts = tmp_path / "docs" / "charts"
+
+    written = render_report(result, charts_dir=charts, readme=readme)
+
+    names = sorted(p.name for p in written if p.suffix == ".svg")
+    assert names == [
+        "build_cost-dark.svg",
+        "build_cost-light.svg",
+        "recall_latency-dark.svg",
+        "recall_latency-light.svg",
+    ]
+    for name in names:
+        assert "<svg" in (charts / name).read_text()
+
+
+def test_report_replaces_only_the_results_block(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    render_report(result, charts_dir=tmp_path / "docs" / "charts", readme=readme)
+
+    text = readme.read_text()
+    assert text.startswith("# Title\n\nIntro text that must survive.\n\n")
+    assert text.endswith("\n\nClosing text that must survive.\n")
+    assert "old numbers" not in text
+    assert text.count(BLOCK_START) == 1
+    assert text.count(BLOCK_END) == 1
+
+
+def test_report_block_embeds_charts_and_tables(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    render_report(result, charts_dir=tmp_path / "docs" / "charts", readme=readme)
+
+    block = block_of(readme.read_text())
+    assert 'srcset="docs/charts/recall_latency-dark.svg"' in block
+    assert 'src="docs/charts/recall_latency-light.svg"' in block
+    assert 'src="docs/charts/build_cost-light.svg"' in block
+    flat_row = next(
+        line for line in block.splitlines() if line.startswith("| Flat (exact) | \N{EN DASH}")
+    )
+    assert "| 1.000 (1.000\N{EN DASH}1.000) |" in flat_row
+    assert "| HNSW M=4 efC=10 | 5 |" in block
+    assert "300 vectors" in block
+    assert result.environment.cpu_model in block
+
+
+def test_report_headline_names_fastest_setting_above_target(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    render_report(result, charts_dir=tmp_path / "docs" / "charts", readme=readme)
+
+    assert "At recall@5 ≥ 0.95, the fastest HNSW setting is" in block_of(readme.read_text())
+
+
+def test_report_headline_when_no_setting_reaches_target(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    data = result.model_dump()
+    for index in data["indexes"][1:]:
+        for case in index["searches"]:
+            case["recall_at_k"] = {"median": 0.5, "min": 0.5, "max": 0.5, "values": [0.5] * 5}
+    weak = BenchmarkResult.model_validate(data)
+
+    render_report(weak, charts_dir=tmp_path / "docs" / "charts", readme=readme)
+
+    assert "No HNSW setting reached recall@5 ≥ 0.95" in block_of(readme.read_text())
+
+
+def test_report_output_is_reproducible(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    charts = tmp_path / "docs" / "charts"
+    render_report(result, charts_dir=charts, readme=readme)
+    first = {p.name: p.read_bytes() for p in charts.iterdir()} | {"README": readme.read_bytes()}
+
+    render_report(result, charts_dir=charts, readme=readme)
+    second = {p.name: p.read_bytes() for p in charts.iterdir()} | {"README": readme.read_bytes()}
+
+    assert first == second
+
+
+def test_report_rejects_readme_without_markers(result: BenchmarkResult, tmp_path: Path) -> None:
+    readme = tmp_path / "README.md"
+    readme.write_text("# No markers here\n")
+
+    with pytest.raises(ValueError, match="marker"):
+        render_report(result, charts_dir=tmp_path / "charts", readme=readme)
+
+    assert readme.read_text() == "# No markers here\n"
