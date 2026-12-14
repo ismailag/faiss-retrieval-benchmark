@@ -5,6 +5,7 @@
 - **Reproducible:** seeded synthetic data, fixed thread counts, 5 alternating runs per case, one command rebuilds every number and chart below.
 - **Honest numbers:** recall@10 against exact ground truth next to every speed number; medians with min–max ranges; validity checks on every timed search.
 - **Explained:** each headline names what limits it (distance computations per query), not only how fast it is.
+- **Interactive:** a web app with a 2-D playground (click anywhere, see exact and HNSW neighbors side by side, including the ones HNSW misses) and a dashboard of the measured results. Every search in it is a real FAISS search.
 
 ## Results
 
@@ -75,16 +76,54 @@
 
 ## Quick start
 
-Requirements: Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and a CPU. No GPU, no paid services, no downloads: the data is generated.
+Requirements: Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Node.js 20.19 or later, and a CPU. No GPU, no paid services, no downloads: the data is generated.
+
+Run the web app:
 
 ```bash
-uv sync --locked                                              # install pinned dependencies
+uv sync --locked                                  # Python dependencies (pinned)
+(cd frontend && npm ci && npm run build)          # build the web app once
+uv run vecbench serve                             # then open http://127.0.0.1:8000
+```
+
+Tests and benchmark:
+
+```bash
 uv run pytest                                                 # run the test suite
 uv run vecbench bench --preset smoke --out /tmp/smoke.json    # quick sanity run, a few seconds
 uv run vecbench bench --preset full --report                  # the published run (see "Results")
 ```
 
+For frontend development, run `uv run vecbench serve` and, in a second terminal, `cd frontend && npm run dev`; Vite serves the app on `http://localhost:5173` and forwards `/api` to the API.
+
 `bench --preset full --report` writes `results/benchmark.json`, the charts in `docs/charts/` and the block between the results markers in this README. `uv run vecbench report` redraws the charts and the README block from an existing result file.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph engine["Python package: vecbench"]
+        datasets["datasets.py<br/>seeded clustered vectors"]
+        search["search.py<br/>FAISS indexes, validated search"]
+        metrics["metrics.py<br/>recall@k, percentiles"]
+        bench["bench.py<br/>benchmark protocol"]
+        report["report.py<br/>SVG charts, README block"]
+        playground["playground.py<br/>2-D exact vs HNSW"]
+        api["api.py<br/>FastAPI"]
+        datasets --> bench & playground
+        search --> bench & playground
+        metrics --> bench & playground
+        playground --> api
+    end
+    result[("results/benchmark.json")]
+    web["frontend/<br/>React + ECharts:<br/>playground, dashboard"]
+    bench -- "vecbench bench (only writer)" --> result
+    result --> report
+    result -- read --> api
+    api -- "/api + built web app" --> web
+```
+
+The benchmark runs only from the command line, in its own process, and is the only writer of the result file; the API and the report only read it. The API is stateless: each playground request builds its own indexes from a seed, so requests share nothing. The frontend's request and response types are generated from the API's OpenAPI schema, and CI fails if they drift apart.
 
 ## API
 
@@ -141,6 +180,7 @@ src/vecbench/
   playground.py 2-D exact versus HNSW comparison for one query
   api.py        FastAPI app: playground and benchmark endpoints
   cli.py        vecbench bench | report | serve | openapi
+frontend/       React + TypeScript web app (Vite, ECharts); src/api-schema.gen.ts is generated
 tests/          pytest suite (synthetic data, fixed seeds, no timing assertions)
 results/        published benchmark result (JSON)
 docs/           methodology and generated charts
