@@ -115,6 +115,17 @@ def test_report_headline_when_no_setting_reaches_target(
     assert "No HNSW setting reached recall@5 ≥ 0.95" in block_of(readme.read_text())
 
 
+def test_report_explains_what_limits_each_index(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    render_report(result, charts_dir=tmp_path / "docs" / "charts", readme=readme)
+
+    block = block_of(readme.read_text())
+    assert "reads all 0.0 MB of vectors for every query" in block
+    assert "GB/s" in block
+    assert "for HNSW" in block
+
+
 def test_report_output_is_reproducible(
     result: BenchmarkResult, readme: Path, tmp_path: Path
 ) -> None:

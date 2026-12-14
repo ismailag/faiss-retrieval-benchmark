@@ -365,6 +365,29 @@ def _headline(result: BenchmarkResult) -> str:
     return text
 
 
+def _limiters(result: BenchmarkResult) -> str:
+    flat = _flat(result)
+    raw_mb = result.raw_vector_bytes / 1e6
+    gb_per_s = result.raw_vector_bytes / (flat.latency_us.p50.median * 1e-6) / 1e9
+
+    def batch_gain(case: SearchCase) -> float:
+        """Batch QPS relative to the single-query rate (1 / mean latency)."""
+        return case.qps.median * case.latency_us.mean.median * 1e-6
+
+    hnsw_gains = [batch_gain(c) for i in result.indexes if i.kind == "hnsw" for c in i.searches]
+    return (
+        f"**What limits each index.** Exact search reads all {raw_mb:.1f} MB of vectors for "
+        f"every query; at the median single-query latency that is {gb_per_s:.1f} GB/s, "
+        "consistent with a memory-bandwidth bound on one core. HNSW is bound by the distances "
+        "it computes and the scattered memory reads behind them: its latency rises with the "
+        "distance computations per query in the table. Batching shows the difference: one "
+        f"call with all {result.config.dataset.n_queries:,} queries gives "
+        f"{batch_gain(flat):.1f}{TIMES} the single-query rate for exact search, because the "
+        "matrix multiply reuses each loaded vector across queries, but "
+        f"{min(hnsw_gains):.1f}{TIMES}{DASH}{max(hnsw_gains):.1f}{TIMES} for HNSW."
+    )
+
+
 def _picture(charts_rel: str, name: str, alt: str) -> str:
     return (
         "<picture>\n"
@@ -445,6 +468,8 @@ def _block(result: BenchmarkResult, charts_rel: str) -> str:
         ),
         "",
         _picture(charts_rel, "build_cost", "Build time and index size for each index"),
+        "",
+        _limiters(result),
         "",
         _setup(result),
         "",
