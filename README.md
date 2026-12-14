@@ -75,7 +75,7 @@
 
 ## Quick start
 
-Requirements: Python 3.12 or later, [uv](https://docs.astral.sh/uv/), a CPU (no GPU, no paid services). The full benchmark needs about 1 GB of free memory.
+Requirements: Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and a CPU. No GPU, no paid services, no downloads: the data is generated.
 
 ```bash
 uv sync --locked                                              # install pinned dependencies
@@ -98,8 +98,8 @@ uv run vecbench bench --preset full --report                  # the published ru
 
 | Parameter | Controls | Raising it |
 |---|---|---|
-| `M` | Links per node in the graph (FAISS keeps `2·M` on the bottom layer). | Better connected graph: higher recall at the same `efSearch`. More memory per vector and a slower build. |
-| `efConstruction` | Candidate list size while the graph is built. | Better chosen links: higher recall at the same `efSearch`. Slower build; no extra memory. |
+| `M` | Links per node in the graph (FAISS keeps `2·M` on the bottom layer and `M` above). | Better connected graph: higher recall at the same `efSearch`. More memory per vector (4 bytes per link). |
+| `efConstruction` | Candidate list size while the graph is built. | Better chosen links: in these results, higher recall from `efSearch` 32 upward. Slower build; no extra memory. |
 | `efSearch` | Candidate list size during a search. Set per query, no rebuild. | Higher recall, more distance computations, higher latency. Must be at least `k`: FAISS 1.16 returns missing ids otherwise, so this project rejects `efSearch < k`. |
 
 The results table shows each effect: build time and size per `M` and `efConstruction`, and recall, latency and distance computations per `efSearch`.
