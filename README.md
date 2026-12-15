@@ -5,7 +5,7 @@
 - **Reproducible:** seeded synthetic data, fixed thread counts, 5 alternating runs per case, one command rebuilds every number and chart below.
 - **Honest numbers:** recall@10 against exact ground truth next to every speed number; medians with min–max ranges; validity checks on every timed search.
 - **Explained:** each headline names what limits it (distance computations per query), not only how fast it is.
-- **Interactive:** a web app with a 2-D playground (click anywhere, see exact and HNSW neighbors side by side, including the ones HNSW misses) and a dashboard of the measured results. Every search in it is a real FAISS search.
+- **Interactive:** a web app with a 2-D playground (click anywhere, see the exact neighbors next to the HNSW or IVF neighbors, including the ones the approximate search misses; for IVF, see which cells it scanned) and a dashboard of the measured results. Every search in it is a real FAISS search.
 
 ## Results
 
@@ -130,7 +130,7 @@ flowchart LR
         metrics["metrics.py<br/>recall@k, percentiles"]
         bench["bench.py<br/>benchmark protocol"]
         report["report.py<br/>SVG charts, README block"]
-        playground["playground.py<br/>2-D exact vs HNSW"]
+        playground["playground.py<br/>2-D exact vs HNSW or IVF"]
         api["api.py<br/>FastAPI"]
         datasets --> bench & playground
         search --> bench & playground
@@ -156,10 +156,10 @@ The benchmark runs only from the command line, in its own process, and is the on
 | `GET /api/health` | Status, FAISS and NumPy versions, FAISS threads per request |
 | `GET /api/playground/config` | Default values and limits for every playground parameter |
 | `GET /api/playground/points` | The seeded 2-D points of a playground dataset |
-| `POST /api/playground/search` | One clicked query, searched with exact (`IndexFlatL2`) and HNSW indexes on the same points: both neighbor lists, matched, missed and incorrect ids, recall, timing |
+| `POST /api/playground/search` | One clicked query, searched with exact (`IndexFlatL2`) and HNSW (`hnsw`) or IVF (`ivf`) indexes on the same points: both neighbor lists, matched, missed and incorrect ids, recall, timing; for IVF also the cells, the scanned cells and any empty result slots |
 | `GET /api/benchmark` | The published result file, validated |
 
-The playground works in **2-D with Euclidean distance**, so that "near on screen" means "near in the search". It is for intuition only: in 2-D, HNSW rarely misses unless `M` and `efConstruction` are very small, while at 128 dimensions the same index misses far more often (see "Results"). Each request builds its own indexes on one FAISS thread; limits on every parameter keep a request under about half a second on the reference laptop.
+The playground works in **2-D with Euclidean distance**, so that "near on screen" means "near in the search". It is for intuition only: in 2-D, HNSW rarely misses unless `M` and `efConstruction` are very small, while at 128 dimensions the same index misses far more often (see "Results"). IVF misses are easy to see in 2-D: the plot darkens the points of the `nprobe` scanned cells, and a true neighbor just across the border of a cell that was not scanned is lost; raising `nprobe` scans more cells. With small cells, some result slots stay empty, and each counts as a miss. Each IVF cell needs at least 39 points (FAISS k-means asks for them), which caps `nlist`. Each request builds its own indexes on one FAISS thread; limits on every parameter keep a request under about half a second on the reference laptop.
 
 ## Exact versus approximate search
 
@@ -210,7 +210,7 @@ src/vecbench/
   metrics.py    recall@k, latency percentiles, run summaries
   bench.py      benchmark protocol and the result file format
   report.py     charts and the README results block
-  playground.py 2-D exact versus HNSW comparison for one query
+  playground.py 2-D exact versus HNSW or IVF comparison for one query
   api.py        FastAPI app: playground and benchmark endpoints
   cli.py        vecbench bench | report | serve | openapi
 frontend/       React + TypeScript web app (Vite, ECharts); src/api-schema.gen.ts is generated
