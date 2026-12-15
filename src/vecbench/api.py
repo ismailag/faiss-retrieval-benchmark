@@ -145,7 +145,10 @@ def create_app(*, results_path: Path, web_dir: Path | None = None) -> FastAPI:
     app = FastAPI(
         title="vecbench",
         version="0.1.0",
-        description="Exact versus HNSW vector search: 2-D playground and benchmark results.",
+        description=(
+            "Exact versus approximate vector search: a 2-D playground (HNSW) and benchmark "
+            "results (HNSW and IVF)."
+        ),
     )
 
     @app.exception_handler(RequestValidationError)

@@ -1,6 +1,6 @@
 # FAISS retrieval benchmark
 
-**How much accuracy does approximate vector search give up, and what does it buy?** This project measures exact search (`IndexFlatIP`) against HNSW graph search (`IndexHNSWFlat`) in [FAISS](https://github.com/facebookresearch/faiss), sweeps the HNSW parameters, and publishes every number with its recall, its run-to-run range, the hardware, and the command that regenerates it.
+**How much accuracy does approximate vector search give up, and what does it buy?** This project measures exact search (`IndexFlatIP`) against the two main approximate index families in [FAISS](https://github.com/facebookresearch/faiss), HNSW graph search (`IndexHNSWFlat`) and IVF inverted-file search (`IndexIVFFlat`). It sweeps the parameters of each, and publishes every number with its recall, its run-to-run range, the hardware, and the command that regenerates it.
 
 - **Reproducible:** seeded synthetic data, fixed thread counts, 5 alternating runs per case, one command rebuilds every number and chart below.
 - **Honest numbers:** recall@10 against exact ground truth next to every speed number; medians with min–max ranges; validity checks on every timed search.
@@ -145,6 +145,8 @@ The playground works in **2-D with Euclidean distance**, so that "near on screen
 
 **HNSW** (Hierarchical Navigable Small World) stores the vectors in a layered proximity graph. A search enters at the top layer, walks greedily towards the query, drops a layer, and in the bottom layer keeps a candidate list of `efSearch` nodes while it explores their neighbors. It computes far fewer distances than exact search, so it is faster, but the walk can miss a true neighbor. Recall@10 measures how often that happens: the share of the exact top 10 that the approximate search also returns.
 
+**IVF** (inverted file) splits the vectors into `nlist` cells with k-means, trained on the vectors themselves, and stores each vector in the list of its nearest cell center. A search compares the query with every cell center, then scans every vector in the `nprobe` nearest lists. Each list is one contiguous array, so the scan reads memory in order, but a true neighbor just across a cell border is missed unless its cell is probed. When the probed lists hold fewer than k vectors in total, IVF returns fewer than k results; the benchmark counts each empty slot as a miss and reports how many there were.
+
 **Cosine similarity** is the inner product of L2-normalized vectors. The code normalizes in one place (`search.prepare`); the type checker rejects a search on vectors that did not pass through it.
 
 ## HNSW parameters
@@ -157,9 +159,18 @@ The playground works in **2-D with Euclidean distance**, so that "near on screen
 
 The results table shows each effect: build time and size per `M` and `efConstruction`, and recall, latency and distance computations per `efSearch`.
 
+## IVF parameters
+
+| Parameter | Controls | Raising it |
+|---|---|---|
+| `nlist` | Number of k-means cells (inverted lists). Set when the index is built, by training. | Fewer vectors per cell, so each probed list is shorter, but more cell centers to compare per query and a longer training. k-means wants at least 39 training vectors per cell (the FAISS default), so with 100,000 vectors this project stops at 1,024 cells. |
+| `nprobe` | Number of nearest cells scanned during a search. Set per query, no rebuild. | Higher recall, more distance computations, higher latency. Must be between 1 and `nlist`: FAISS silently caps a larger value, so this project rejects it. |
+
+The results table shows each effect: training time, build time and size per `nlist`, and recall, latency, distance computations and empty results per `nprobe`.
+
 ## Methodology
 
-Short version: 100,000 synthetic 128-d vectors in 64 Gaussian clusters, 1,000 held-out queries, k = 10, cosine similarity. Ground truth is exact `IndexFlatIP` search. Every case runs 5 times in rotating order after a warm-up; latency is one query per call on one thread, throughput is one batch call. Each timed search is checked for complete results. The full protocol, the definitions and the limitations are in [docs/methodology.md](docs/methodology.md).
+Short version: 100,000 synthetic 128-d vectors in 64 Gaussian clusters, 1,000 held-out queries, k = 10, cosine similarity. Ground truth is exact `IndexFlatIP` search. HNSW is swept over `M`, `efConstruction` and `efSearch`; IVF over `nlist` and `nprobe`. Every case runs 5 times in rotating order after a warm-up; latency is one query per call on one thread, throughput is one batch call. Training, adding and searching are timed separately. Each timed search is checked for complete results; only IVF may leave result slots empty, and those are counted. The full protocol, the definitions and the limitations are in [docs/methodology.md](docs/methodology.md).
 
 ## Known limitations
 
