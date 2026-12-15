@@ -1,10 +1,23 @@
 import { useCallback, useMemo, useState } from "react";
-import { type ConfigResponse, type DatasetParams, api } from "../api";
+import { type ConfigResponse, type DatasetParams, type SearchRequest, api } from "../api";
 import { usePalette } from "../theme";
 import { useRequest } from "../useRequest";
 import { Controls, type Params, paramsFrom } from "./Controls";
 import { NeighborPlot, type View, squareExtent, viewAround } from "./NeighborPlot";
 import { MetricsBar, NeighborTable } from "./Results";
+
+/** The approximate index part of a search request: HNSW or IVF, never both. */
+function approxRequest(params: Params): Pick<SearchRequest, "hnsw" | "ivf"> {
+  return params.approx === "ivf"
+    ? { ivf: { nlist: params.nlist, nprobe: params.nprobe } }
+    : { hnsw: { m: params.m, ef_construction: params.ef_construction, ef_search: params.ef_search } };
+}
+
+function approxTitle(params: Params): string {
+  return params.approx === "ivf"
+    ? `Approximate search · IndexIVFFlat (nlist ${params.nlist}, nprobe ${params.nprobe})`
+    : `Approximate search · IndexHNSWFlat (M ${params.m}, efConstruction ${params.ef_construction}, efSearch ${params.ef_search})`;
+}
 
 export function Playground({ config }: { config: ConfigResponse }) {
   const palette = usePalette();
@@ -20,20 +33,18 @@ export function Playground({ config }: { config: ConfigResponse }) {
   const datasetKey = JSON.stringify(dataset);
   const points = useRequest(datasetKey, (signal) => api.points(dataset, signal), 200);
 
-  const searchBody = {
-    dataset,
-    query,
-    k: params.k,
-    hnsw: { m: params.m, ef_construction: params.ef_construction, ef_search: params.ef_search },
-  };
+  const searchBody: SearchRequest = { dataset, query, k: params.k, ...approxRequest(params) };
   const search = useRequest(
     `${datasetKey}|${JSON.stringify({ ...searchBody, dataset: undefined })}`,
     (signal) => api.search(searchBody, signal),
     120,
   );
-  // Draw a search result only on the points it was computed for.
+  // Draw a search result only on the points it was computed for, and only for the index the
+  // right panel names.
   const result =
-    points.dataKey !== undefined && search.dataKey?.startsWith(`${points.dataKey}|`)
+    points.dataKey !== undefined &&
+    search.dataKey?.startsWith(`${points.dataKey}|`) &&
+    search.data?.approx_index === params.approx
       ? search.data
       : undefined;
 
@@ -60,7 +71,12 @@ export function Playground({ config }: { config: ConfigResponse }) {
 
   return (
     <div className="playground">
-      <Controls params={params} limits={config.limits} onChange={setParams} />
+      <Controls
+        params={params}
+        limits={config.limits}
+        minPointsPerCell={config.min_points_per_cell}
+        onChange={setParams}
+      />
       <section className="stack">
         {error && <div className="banner">Request failed: {error}</div>}
         {result && <MetricsBar result={result} loading={search.loading || points.loading} />}
@@ -99,12 +115,11 @@ export function Playground({ config }: { config: ConfigResponse }) {
               />
             </div>
             <div className="card">
-              <h2>
-                Approximate search · IndexHNSWFlat (M {params.m}, efConstruction{" "}
-                {params.ef_construction}, efSearch {params.ef_search})
-              </h2>
+              <h2>{approxTitle(params)}</h2>
               <p className="note" style={{ margin: 0 }}>
-                Walks a proximity graph; compared against the exact result.
+                {params.approx === "ivf"
+                  ? "Scans the points of the nprobe cells nearest to the query (darker points, filled squares); compared against the exact result."
+                  : "Walks a proximity graph; compared against the exact result."}
               </p>
               <NeighborPlot
                 mode="approx"

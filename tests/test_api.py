@@ -18,6 +18,12 @@ SEARCH: dict[str, Any] = {
     "k": 10,
     "hnsw": {"m": 16, "ef_construction": 100, "ef_search": 50},
 }
+IVF_SEARCH: dict[str, Any] = {
+    "dataset": DATASET,
+    "query": [0.1, -0.2],
+    "k": 10,
+    "ivf": {"nlist": 16, "nprobe": 2},
+}
 
 
 @pytest.fixture
@@ -30,8 +36,8 @@ def client(results_path: Path) -> TestClient:
     return TestClient(create_app(results_path=results_path))
 
 
-def with_changes(**changes: Any) -> dict[str, Any]:
-    body: dict[str, Any] = json.loads(json.dumps(SEARCH))
+def with_changes(base: dict[str, Any] = SEARCH, **changes: Any) -> dict[str, Any]:
+    body: dict[str, Any] = json.loads(json.dumps(base))
     for dotted, value in changes.items():
         target = body
         *parents, leaf = dotted.split("__")
@@ -60,8 +66,10 @@ def test_config_exposes_defaults_and_limits(client: TestClient) -> None:
 
     assert body["defaults"] == DEFAULTS
     assert body["limits"] == {k: {"min": v.min, "max": v.max} for k, v in LIMITS.items()}
+    assert {"nlist", "nprobe"} <= set(body["defaults"])
     assert body["metric"] == "l2"
     assert body["timing_repeats"] == 25
+    assert body["min_points_per_cell"] == 39
 
 
 # --- points --------------------------------------------------------------------------------
@@ -104,12 +112,15 @@ def test_search_returns_exact_neighbors_and_classification(client: TestClient) -
         "metric",
         "k",
         "query",
+        "approx_index",
         "exact",
         "approx",
         "matched_ids",
         "missed_ids",
         "incorrect_ids",
         "recall",
+        "empty_slots",
+        "ivf",
         "timing_us",
     }
     base = generate(PlaygroundDataset(**DATASET)).base.astype(np.float64)
@@ -120,6 +131,43 @@ def test_search_returns_exact_neighbors_and_classification(client: TestClient) -
     assert body["recall"] == len(body["matched_ids"]) / 10
     assert set(body["matched_ids"]) | set(body["missed_ids"]) == set(body["exact"]["ids"])
     assert body["timing_us"]["repeats"] == 25
+    assert (body["approx_index"], body["ivf"], body["empty_slots"]) == ("hnsw", None, 0)
+
+
+def test_ivf_search_returns_the_scanned_cells(client: TestClient) -> None:
+    response = client.post("/api/playground/search", json=IVF_SEARCH)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["approx_index"] == "ivf"
+    cells = body["ivf"]
+    assert len(cells["centroids"]) == 16
+    assert len(cells["cell_of_point"]) == DATASET["n_points"]
+    assert len(cells["searched_cells"]) == 2
+    scanned = sum(cell in cells["searched_cells"] for cell in cells["cell_of_point"])
+    assert cells["points_compared"] == 16 + scanned
+    assert body["recall"] == len(body["matched_ids"]) / 10
+    assert set(body["approx"]["ids"]) - set(body["exact"]["ids"]) == set(body["incorrect_ids"])
+
+
+def test_ivf_search_with_empty_slots_returns_only_filled_slots(client: TestClient) -> None:
+    # 1,500 points in 38 cells: about 39 points per cell, so one cell often holds fewer than 50.
+    bodies = [
+        client.post(
+            "/api/playground/search",
+            json=with_changes(
+                IVF_SEARCH, query=[float(x), 0.0], k=50, ivf__nlist=38, ivf__nprobe=1
+            ),
+        ).json()
+        for x in np.linspace(-1, 1, 9)
+    ]
+
+    with_empty = [b for b in bodies if b["empty_slots"] > 0]
+    assert with_empty, "small cells should leave some result slots empty"
+    for body in with_empty:
+        assert len(body["approx"]["ids"]) == len(body["approx"]["distances"])
+        assert len(body["approx"]["ids"]) == 50 - body["empty_slots"]
+        assert len(body["missed_ids"]) == len(body["incorrect_ids"]) + body["empty_slots"]
 
 
 def test_search_with_weak_graph_reports_misses(client: TestClient) -> None:
@@ -167,6 +215,37 @@ def test_search_rejects_invalid_requests(client: TestClient, changes: dict[str, 
     response = client.post("/api/playground/search", json=with_changes(**changes))
 
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (with_changes(SEARCH, ivf={"nlist": 16, "nprobe": 1}), "exactly one of hnsw and ivf"),
+        ({k: v for k, v in SEARCH.items() if k != "hnsw"}, "exactly one of hnsw and ivf"),
+        (with_changes(IVF_SEARCH, ivf__nlist=8, ivf__nprobe=9), "nprobe must not exceed"),
+        # 39 cells x 39 points = 1,521 > 1,500 points.
+        (with_changes(IVF_SEARCH, ivf__nlist=39), "at least 39 points per cell"),
+        (with_changes(IVF_SEARCH, ivf__nlist=257), "less than or equal to 256"),
+        (with_changes(IVF_SEARCH, ivf__nprobe=0), "greater than or equal to 1"),
+        (with_changes(IVF_SEARCH, ivf__extra=1), "Extra inputs"),
+    ],
+    ids=[
+        "both-indexes",
+        "no-index",
+        "nprobe-above-nlist",
+        "too-few-points-per-cell",
+        "nlist-above-limit",
+        "nprobe-zero",
+        "extra-ivf-field",
+    ],
+)
+def test_search_rejects_invalid_index_choices(
+    client: TestClient, body: dict[str, Any], message: str
+) -> None:
+    response = client.post("/api/playground/search", json=body)
+
+    assert response.status_code == 422
+    assert message in json.dumps(response.json())
 
 
 @pytest.mark.parametrize("token", ["NaN", "Infinity", "1e400"])

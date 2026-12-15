@@ -328,6 +328,10 @@ td.text {
   border-radius: 50%;
 }
 
+.status.empty::before {
+  border: 1px dashed var(--ink-2);
+}
+
 /* --- dashboard ------------------------------------------------------------------------- */
 
 .dashboard {

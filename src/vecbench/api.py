@@ -22,8 +22,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from vecbench import playground
 from vecbench.bench import BenchmarkResult, load_result
-from vecbench.playground import DEFAULTS, LIMITS, TIMING_REPEATS, PlaygroundDataset
-from vecbench.search import HnswParams
+from vecbench.playground import (
+    DEFAULTS,
+    LIMITS,
+    MIN_POINTS_PER_CELL,
+    TIMING_REPEATS,
+    HnswSearch,
+    IvfSearch,
+    PlaygroundDataset,
+)
+from vecbench.search import HnswParams, IvfParams
 
 logger = logging.getLogger(__name__)
 
@@ -65,24 +73,64 @@ class HnswSearchParams(BaseModel):
     ef_search: int = _bounded("ef_search")
 
 
+class IvfSearchParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nlist: int = _bounded("nlist")
+    nprobe: int = _bounded("nprobe")
+
+
 class SearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     dataset: DatasetParams
     query: tuple[FiniteFloat, FiniteFloat]
     k: int = _bounded("k")
-    hnsw: HnswSearchParams
+    hnsw: HnswSearchParams | None = None
+    ivf: IvfSearchParams | None = None
 
     @model_validator(mode="after")
-    def _ef_search_covers_k(self) -> Self:
-        if self.hnsw.ef_search < self.k:
+    def _one_valid_index(self) -> Self:
+        if (self.hnsw is None) == (self.ivf is None):
+            raise ValueError("set exactly one of hnsw and ivf")
+        if self.hnsw is not None and self.hnsw.ef_search < self.k:
             raise ValueError("hnsw.ef_search must be >= k (FAISS returns missing ids otherwise)")
+        if self.ivf is not None:
+            if self.ivf.nprobe > self.ivf.nlist:
+                raise ValueError("ivf.nprobe must not exceed ivf.nlist")
+            if self.ivf.nlist * MIN_POINTS_PER_CELL > self.dataset.n_points:
+                raise ValueError(
+                    f"ivf.nlist must leave at least {MIN_POINTS_PER_CELL} points per cell "
+                    "(FAISS k-means asks for that many training points)"
+                )
         return self
+
+    def approx(self) -> HnswSearch | IvfSearch:
+        """The approximate index to compare with exact search."""
+        if self.ivf is not None:
+            return IvfSearch(params=IvfParams(nlist=self.ivf.nlist), nprobe=self.ivf.nprobe)
+        if self.hnsw is not None:
+            return HnswSearch(
+                params=HnswParams(m=self.hnsw.m, ef_construction=self.hnsw.ef_construction),
+                ef_search=self.hnsw.ef_search,
+            )
+        raise ValueError("set exactly one of hnsw and ivf")  # the validator rules this out
 
 
 class NeighborsOut(BaseModel):
     ids: list[int]
     distances: list[float] = Field(description="Euclidean distances, nearest first.")
+
+
+class IvfCellsOut(BaseModel):
+    centroids: list[tuple[float, float]] = Field(description="Cell centers, by cell id.")
+    cell_of_point: list[int] = Field(description="The cell that holds each point.")
+    searched_cells: list[int] = Field(
+        description="The nprobe cells the search scanned, nearest first."
+    )
+    points_compared: int = Field(
+        description="Distances computed: every cell center plus every point in the scanned cells."
+    )
 
 
 class TimingOut(BaseModel):
@@ -101,12 +149,21 @@ class SearchResponse(BaseModel):
     metric: Literal["l2"]
     k: int
     query: tuple[float, float]
+    approx_index: Literal["hnsw", "ivf"]
     exact: NeighborsOut
-    approx: NeighborsOut
+    approx: NeighborsOut = Field(
+        description="Only filled slots: IVF returns fewer than k when its scanned cells do."
+    )
     matched_ids: list[int]
-    missed_ids: list[int] = Field(description="True neighbors that HNSW did not return.")
-    incorrect_ids: list[int] = Field(description="HNSW results that are not true neighbors.")
-    recall: float
+    missed_ids: list[int] = Field(
+        description="True neighbors that the approximate search did not return."
+    )
+    incorrect_ids: list[int] = Field(description="Approximate results that are not true neighbors.")
+    recall: float = Field(description="Matched / k; an empty slot counts as a miss.")
+    empty_slots: int = Field(
+        description="Result slots IVF could not fill: its scanned cells held fewer than k points."
+    )
+    ivf: IvfCellsOut | None = Field(description="The IVF cells; null for HNSW.")
     timing_us: SearchTiming = Field(
         description="One query on the server, repeated; not a benchmark result."
     )
@@ -127,6 +184,9 @@ class ConfigResponse(BaseModel):
     limits: dict[str, LimitOut]
     metric: Literal["l2"]
     timing_repeats: int
+    min_points_per_cell: int = Field(
+        description="IVF needs nlist x this <= n_points (FAISS k-means training points)."
+    )
 
 
 class HealthResponse(BaseModel):
@@ -146,8 +206,8 @@ def create_app(*, results_path: Path, web_dir: Path | None = None) -> FastAPI:
         title="vecbench",
         version="0.1.0",
         description=(
-            "Exact versus approximate vector search: a 2-D playground (HNSW) and benchmark "
-            "results (HNSW and IVF)."
+            "Exact versus approximate vector search (HNSW and IVF): a 2-D playground and "
+            "benchmark results."
         ),
     )
 
@@ -174,6 +234,7 @@ def create_app(*, results_path: Path, web_dir: Path | None = None) -> FastAPI:
             limits={name: LimitOut(min=b.min, max=b.max) for name, b in LIMITS.items()},
             metric="l2",
             timing_repeats=TIMING_REPEATS,
+            min_points_per_cell=MIN_POINTS_PER_CELL,
         )
 
     @app.get("/api/playground/points")
@@ -187,23 +248,26 @@ def create_app(*, results_path: Path, web_dir: Path | None = None) -> FastAPI:
     @app.post("/api/playground/search")
     def search(request: SearchRequest) -> SearchResponse:
         _use_one_faiss_thread()
+        approx = request.approx()
         result = playground.compare(
             PlaygroundDataset(**request.dataset.model_dump()),
             request.query,
             k=request.k,
-            hnsw=HnswParams(m=request.hnsw.m, ef_construction=request.hnsw.ef_construction),
-            ef_search=request.hnsw.ef_search,
+            approx=approx,
         )
         return SearchResponse(
             metric="l2",
             k=request.k,
             query=request.query,
+            approx_index="ivf" if isinstance(approx, IvfSearch) else "hnsw",
             exact=NeighborsOut(ids=result.exact.ids, distances=result.exact.distances),
             approx=NeighborsOut(ids=result.approx.ids, distances=result.approx.distances),
             matched_ids=result.matched_ids,
             missed_ids=result.missed_ids,
             incorrect_ids=result.incorrect_ids,
             recall=result.recall,
+            empty_slots=result.empty_slots,
+            ivf=None if result.cells is None else IvfCellsOut(**vars(result.cells)),
             timing_us=SearchTiming(
                 exact=TimingOut(**vars(result.exact_us)),
                 approx=TimingOut(**vars(result.approx_us)),

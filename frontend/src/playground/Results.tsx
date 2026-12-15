@@ -2,8 +2,15 @@ import type { SearchResponse } from "../api";
 
 const micro = (v: number) => (v < 100 ? v.toFixed(1) : v.toFixed(0));
 
+const INDEX = {
+  hnsw: { name: "HNSW", faiss: "IndexHNSWFlat" },
+  ivf: { name: "IVF", faiss: "IndexIVFFlat" },
+} as const;
+
 export function MetricsBar({ result, loading }: { result: SearchResponse; loading: boolean }) {
   const { exact, approx, repeats } = result.timing_us;
+  const index = INDEX[result.approx_index];
+  const cells = result.ivf;
   return (
     <div className="card metrics" style={{ opacity: loading ? 0.6 : 1 }}>
       <div className="metric hero">
@@ -28,6 +35,23 @@ export function MetricsBar({ result, loading }: { result: SearchResponse; loadin
         </div>
         <div className="value">{result.incorrect_ids.length}</div>
       </div>
+      {result.empty_slots > 0 && (
+        <div className="metric">
+          <div className="label">
+            <span className="status empty">empty slots</span>
+          </div>
+          <div className="value">{result.empty_slots}</div>
+        </div>
+      )}
+      {cells && (
+        <div className="metric">
+          <div className="label">IVF distances computed</div>
+          <div className="value">{cells.points_compared.toLocaleString("en-US")}</div>
+          <div className="range">
+            exact search: {cells.cell_of_point.length.toLocaleString("en-US")}
+          </div>
+        </div>
+      )}
       <div className="metric">
         <div className="label">Exact search (IndexFlatL2)</div>
         <div className="value">{micro(exact.median)} µs</div>
@@ -36,7 +60,9 @@ export function MetricsBar({ result, loading }: { result: SearchResponse; loadin
         </div>
       </div>
       <div className="metric">
-        <div className="label">HNSW search (IndexHNSWFlat)</div>
+        <div className="label">
+          {index.name} search ({index.faiss})
+        </div>
         <div className="value">{micro(approx.median)} µs</div>
         <div className="range">
           {micro(approx.min)}–{micro(approx.max)} µs
@@ -46,6 +72,10 @@ export function MetricsBar({ result, loading }: { result: SearchResponse; loadin
         Latency: one query on the server, median and min–max of {repeats} alternating repeats.
         Not a benchmark: tiny 2-D searches are dominated by call overhead. Measured numbers are in
         the Benchmarks tab.
+        {cells &&
+          ` IVF distances: every cell center (${cells.centroids.length}) plus every point in the ${cells.searched_cells.length} scanned cells.`}
+        {result.empty_slots > 0 &&
+          " Empty slots: the scanned cells held fewer than k points; each counts as a miss."}
       </p>
     </div>
   );
@@ -54,6 +84,7 @@ export function MetricsBar({ result, loading }: { result: SearchResponse; loadin
 export function NeighborTable({ result }: { result: SearchResponse }) {
   const missed = new Set(result.missed_ids);
   const matched = new Set(result.matched_ids);
+  const name = INDEX[result.approx_index].name;
   return (
     <div className="card scroll">
       <h3>Top-{result.k}, nearest first (Euclidean distance)</h3>
@@ -63,10 +94,10 @@ export function NeighborTable({ result }: { result: SearchResponse }) {
             <th>Rank</th>
             <th>Exact id</th>
             <th>Exact distance</th>
-            <th className="text">Found by HNSW?</th>
-            <th>HNSW id</th>
-            <th>HNSW distance</th>
-            <th className="text">HNSW result</th>
+            <th className="text">Found by {name}?</th>
+            <th>{name} id</th>
+            <th>{name} distance</th>
+            <th className="text">{name} result</th>
           </tr>
         </thead>
         <tbody>
@@ -84,10 +115,12 @@ export function NeighborTable({ result }: { result: SearchResponse }) {
                     <span className="status correct">found</span>
                   )}
                 </td>
-                <td>{approxId}</td>
-                <td>{result.approx.distances[i]?.toFixed(4)}</td>
+                <td>{approxId ?? "–"}</td>
+                <td>{result.approx.distances[i]?.toFixed(4) ?? "–"}</td>
                 <td className="text">
-                  {approxId !== undefined && matched.has(approxId) ? (
+                  {approxId === undefined ? (
+                    <span className="status empty">empty</span>
+                  ) : matched.has(approxId) ? (
                     <span className="status correct">correct</span>
                   ) : (
                     <span className="status incorrect">incorrect</span>
