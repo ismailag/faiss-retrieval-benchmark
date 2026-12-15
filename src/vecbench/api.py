@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from vecbench import playground
 from vecbench.bench import BenchmarkResult, load_result
-from vecbench.playground import DEFAULTS, LIMITS, TIMING_REPEATS, PlaygroundDataset
+from vecbench.playground import DEFAULTS, LIMITS, TIMING_REPEATS, HnswSearch, PlaygroundDataset
 from vecbench.search import HnswParams
 
 logger = logging.getLogger(__name__)
@@ -191,8 +191,10 @@ def create_app(*, results_path: Path, web_dir: Path | None = None) -> FastAPI:
             PlaygroundDataset(**request.dataset.model_dump()),
             request.query,
             k=request.k,
-            hnsw=HnswParams(m=request.hnsw.m, ef_construction=request.hnsw.ef_construction),
-            ef_search=request.hnsw.ef_search,
+            approx=HnswSearch(
+                params=HnswParams(m=request.hnsw.m, ef_construction=request.hnsw.ef_construction),
+                ef_search=request.hnsw.ef_search,
+            ),
         )
         return SearchResponse(
             metric="l2",
