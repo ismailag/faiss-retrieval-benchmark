@@ -231,6 +231,30 @@ def test_benchmark_invalid_file_returns_500_without_paths(
     assert str(results_path.parent) not in response.text
 
 
+def test_serves_the_built_web_app_next_to_the_api(results_path: Path, tmp_path: Path) -> None:
+    web = tmp_path / "dist"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("<!doctype html><title>vecbench test page</title>")
+    (web / "assets" / "app.js").write_text("console.log('app')")
+    client = TestClient(create_app(results_path=results_path, web_dir=web))
+
+    page = client.get("/")
+    asset = client.get("/assets/app.js")
+    health = client.get("/api/health")
+
+    assert page.status_code == 200
+    assert "vecbench test page" in page.text
+    assert asset.status_code == 200
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+    assert client.get("/../pyproject.toml").status_code == 404
+
+
+def test_without_a_build_only_the_api_is_served(client: TestClient) -> None:
+    assert client.get("/").status_code == 404
+    assert client.get("/api/health").status_code == 200
+
+
 def test_openapi_lists_every_route(client: TestClient) -> None:
     paths = client.get("/openapi.json").json()["paths"]
 

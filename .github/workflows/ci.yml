@@ -47,3 +47,40 @@ jobs:
 
       - name: Dependency vulnerability audit
         run: uv run pip-audit
+
+  frontend:
+    name: Frontend (types, build, API type drift, audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "20.19"
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Install locked Python dependencies (for the OpenAPI schema)
+        run: uv sync --locked
+
+      - name: Install locked npm dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Generated API types match the API
+        run: npm run check:api-types
+
+      - name: Dependency vulnerability audit
+        run: npm audit

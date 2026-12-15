@@ -16,6 +16,7 @@ dist/
 # Frontend
 node_modules/
 frontend/dist/
+frontend/openapi.json
 
 # Benchmark scratch output (published results live in results/ and docs/)
 *.faissindex

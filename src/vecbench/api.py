@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from vecbench import playground
@@ -135,8 +136,12 @@ class HealthResponse(BaseModel):
     omp_threads: int
 
 
-def create_app(*, results_path: Path) -> FastAPI:
-    """Build the API. Every request that runs FAISS uses one OpenMP thread."""
+def create_app(*, results_path: Path, web_dir: Path | None = None) -> FastAPI:
+    """Build the API. Every request that runs FAISS uses one OpenMP thread.
+
+    When ``web_dir`` holds a built frontend (``index.html``), it is served at ``/`` after the
+    API routes, so ``/api/...`` always reaches the API.
+    """
     app = FastAPI(
         title="vecbench",
         version="0.1.0",
@@ -215,4 +220,6 @@ def create_app(*, results_path: Path) -> FastAPI:
                 500, f"The benchmark result file is invalid or outdated. {RERUN_HINT}"
             ) from error
 
+    if web_dir is not None and (web_dir / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")
     return app

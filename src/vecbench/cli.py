@@ -24,6 +24,7 @@ from vecbench.report import render_report
 DEFAULT_RESULT = Path("results/benchmark.json")
 DEFAULT_CHARTS = Path("docs/charts")
 DEFAULT_README = Path("README.md")
+DEFAULT_WEB = Path("frontend/dist")
 
 
 def _render(result: BenchmarkResult, args: argparse.Namespace) -> int:
@@ -70,7 +71,14 @@ def _report(args: argparse.Namespace) -> int:
 
 
 def _serve(args: argparse.Namespace) -> int:
-    uvicorn.run(create_app(results_path=args.results), host=args.host, port=args.port)
+    if not (args.web / "index.html").is_file():
+        print(
+            f"no built web app in {args.web}: serving the API only "
+            "(build it with `npm run build` in frontend/)",
+            file=sys.stderr,
+        )
+    app = create_app(results_path=args.results, web_dir=args.web)
+    uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
 
@@ -112,6 +120,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     serve.add_argument("--host", default="127.0.0.1", help="interface to listen on")
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--results", type=Path, default=DEFAULT_RESULT, help="benchmark JSON")
+    serve.add_argument("--web", type=Path, default=DEFAULT_WEB, help="built frontend folder")
     serve.set_defaults(handler=_serve)
 
     openapi = commands.add_parser("openapi", help="print the API's OpenAPI schema as JSON")
