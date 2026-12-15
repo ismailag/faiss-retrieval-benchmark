@@ -1,5 +1,6 @@
 import { BarChart, CustomChart, LineChart, ScatterChart } from "echarts/charts";
 import {
+  DataZoomInsideComponent,
   GridComponent,
   LegendComponent,
   MarkLineComponent,
@@ -14,6 +15,7 @@ use([
   CustomChart,
   LineChart,
   ScatterChart,
+  DataZoomInsideComponent,
   GridComponent,
   LegendComponent,
   MarkLineComponent,
@@ -50,7 +52,9 @@ export function useChart(
   }, []);
 
   useEffect(() => {
-    chart.current?.setOption(option, { notMerge: true });
+    // Merge, but replace all series: components such as dataZoom keep their interaction
+    // state (a drag in progress) while the data and the zoom window update.
+    chart.current?.setOption(option, { replaceMerge: ["series"] });
   }, [option]);
 
   return element;

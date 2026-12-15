@@ -21,6 +21,22 @@ export function squareExtent(points: Point[]): Extent {
   return { min: center - half, max: center + half };
 }
 
+/** The visible window of a plot, in data coordinates. Both axes always span the same length. */
+export interface View {
+  x: [number, number];
+  y: [number, number];
+}
+
+/** A square window of `halfWidth` around `center`. */
+export function viewAround(center: Point, halfWidth: number): View {
+  return {
+    x: [center[0] - halfWidth, center[0] + halfWidth],
+    y: [center[1] - halfWidth, center[1] + halfWidth],
+  };
+}
+
+const DRAG_TOLERANCE_PX = 4;
+
 interface Marker {
   value: Point;
   id: number;
@@ -43,18 +59,26 @@ export function NeighborPlot({
   points,
   result,
   extent,
+  view,
   palette,
   onPick,
+  onView,
 }: {
   mode: "exact" | "approx";
   points: PointsResponse;
   result: SearchResponse | undefined;
   extent: Extent;
+  view: View | undefined;
   palette: Palette;
   onPick: (query: Point) => void;
+  onView: (view: View) => void;
 }) {
   const pick = useRef(onPick);
   pick.current = onPick;
+  const reportView = useRef(onView);
+  reportView.current = onView;
+  const fullExtent = useRef(extent);
+  fullExtent.current = extent;
 
   const option = useMemo((): EChartsCoreOption => {
     const at = (id: number): Point => points.points[id] ?? [Number.NaN, Number.NaN];
@@ -68,12 +92,19 @@ export function NeighborPlot({
         return { value: at(id), id, rank: rank + 1, distance: list.distances[rank] ?? Number.NaN, status };
       });
 
+    const window = view ?? { x: [extent.min, extent.max], y: [extent.min, extent.max] };
+    const span = window.x[1] - window.x[0];
+    // More decimals as the view narrows, so tick labels stay distinct when zoomed in.
+    const decimals = Math.min(6, Math.max(1, Math.ceil(-Math.log10(span / 5))));
+    // Points grow a little with zoom, so neighbors inside the radius stand apart.
+    const zoom = (extent.max - extent.min) / span;
+    const pointSize = Math.min(7, 3 + Math.log2(Math.max(1, zoom)));
     const axis = {
       type: "value",
       min: extent.min,
       max: extent.max,
       axisLine: { lineStyle: { color: palette.axis } },
-      axisLabel: { color: palette.ink2, formatter: (v: number) => v.toFixed(1) },
+      axisLabel: { color: palette.ink2, formatter: (v: number) => v.toFixed(decimals) },
       splitLine: { lineStyle: { color: palette.grid } },
     };
     const ring = (color: string) => ({
@@ -87,7 +118,7 @@ export function NeighborPlot({
         name: "points",
         type: "scatter",
         data: points.points,
-        symbolSize: 3,
+        symbolSize: pointSize,
         large: true,
         largeThreshold: 2000,
         silent: true,
@@ -164,6 +195,22 @@ export function NeighborPlot({
       grid: { left: 44, right: 16, top: 16, bottom: 44 },
       xAxis: axis,
       yAxis: axis,
+      dataZoom: [
+        {
+          type: "inside",
+          xAxisIndex: 0,
+          filterMode: "none",
+          startValue: window.x[0],
+          endValue: window.x[1],
+        },
+        {
+          type: "inside",
+          yAxisIndex: 0,
+          filterMode: "none",
+          startValue: window.y[0],
+          endValue: window.y[1],
+        },
+      ],
       legend: {
         data: legendNames,
         bottom: 0,
@@ -185,10 +232,29 @@ export function NeighborPlot({
       },
       series,
     };
-  }, [mode, points, result, extent, palette]);
+  }, [mode, points, result, extent, view, palette]);
 
   const element = useChart(option, (chart: ECharts) => {
+    let pressedAt: [number, number] = [0, 0];
+    chart.getZr().on("mousedown", (event) => {
+      pressedAt = [event.offsetX, event.offsetY];
+    });
+    chart.on("datazoom", () => {
+      const zooms = chart.getOption().dataZoom as { start?: number; end?: number }[] | undefined;
+      const [zx, zy] = zooms ?? [];
+      if (!zx || !zy) return;
+      const { min, max } = fullExtent.current;
+      const at = (percent: number | undefined, fallback: number) =>
+        min + ((max - min) * (percent ?? fallback)) / 100;
+      reportView.current({
+        x: [at(zx.start, 0), at(zx.end, 100)],
+        y: [at(zy.start, 0), at(zy.end, 100)],
+      });
+    });
     chart.getZr().on("click", (event) => {
+      // A drag pans the view; only a click without movement picks a new query.
+      const moved = Math.hypot(event.offsetX - pressedAt[0], event.offsetY - pressedAt[1]);
+      if (moved > DRAG_TOLERANCE_PX) return;
       const pixel = [event.offsetX, event.offsetY];
       if (!chart.containPixel({ gridIndex: 0 }, pixel)) return;
       const value = chart.convertFromPixel({ gridIndex: 0 }, pixel) as number[];

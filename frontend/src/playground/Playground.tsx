@@ -3,7 +3,7 @@ import { type ConfigResponse, type DatasetParams, api } from "../api";
 import { usePalette } from "../theme";
 import { useRequest } from "../useRequest";
 import { Controls, type Params, paramsFrom } from "./Controls";
-import { NeighborPlot, squareExtent } from "./NeighborPlot";
+import { NeighborPlot, type View, squareExtent, viewAround } from "./NeighborPlot";
 import { MetricsBar, NeighborTable } from "./Results";
 
 export function Playground({ config }: { config: ConfigResponse }) {
@@ -42,6 +42,20 @@ export function Playground({ config }: { config: ConfigResponse }) {
     [points.data],
   );
   const pick = useCallback((q: [number, number]) => setQuery(q), []);
+
+  // The zoom window is shared by both plots and belongs to one dataset: a new dataset resets it.
+  const [zoom, setZoom] = useState<{ datasetKey: string; view: View }>();
+  const view = zoom?.datasetKey === datasetKey ? zoom.view : undefined;
+  const changeView = useCallback(
+    (next: View) => setZoom({ datasetKey, view: next }),
+    [datasetKey],
+  );
+  const zoomToNeighbors = () => {
+    if (!result) return;
+    const radius = result.exact.distances[result.exact.distances.length - 1] ?? 0;
+    const minimum = (extent.max - extent.min) * 0.01;
+    changeView(viewAround(result.query, Math.max(radius * 2.5, minimum)));
+  };
   const error = points.error ?? search.error;
 
   return (
@@ -56,6 +70,17 @@ export function Playground({ config }: { config: ConfigResponse }) {
           same query.
         </p>
         {points.data && (
+          <div className="toolbar">
+            <button type="button" onClick={zoomToNeighbors} disabled={!result}>
+              Zoom to neighbors
+            </button>
+            <button type="button" onClick={() => setZoom(undefined)} disabled={!view}>
+              Reset view
+            </button>
+            <span className="note">Scroll or pinch to zoom, drag to pan. Both plots move together.</span>
+          </div>
+        )}
+        {points.data && (
           <div className="panels">
             <div className="card">
               <h2>Exact search · IndexFlatL2</h2>
@@ -67,8 +92,10 @@ export function Playground({ config }: { config: ConfigResponse }) {
                 points={points.data}
                 result={result}
                 extent={extent}
+                view={view}
                 palette={palette}
                 onPick={pick}
+                onView={changeView}
               />
             </div>
             <div className="card">
@@ -84,8 +111,10 @@ export function Playground({ config }: { config: ConfigResponse }) {
                 points={points.data}
                 result={result}
                 extent={extent}
+                view={view}
                 palette={palette}
                 onPick={pick}
+                onView={changeView}
               />
             </div>
           </div>
