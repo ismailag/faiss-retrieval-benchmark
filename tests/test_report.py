@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -90,17 +91,38 @@ def test_report_block_embeds_charts_and_tables(
         line for line in block.splitlines() if line.startswith("| Flat (exact) | \N{EN DASH}")
     )
     assert "| 1.000 (1.000\N{EN DASH}1.000) |" in flat_row
-    assert "| HNSW M=4 efC=10 | 5 |" in block
+    assert "| HNSW M=4 efC=10 | efSearch 5 |" in block
+    assert "| IVF nlist=4 | nprobe 1 |" in block
     assert "300 vectors" in block
     assert result.environment.cpu_model in block
 
 
-def test_report_headline_names_fastest_setting_above_target(
+def test_report_lists_training_and_adding_time_separately(
     result: BenchmarkResult, readme: Path, tmp_path: Path
 ) -> None:
     render_report(result, charts_dir=tmp_path / "docs" / "charts", readme=readme)
 
-    assert "At recall@5 ≥ 0.95, the fastest HNSW setting is" in block_of(readme.read_text())
+    header = "| Index | Training, s | Adding, s | Build total, s |"
+    build_table = block_of(readme.read_text()).split(header, 1)[1]
+    training = {
+        cells[0].removeprefix("| "): cells[1]
+        for cells in (line.split(" | ") for line in build_table.splitlines())
+        if cells[0].startswith("| ")
+    }
+    assert training["Flat (exact)"] == "not needed"
+    assert training["HNSW M=8 efC=20"] == "not needed"
+    assert training["IVF nlist=4"][0].isdigit()
+
+
+def test_report_headline_names_fastest_setting_per_family(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    render_report(result, charts_dir=tmp_path / "docs" / "charts", readme=readme)
+
+    block = block_of(readme.read_text())
+    assert "At recall@5 ≥ 0.95, the fastest HNSW setting is" in block
+    assert "At the same target, the fastest IVF setting is IVF nlist=4, nprobe" in block
+    assert "**HNSW against IVF**, each at its fastest setting above:" in block
 
 
 def test_report_headline_when_no_setting_reaches_target(
@@ -114,7 +136,37 @@ def test_report_headline_when_no_setting_reaches_target(
 
     render_report(weak, charts_dir=tmp_path / "docs" / "charts", readme=readme)
 
-    assert "No HNSW setting reached recall@5 ≥ 0.95" in block_of(readme.read_text())
+    block = block_of(readme.read_text())
+    assert "No HNSW setting reached recall@5 ≥ 0.95" in block
+    assert "No IVF setting reached recall@5 ≥ 0.95" in block
+    assert "HNSW against IVF" not in block
+
+
+def test_report_states_empty_results_when_present(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    data = result.model_dump()
+    data["indexes"][-1]["searches"][0]["missing_ids"] = {
+        "median": 4.0,
+        "min": 3.0,
+        "max": 6.0,
+        "values": [4.0, 3.0, 6.0, 4.0, 4.0],
+    }
+    with_holes = BenchmarkResult.model_validate(data)
+
+    render_report(with_holes, charts_dir=tmp_path / "docs" / "charts", readme=readme)
+
+    block = block_of(readme.read_text())
+    assert "IVF nlist=4 at nprobe 1 left 4 of 100 result slots empty" in block
+    assert "(3\N{EN DASH}6)" in block
+
+
+def test_report_has_no_empty_results_sentence_without_empty_results(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    render_report(result, charts_dir=tmp_path / "docs" / "charts", readme=readme)
+
+    assert "result slots empty" not in block_of(readme.read_text())
 
 
 def test_report_explains_what_limits_each_index(
@@ -126,6 +178,12 @@ def test_report_explains_what_limits_each_index(
     assert "reads all 0.0 MB of vectors for every query" in block
     assert "GB/s" in block
     assert "for HNSW" in block
+    assert "for IVF" in block
+    assert re.search(
+        r"Per distance computed, the median p50 latency is [\d,]+ ns for exact search, "
+        r"[\d,]+ ns for the fastest HNSW setting and [\d,]+ ns for the fastest IVF setting\.",
+        block,
+    )
 
 
 def test_report_output_is_reproducible(

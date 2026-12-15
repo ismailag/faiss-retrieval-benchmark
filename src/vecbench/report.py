@@ -2,8 +2,9 @@
 
 Every number in the block comes from the result file, so the README never holds hand-copied
 numbers. Each chart is drawn twice, for GitHub's light and dark themes. Colors come from a
-palette checked for color-vision deficiency in both modes: hue encodes HNSW ``M`` and marker
-shape encodes ``efConstruction``, so no series is identified by color alone.
+palette checked for color-vision deficiency in both modes: hue encodes the HNSW ``M`` value
+or IVF, and marker shape encodes ``efConstruction`` (HNSW) or ``nlist`` (IVF, dashed lines),
+so no series is identified by color alone.
 """
 
 import os
@@ -23,7 +24,11 @@ BLOCK_END = "<!-- results:end -->"
 RECALL_TARGET = 0.95
 TIMES = "\N{MULTIPLICATION SIGN}"
 DASH = "\N{EN DASH}"
-MARKERS = ("o", "s", "^", "D")
+HNSW_MARKERS = ("o", "s")
+"""One marker per HNSW efConstruction value."""
+IVF_MARKERS = ("^", "v")
+"""One marker per IVF nlist value. None of these is used for HNSW or for Flat ("D")."""
+FAMILIES = (("hnsw", "HNSW"), ("ivf", "IVF"))
 
 
 @dataclass(frozen=True)
@@ -156,20 +161,63 @@ def _err(values: list[Measured]) -> list[list[float]]:
     return [[v.median - v.min for v in values], [v.max - v.median for v in values]]
 
 
+def _sweep(ax: Axes, index: IndexResult, theme: Theme, color: str, marker: str) -> None:
+    """One line through the search settings of one build, with min-max error bars."""
+    p50 = [c.latency_us.p50 for c in index.searches]
+    recall = [c.recall_at_k for c in index.searches]
+    ax.errorbar(
+        [v.median for v in p50],
+        [v.median for v in recall],
+        xerr=_err(p50),
+        yerr=_err(recall),
+        color=color,
+        marker=marker,
+        linestyle="--" if index.kind == "ivf" else "-",
+        linewidth=1.5,
+        elinewidth=1,
+        capsize=0,
+        label=index.label,
+        markersize=6,
+        markeredgecolor=theme.surface,
+        markeredgewidth=1.5,
+    )
+
+
+def _label_low_end(ax: Axes, case: SearchCase, theme: Theme) -> None:
+    ax.annotate(
+        _setting(case),
+        (case.latency_us.p50.median, case.recall_at_k.median),
+        xytext=(6, -12),
+        textcoords="offset points",
+        ha="left",
+        va="center",
+        color=theme.ink_secondary,
+        fontsize=8,
+    )
+
+
 def _recall_latency_figure(result: BenchmarkResult, theme: Theme) -> Figure:
     k = result.config.k
     hnsw = [i for i in result.indexes if i.hnsw is not None]
+    ivf = [i for i in result.indexes if i.ivf is not None]
     ms = sorted({i.hnsw.m for i in hnsw if i.hnsw})
     ef_cs = sorted({i.hnsw.ef_construction for i in hnsw if i.hnsw})
-    if len(ms) > len(theme.series) or len(ef_cs) > len(MARKERS):
-        raise ValueError("too many HNSW configurations to encode with the validated palette")
+    nlists = sorted({i.ivf.nlist for i in ivf if i.ivf})
+    # The last validated hue is reserved for IVF, so it keeps its color in every chart.
+    if (
+        len(ms) > len(theme.series) - 1
+        or len(ef_cs) > len(HNSW_MARKERS)
+        or len(nlists) > len(IVF_MARKERS)
+    ):
+        raise ValueError("too many index configurations to encode with the validated palette")
 
     height = 5.4
     fig = _figure(
         theme,
         height,
         f"Recall@{k} against single-query latency",
-        "Each line is one HNSW build; efSearch rises from left to right. Up and left is better.",
+        "Each line is one index build; efSearch (HNSW) or nprobe (IVF, dashed) rises from left "
+        "to right. Up and left is better.",
         _footer(result),
     )
     bottom, plot_height = _plot_area(height)
@@ -178,36 +226,16 @@ def _recall_latency_figure(result: BenchmarkResult, theme: Theme) -> Figure:
 
     for index in hnsw:
         assert index.hnsw is not None
-        p50 = [c.latency_us.p50 for c in index.searches]
-        recall = [c.recall_at_k for c in index.searches]
-        ax.errorbar(
-            [v.median for v in p50],
-            [v.median for v in recall],
-            xerr=_err(p50),
-            yerr=_err(recall),
-            color=theme.series[ms.index(index.hnsw.m)],
-            marker=MARKERS[ef_cs.index(index.hnsw.ef_construction)],
-            linewidth=1.5,
-            elinewidth=1,
-            capsize=0,
-            label=index.label,
-            markersize=6,
-            markeredgecolor=theme.surface,
-            markeredgewidth=1.5,
-        )
+        color = theme.series[ms.index(index.hnsw.m)]
+        _sweep(ax, index, theme, color, HNSW_MARKERS[ef_cs.index(index.hnsw.ef_construction)])
+    for index in ivf:
+        assert index.ivf is not None
+        _sweep(ax, index, theme, theme.series[-1], IVF_MARKERS[nlists.index(index.ivf.nlist)])
 
-    first = hnsw[0].searches
-    # Label only the low end of one sweep: the high ends crowd together near recall 1.0.
-    ax.annotate(
-        f"efSearch {first[0].ef_search}",
-        (first[0].latency_us.p50.median, first[0].recall_at_k.median),
-        xytext=(6, -12),
-        textcoords="offset points",
-        ha="left",
-        va="center",
-        color=theme.ink_secondary,
-        fontsize=8,
-    )
+    # Label only the low end of one sweep per family: the high ends crowd together near 1.0.
+    for family in (hnsw, ivf):
+        if family:
+            _label_low_end(ax, family[0].searches[0], theme)
 
     flat = _flat(result)
     ax.errorbar(
@@ -258,15 +286,16 @@ def _build_cost_figure(result: BenchmarkResult, theme: Theme) -> Figure:
         theme,
         height,
         "Build cost",
-        "HNSW buys its speed with graph construction time and extra memory for the links.",
+        "HNSW pays with graph construction time and memory for its links; IVF with k-means "
+        "training and an 8-byte id per vector.",
         _footer(result),
     )
     bottom, plot_height = _plot_area(height)
     raw_mb = result.raw_vector_bytes / 1e6
     panels: tuple[tuple[str, list[Measured], float, Callable[[float], str]], ...] = (
         (
-            "Build time (index.add), s",
-            [i.add_seconds for i in result.indexes],
+            "Build time: training + adding, s",
+            [i.build_seconds for i in result.indexes],
             1.0,
             lambda v: f"{_seconds(v)} s",
         ),
@@ -331,42 +360,77 @@ def _ratio(r: float) -> str:
     return f"{r:.1f}{TIMES}" if r < 10 else f"{r:,.0f}{TIMES}"
 
 
-def _headline(result: BenchmarkResult) -> str:
-    k, n_base = result.config.k, result.config.dataset.n_base
-    flat = _flat(result).latency_us.p50
+def _setting(case: SearchCase) -> str:
+    """The search parameter of one case: ``efSearch 64``, ``nprobe 8``, or a dash for Flat."""
+    if case.ef_search is not None:
+        return f"efSearch {case.ef_search}"
+    if case.nprobe is not None:
+        return f"nprobe {case.nprobe}"
+    return DASH
+
+
+def _fastest(result: BenchmarkResult, kind: str) -> tuple[IndexResult, SearchCase] | None:
+    """The case of one index family with the lowest median p50 latency at the recall target."""
     candidates = [
         (index, case)
         for index in result.indexes
-        if index.kind == "hnsw"
+        if index.kind == kind
         for case in index.searches
         if case.recall_at_k.median >= RECALL_TARGET
     ]
     if not candidates:
-        return f"No HNSW setting reached recall@{k} ≥ {RECALL_TARGET} in this run."
-    index, case = min(candidates, key=lambda ic: ic[1].latency_us.p50.median)
-    p50 = case.latency_us.p50
-    if p50.max >= flat.min and p50.min <= flat.max:
-        comparison = "no measurable difference: the run-to-run ranges overlap"
-    elif p50.median < flat.median:
-        comparison = f"{_ratio(flat.median / p50.median)} lower; the ranges do not overlap"
-    else:
-        comparison = f"{_ratio(p50.median / flat.median)} higher; the ranges do not overlap"
-    text = (
-        f"**At recall@{k} ≥ {RECALL_TARGET}, the fastest HNSW setting is {index.label}, "
-        f"efSearch {case.ef_search}:** recall@{k} {case.recall_at_k.median:.3f}, p50 latency "
-        f"{_num(p50.median)} µs against {_num(flat.median)} µs for exact search ({comparison})."
-    )
-    if case.distance_computations_per_query is not None:
-        ndis = case.distance_computations_per_query.median
-        text += (
-            f" It computes {ndis:,.0f} distances per query instead of {n_base:,} "
-            f"({_ratio(n_base / ndis)} fewer)."
+        return None
+    return min(candidates, key=lambda ic: ic[1].latency_us.p50.median)
+
+
+def _versus(value: Measured, other: Measured) -> str:
+    """How ``value`` compares with ``other``; overlapping run-to-run ranges are no difference."""
+    if value.max >= other.min and value.min <= other.max:
+        return "no measurable difference: the run-to-run ranges overlap"
+    if value.median < other.median:
+        return f"{_ratio(other.median / value.median)} lower; the ranges do not overlap"
+    return f"{_ratio(value.median / other.median)} higher; the ranges do not overlap"
+
+
+def _headline(result: BenchmarkResult) -> str:
+    k, n_base = result.config.k, result.config.dataset.n_base
+    flat = _flat(result).latency_us.p50
+    target = f"recall@{k} ≥ {RECALL_TARGET}"
+    leads = {"hnsw": f"At {target}, the", "ivf": "At the same target, the"}
+    paragraphs: list[str] = []
+    fastest: dict[str, SearchCase] = {}
+    for kind, name in FAMILIES:
+        found = _fastest(result, kind)
+        if found is None:
+            paragraphs.append(f"No {name} setting reached {target} in this run.")
+            continue
+        index, case = found
+        fastest[kind] = case
+        p50 = case.latency_us.p50
+        text = (
+            f"**{leads[kind]} fastest {name} setting is {index.label}, {_setting(case)}:** "
+            f"recall@{k} {case.recall_at_k.median:.3f}, p50 latency {_num(p50.median)} µs "
+            f"against {_num(flat.median)} µs for exact search ({_versus(p50, flat)})."
         )
-    return text
+        if case.distance_computations_per_query is not None:
+            ndis = case.distance_computations_per_query.median
+            text += (
+                f" It computes {ndis:,.0f} distances per query instead of {n_base:,} "
+                f"({_ratio(n_base / ndis)} fewer)."
+            )
+        paragraphs.append(text)
+    if len(fastest) == len(FAMILIES):
+        hnsw, ivf = fastest["hnsw"].latency_us.p50, fastest["ivf"].latency_us.p50
+        paragraphs.append(
+            "**HNSW against IVF**, each at its fastest setting above: p50 latency "
+            f"{_num(hnsw.median)} µs against {_num(ivf.median)} µs ({_versus(hnsw, ivf)})."
+        )
+    return "\n\n".join(paragraphs)
 
 
 def _limiters(result: BenchmarkResult) -> str:
     flat = _flat(result)
+    n_base = result.config.dataset.n_base
     raw_mb = result.raw_vector_bytes / 1e6
     gb_per_s = result.raw_vector_bytes / (flat.latency_us.p50.median * 1e-6) / 1e9
 
@@ -374,17 +438,53 @@ def _limiters(result: BenchmarkResult) -> str:
         """Batch QPS relative to the single-query rate (1 / mean latency)."""
         return case.qps.median * case.latency_us.mean.median * 1e-6
 
-    hnsw_gains = [batch_gain(c) for i in result.indexes if i.kind == "hnsw" for c in i.searches]
+    def gains(kind: str) -> str:
+        values = [batch_gain(c) for i in result.indexes if i.kind == kind for c in i.searches]
+        return f"{min(values):.1f}{TIMES}{DASH}{max(values):.1f}{TIMES}"
+
+    def ns_per_distance(case: SearchCase) -> str:
+        dist = case.distance_computations_per_query
+        computed = n_base if dist is None else dist.median
+        return f"{case.latency_us.p50.median * 1e3 / computed:,.0f} ns"
+
+    per_distance = [f"{ns_per_distance(flat)} for exact search"]
+    for kind, name in FAMILIES:
+        found = _fastest(result, kind)
+        if found is not None:
+            per_distance.append(f"{ns_per_distance(found[1])} for the fastest {name} setting")
+    *rest, last = per_distance
+    listed = f"{', '.join(rest)} and {last}" if rest else last
     return (
         f"**What limits each index.** Exact search reads all {raw_mb:.1f} MB of vectors for "
         f"every query; at the median single-query latency that is {gb_per_s:.1f} GB/s, "
         "consistent with a memory-bandwidth bound on one core. HNSW is bound by the distances "
         "it computes and the scattered memory reads behind them: its latency rises with the "
-        "distance computations per query in the table. Batching shows the difference: one "
-        f"call with all {result.config.dataset.n_queries:,} queries gives "
-        f"{batch_gain(flat):.1f}{TIMES} the single-query rate for exact search, because the "
-        "matrix multiply reuses each loaded vector across queries, but "
-        f"{min(hnsw_gains):.1f}{TIMES}{DASH}{max(hnsw_gains):.1f}{TIMES} for HNSW."
+        "distance computations per query in the table. IVF compares the query with every "
+        "centroid, then scans every vector in the nprobe nearest lists, which are stored "
+        "contiguously; its latency also rises with the distance computations per query. Per "
+        f"distance computed, the median p50 latency is {listed}. Batching "
+        f"shows the difference: one call with all {result.config.dataset.n_queries:,} "
+        f"queries gives {batch_gain(flat):.1f}{TIMES} the single-query rate for exact search, "
+        "because the matrix multiply reuses each loaded vector across queries, but "
+        f"{gains('hnsw')} for HNSW and {gains('ivf')} for IVF."
+    )
+
+
+def _empty_results(result: BenchmarkResult) -> str | None:
+    """A sentence on every case that left result slots empty, or None if no case did."""
+    slots = result.config.dataset.n_queries * result.config.k
+    cases = [
+        f"{index.label} at {_setting(case)} left {case.missing_ids.median:,.0f} of {slots:,} "
+        f"result slots empty ({case.missing_ids.min:,.0f}{DASH}{case.missing_ids.max:,.0f})"
+        for index in result.indexes
+        for case in index.searches
+        if case.missing_ids.max > 0
+    ]
+    if not cases:
+        return None
+    return (
+        f"**Empty results.** {'; '.join(cases)}: median and min{DASH}max over runs. The probed "
+        "lists held fewer than k vectors in total; every empty slot counts as a miss in recall."
     )
 
 
@@ -417,8 +517,8 @@ def _setup(result: BenchmarkResult) -> str:
 def _search_table(result: BenchmarkResult) -> list[str]:
     k, n_base = result.config.k, result.config.dataset.n_base
     lines = [
-        f"| Index | efSearch | Recall@{k} | p50 µs | p95 µs | p99 µs | Mean µs | QPS (batch) "
-        "| Distances / query |",
+        f"| Index | Search setting | Recall@{k} | p50 µs | p95 µs | p99 µs | Mean µs "
+        "| QPS (batch) | Distances / query |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for index in result.indexes:
@@ -426,7 +526,7 @@ def _search_table(result: BenchmarkResult) -> list[str]:
             lat = case.latency_us
             dist = case.distance_computations_per_query
             lines.append(
-                f"| {index.label} | {case.ef_search if case.ef_search is not None else DASH} "
+                f"| {index.label} | {_setting(case)} "
                 f"| {_ranged(case.recall_at_k, lambda v: f'{v:.3f}')} | {_ranged(lat.p50)} "
                 f"| {_ranged(lat.p95)} | {_ranged(lat.p99)} | {_ranged(lat.mean)} "
                 f"| {_ranged(case.qps, lambda v: f'{v:,.0f}')} "
@@ -437,8 +537,8 @@ def _search_table(result: BenchmarkResult) -> list[str]:
 
 def _build_table(result: BenchmarkResult) -> list[str]:
     lines = [
-        "| Index | Build time (index.add), s | Training | Size, MB | Size / raw vectors |",
-        "|---|---:|---|---:|---:|",
+        "| Index | Training, s | Adding, s | Build total, s | Size, MB | Size / raw vectors |",
+        "|---|---:|---:|---:|---:|---:|",
     ]
     for index in result.indexes:
         lines.append(_build_row(index, result.raw_vector_bytes))
@@ -447,14 +547,19 @@ def _build_table(result: BenchmarkResult) -> list[str]:
 
 def _build_row(index: IndexResult, raw_bytes: int) -> str:
     size = index.size_bytes.median
+    training = (
+        "not needed" if index.train_seconds is None else _ranged(index.train_seconds, _seconds)
+    )
     return (
-        f"| {index.label} | {_ranged(index.add_seconds, _seconds)} | not needed "
-        f"| {size / 1e6:.1f} | {size / raw_bytes:.2f}{TIMES} |"
+        f"| {index.label} | {training} | {_ranged(index.add_seconds, _seconds)} "
+        f"| {_ranged(index.build_seconds, _seconds)} | {size / 1e6:.1f} "
+        f"| {size / raw_bytes:.2f}{TIMES} |"
     )
 
 
 def _block(result: BenchmarkResult, charts_rel: str) -> str:
     k = result.config.k
+    empty = _empty_results(result)
     parts = [
         BLOCK_START,
         "<!-- Generated by `vecbench report` from results/benchmark.json. Do not edit. -->",
@@ -464,13 +569,14 @@ def _block(result: BenchmarkResult, charts_rel: str) -> str:
         _picture(
             charts_rel,
             "recall_latency",
-            f"Recall@{k} against p50 latency for each HNSW build and for exact search",
+            f"Recall@{k} against p50 latency for each HNSW and IVF build and for exact search",
         ),
         "",
         _picture(charts_rel, "build_cost", "Build time and index size for each index"),
         "",
         _limiters(result),
         "",
+        *([empty, ""] if empty else []),
         _setup(result),
         "",
         "<details>",
