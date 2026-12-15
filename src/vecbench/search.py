@@ -1,4 +1,4 @@
-"""FAISS index construction and search: exact (Flat) and approximate (HNSW).
+"""FAISS index construction and search: exact (Flat) and approximate (HNSW, IVF).
 
 This module owns the meaning of each metric. Cosine similarity is inner product on
 L2-normalized vectors; ``prepare`` is the only way to create ``Vectors``, so callers cannot
@@ -41,10 +41,22 @@ class HnswParams:
 
 
 @dataclass(frozen=True)
+class IvfParams:
+    nlist: int
+    """Number of inverted lists: the k-means cells that partition the vectors."""
+
+    def __post_init__(self) -> None:
+        if self.nlist < 1:
+            raise ValueError(f"nlist must be >= 1, got {self.nlist}")
+
+
+@dataclass(frozen=True)
 class BuiltIndex:
     index: faiss.Index
     add_seconds: float
-    """Wall time of ``index.add`` (graph construction for HNSW). Neither index type trains."""
+    """Wall time of ``index.add``: graph construction for HNSW, list assignment for IVF."""
+    train_seconds: float | None
+    """Wall time of ``index.train`` (k-means for IVF). None for indexes that need no training."""
 
 
 @dataclass(frozen=True)
@@ -85,44 +97,77 @@ def prepare(x: NDArray[Any], metric: Metric) -> Vectors:
     return Vectors(np.ascontiguousarray(x, dtype=np.float32))
 
 
-def build_index(base: Vectors, metric: Metric, hnsw: HnswParams | None = None) -> BuiltIndex:
-    """Build an exact Flat index, or an HNSW index when ``hnsw`` is given."""
+def _flat_index(dim: int, metric: Metric) -> faiss.Index:
+    return faiss.IndexFlatIP(dim) if metric is Metric.COSINE else faiss.IndexFlatL2(dim)
+
+
+def build_index(
+    base: Vectors, metric: Metric, params: HnswParams | IvfParams | None = None
+) -> BuiltIndex:
+    """Build an exact Flat index, an HNSW graph or an IVF index, chosen by ``params``.
+
+    IVF trains its k-means cells on ``base`` itself, then adds ``base``; training and adding
+    are timed separately. The coarse quantizer is an exact Flat index. FAISS trains k-means on
+    a seeded sample of at most 256 points per list, so training on one thread is repeatable.
+    """
     dim = base.shape[1]
     faiss_metric = faiss.METRIC_INNER_PRODUCT if metric is Metric.COSINE else faiss.METRIC_L2
     index: faiss.Index
-    if hnsw is None:
-        index = faiss.IndexFlatIP(dim) if metric is Metric.COSINE else faiss.IndexFlatL2(dim)
-    else:
-        graph = faiss.IndexHNSWFlat(dim, hnsw.m, faiss_metric)
-        graph.hnsw.efConstruction = hnsw.ef_construction
+    if params is None:
+        index = _flat_index(dim, metric)
+    elif isinstance(params, HnswParams):
+        graph = faiss.IndexHNSWFlat(dim, params.m, faiss_metric)
+        graph.hnsw.efConstruction = params.ef_construction
         index = graph
+    else:
+        index = faiss.IndexIVFFlat(_flat_index(dim, metric), dim, params.nlist, faiss_metric)
+
+    train_seconds: float | None = None
+    if isinstance(params, IvfParams):
+        start = time.perf_counter()
+        index.train(base)
+        train_seconds = time.perf_counter() - start
     if not index.is_trained:
-        raise RuntimeError(f"{type(index).__name__} unexpectedly needs training")
+        raise RuntimeError(f"{type(index).__name__} is not trained")
     start = time.perf_counter()
     index.add(base)
     add_seconds = time.perf_counter() - start
-    return BuiltIndex(index=index, add_seconds=add_seconds)
+    return BuiltIndex(index=index, add_seconds=add_seconds, train_seconds=train_seconds)
 
 
-def make_searcher(index: faiss.Index, *, k: int, ef_search: int | None = None) -> Searcher:
+def make_searcher(
+    index: faiss.Index, *, k: int, ef_search: int | None = None, nprobe: int | None = None
+) -> Searcher:
     """Validate search parameters once and return a function that runs the search.
 
     Validation happens here, outside any timed loop, so a benchmark that times the returned
     function measures the FAISS call. HNSW needs ``ef_search >= k``: FAISS 1.16 returns
-    missing (-1) ids when ``ef_search < k``.
+    missing (-1) ids when ``ef_search < k``. IVF needs ``1 <= nprobe <= nlist``: FAISS would
+    silently search ``nlist`` lists for a larger ``nprobe``.
     """
     if not 1 <= k <= index.ntotal:
         raise ValueError(f"k must be between 1 and the index size {index.ntotal}, got {k}")
-    params: faiss.SearchParametersHNSW | None = None
+    if ef_search is not None and not isinstance(index, faiss.IndexHNSW):
+        raise ValueError("ef_search applies only to HNSW indexes")
+    if nprobe is not None and not isinstance(index, faiss.IndexIVF):
+        raise ValueError("nprobe applies only to IVF indexes")
+    params: faiss.SearchParameters | None = None
     if isinstance(index, faiss.IndexHNSW):
         if ef_search is None:
             raise ValueError("ef_search is required for an HNSW index")
         if ef_search < k:
             raise ValueError(f"ef_search must be >= k ({k}), got {ef_search}")
-        params = faiss.SearchParametersHNSW()
-        params.efSearch = ef_search
-    elif ef_search is not None:
-        raise ValueError("ef_search applies only to HNSW indexes")
+        hnsw_params = faiss.SearchParametersHNSW()
+        hnsw_params.efSearch = ef_search
+        params = hnsw_params
+    elif isinstance(index, faiss.IndexIVF):
+        if nprobe is None:
+            raise ValueError("nprobe is required for an IVF index")
+        if not 1 <= nprobe <= index.nlist:
+            raise ValueError(f"nprobe must be between 1 and nlist ({index.nlist}), got {nprobe}")
+        ivf_params = faiss.SearchParametersIVF()
+        ivf_params.nprobe = nprobe
+        params = ivf_params
     dim = index.d
 
     def search(queries: Vectors) -> SearchResult:
@@ -135,18 +180,35 @@ def make_searcher(index: faiss.Index, *, k: int, ef_search: int | None = None) -
 
 
 def mean_distance_computations(
-    index: faiss.Index, queries: Vectors, *, k: int, ef_search: int
+    index: faiss.Index,
+    queries: Vectors,
+    *,
+    k: int,
+    ef_search: int | None = None,
+    nprobe: int | None = None,
 ) -> float:
-    """Mean number of distance computations per query for an HNSW search.
+    """Mean number of distance computations per query for an HNSW or IVF search.
 
-    Reads FAISS's process-wide HNSW counters, so it must not run concurrently with other
-    searches. Use it in a separate, untimed pass.
+    HNSW: the distances the graph walk evaluates. IVF: the ``nlist`` query-to-centroid
+    distances of the exact coarse quantizer (built by ``build_index``), plus the distances to
+    every vector in the probed lists.
+
+    Reads FAISS's process-wide counters, so it must not run concurrently with other searches.
+    Use it in a separate, untimed pass.
     """
-    search = make_searcher(index, k=k, ef_search=ef_search)
-    # The FAISS 1.16 stubs omit cvar.hnsw_stats (they declare it on HNSW, where it does not
-    # exist at runtime), so read it through an explicitly untyped reference.
+    search = make_searcher(index, k=k, ef_search=ef_search, nprobe=nprobe)
+    # The FAISS 1.16 stubs omit cvar.hnsw_stats and cvar.indexIVF_stats (they declare
+    # hnsw_stats on HNSW, where it does not exist at runtime), so read them through an
+    # explicitly untyped reference.
     cvar: Any = faiss.cvar
-    stats: faiss.HNSWStats = cvar.hnsw_stats
-    before = stats.ndis
-    search(queries)
-    return (stats.ndis - before) / len(queries)
+    if isinstance(index, faiss.IndexHNSW):
+        hnsw_stats: faiss.HNSWStats = cvar.hnsw_stats
+        before = hnsw_stats.ndis
+        search(queries)
+        return (hnsw_stats.ndis - before) / len(queries)
+    if isinstance(index, faiss.IndexIVF):
+        ivf_stats: faiss.IndexIVFStats = cvar.indexIVF_stats
+        before = ivf_stats.ndis
+        search(queries)
+        return index.nlist + (ivf_stats.ndis - before) / len(queries)
+    raise ValueError("distance computations are counted for HNSW and IVF indexes only")

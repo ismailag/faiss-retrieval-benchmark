@@ -8,6 +8,7 @@ from numpy.typing import NDArray
 from vecbench.datasets import make_dataset
 from vecbench.search import (
     HnswParams,
+    IvfParams,
     Metric,
     Vectors,
     build_index,
@@ -170,46 +171,135 @@ def test_build_index_reports_size_and_add_time() -> None:
     assert built.add_seconds >= 0
 
 
+# --- IVF -------------------------------------------------------------------------------------
+
+
+def test_ivf_with_every_list_probed_matches_exact() -> None:
+    base, queries = clustered(Metric.COSINE)
+    sims = queries.astype(np.float64) @ base.astype(np.float64).T
+    expected_ids = np.argsort(-sims, axis=1, kind="stable")[:, :K]
+    ivf = build_index(base, Metric.COSINE, IvfParams(nlist=16)).index
+
+    result = make_searcher(ivf, k=K, nprobe=16)(queries)
+
+    np.testing.assert_array_equal(np.sort(result.ids, axis=1), np.sort(expected_ids, axis=1))
+
+
+def test_ivf_recall_rises_with_nprobe() -> None:
+    base, queries = uniform_sphere(5000, 32, seed=1), uniform_sphere(100, 32, seed=2)
+    exact = make_searcher(build_index(base, Metric.COSINE).index, k=K)(queries)
+    ivf = build_index(base, Metric.COSINE, IvfParams(nlist=64)).index
+
+    low = overlap(make_searcher(ivf, k=K, nprobe=1)(queries).ids, exact.ids)
+    high = overlap(make_searcher(ivf, k=K, nprobe=16)(queries).ids, exact.ids)
+
+    assert low < 0.5
+    assert high > low + 0.2
+
+
+def test_ivf_build_times_training_and_adding() -> None:
+    base, _ = clustered(Metric.L2)
+
+    ivf = build_index(base, Metric.L2, IvfParams(nlist=16))
+
+    assert ivf.index.is_trained
+    assert ivf.index.ntotal == len(base)
+    assert ivf.train_seconds is not None
+    assert ivf.train_seconds >= 0
+    assert ivf.add_seconds >= 0
+
+
+def test_only_ivf_reports_a_training_time() -> None:
+    base, _ = clustered(Metric.L2)
+
+    flat = build_index(base, Metric.L2)
+    hnsw = build_index(base, Metric.L2, HnswParams(m=8, ef_construction=40))
+
+    assert flat.train_seconds is None
+    assert hnsw.train_seconds is None
+
+
+def test_ivf_build_and_search_are_deterministic() -> None:
+    # Unclustered data, so the k-means cells depend on the seeded start. 2,000 points for 4
+    # lists, so FAISS trains on a seeded sample of 256 points per list.
+    base, queries = uniform_sphere(2000, 16, seed=4), uniform_sphere(50, 16, seed=5)
+    params = IvfParams(nlist=4)
+
+    first = make_searcher(build_index(base, Metric.COSINE, params).index, k=K, nprobe=1)
+    second = make_searcher(build_index(base, Metric.COSINE, params).index, k=K, nprobe=1)
+
+    np.testing.assert_array_equal(first(queries).ids, second(queries).ids)
+
+
+def test_ivf_distance_computations_count_centroids_and_probed_vectors() -> None:
+    base, queries = clustered(Metric.COSINE)
+    ivf = build_index(base, Metric.COSINE, IvfParams(nlist=16)).index
+
+    every_list = mean_distance_computations(ivf, queries, k=K, nprobe=16)
+    one_list = mean_distance_computations(ivf, queries, k=K, nprobe=1)
+
+    assert every_list == 16 + len(base)
+    assert 16 < one_list < every_list
+
+
+def test_distance_computations_reject_a_flat_index() -> None:
+    base, queries = clustered(Metric.COSINE, n=200)
+    flat = build_index(base, Metric.COSINE).index
+
+    with pytest.raises(ValueError, match="HNSW and IVF indexes only"):
+        mean_distance_computations(flat, queries, k=K)
+
+
+@pytest.mark.parametrize("nlist", [0, -3])
+def test_ivf_params_reject_invalid_values(nlist: int) -> None:
+    with pytest.raises(ValueError, match="nlist must be >= 1"):
+        IvfParams(nlist=nlist)
+
+
 # --- invalid input ---------------------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
-def small_indexes() -> tuple[faiss.Index, faiss.Index]:
+def small_indexes() -> dict[str, faiss.Index]:
     base, _ = clustered(Metric.L2, n=50, dim=4)
-    flat = build_index(base, Metric.L2).index
-    hnsw = build_index(base, Metric.L2, HnswParams(m=4, ef_construction=16)).index
-    return flat, hnsw
+    return {
+        "flat": build_index(base, Metric.L2).index,
+        "hnsw": build_index(base, Metric.L2, HnswParams(m=4, ef_construction=16)).index,
+        "ivf": build_index(base, Metric.L2, IvfParams(nlist=1)).index,
+    }
 
 
 @pytest.mark.parametrize(
-    ("which", "k", "ef_search", "message"),
+    ("which", "k", "ef_search", "nprobe", "message"),
     [
-        ("flat", 0, None, "k must be"),
-        ("flat", 51, None, "k must be"),
-        ("flat", 5, 10, "ef_search applies only to HNSW"),
-        ("hnsw", 5, None, "ef_search is required"),
-        ("hnsw", 5, 4, "ef_search must be >= k"),
-        ("hnsw", 5, 0, "ef_search must be >= k"),
+        ("flat", 0, None, None, "k must be"),
+        ("flat", 51, None, None, "k must be"),
+        ("flat", 5, 10, None, "ef_search applies only to HNSW"),
+        ("flat", 5, None, 1, "nprobe applies only to IVF"),
+        ("hnsw", 5, None, None, "ef_search is required"),
+        ("hnsw", 5, 4, None, "ef_search must be >= k"),
+        ("hnsw", 5, 0, None, "ef_search must be >= k"),
+        ("hnsw", 5, 16, 1, "nprobe applies only to IVF"),
+        ("ivf", 5, None, None, "nprobe is required"),
+        ("ivf", 5, None, 0, r"nprobe must be between 1 and nlist \(1\)"),
+        ("ivf", 5, None, 2, r"nprobe must be between 1 and nlist \(1\)"),
+        ("ivf", 5, 16, 1, "ef_search applies only to HNSW"),
     ],
 )
 def test_make_searcher_rejects_invalid_parameters(
-    small_indexes: tuple[faiss.Index, faiss.Index],
+    small_indexes: dict[str, faiss.Index],
     which: str,
     k: int,
     ef_search: int | None,
+    nprobe: int | None,
     message: str,
 ) -> None:
-    flat, hnsw = small_indexes
-    index = flat if which == "flat" else hnsw
     with pytest.raises(ValueError, match=message):
-        make_searcher(index, k=k, ef_search=ef_search)
+        make_searcher(small_indexes[which], k=k, ef_search=ef_search, nprobe=nprobe)
 
 
-def test_searcher_rejects_wrong_query_dimension(
-    small_indexes: tuple[faiss.Index, faiss.Index],
-) -> None:
-    flat, _ = small_indexes
-    search = make_searcher(flat, k=3)
+def test_searcher_rejects_wrong_query_dimension(small_indexes: dict[str, faiss.Index]) -> None:
+    search = make_searcher(small_indexes["flat"], k=3)
 
     with pytest.raises(ValueError, match="dimension"):
         search(prepare(np.ones((2, 5)), Metric.L2))
