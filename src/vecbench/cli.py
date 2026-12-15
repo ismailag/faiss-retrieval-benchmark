@@ -15,6 +15,7 @@ from vecbench.api import create_app
 from vecbench.bench import (
     DEFAULT_DATA_ROOT,
     PRESETS,
+    PUBLICATIONS,
     BenchConfig,
     BenchmarkResult,
     StoredDataset,
@@ -26,7 +27,8 @@ from vecbench.report import render_report
 from vecbench.sources import ANN_BENCHMARKS, import_ann_benchmarks
 from vecbench.store import StoredDatasetError, read_manifest
 
-DEFAULT_RESULT = Path("results/benchmark.json")
+DEFAULT_RESULTS_DIR = Path("results")
+DEFAULT_RESULT = DEFAULT_RESULTS_DIR / "benchmark.json"
 DEFAULT_CHARTS = Path("docs/charts")
 DEFAULT_README = Path("README.md")
 DEFAULT_WEB = Path("frontend/dist")
@@ -40,9 +42,18 @@ def _progress(message: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {message}", file=sys.stderr, flush=True)
 
 
-def _render(result: BenchmarkResult, args: argparse.Namespace) -> int:
+def _outputs(preset: str) -> tuple[Path, Path]:
+    """The result file and the chart folder of a preset: fixed for a published preset, so
+    no other run can overwrite a published result."""
+    for publication in PUBLICATIONS:
+        if publication.preset == preset:
+            return DEFAULT_RESULTS_DIR / publication.result_file, publication.charts
+    return DEFAULT_RESULTS_DIR / f"{preset}.json", DEFAULT_CHARTS / preset
+
+
+def _render(result: BenchmarkResult, charts: Path, readme: Path) -> int:
     try:
-        written = render_report(result, charts_dir=args.charts, readme=args.readme)
+        written = render_report(result, charts_dir=charts, readme=readme)
     except (FileNotFoundError, ValueError) as error:
         print(f"cannot update the report: {error}", file=sys.stderr)
         return 2
@@ -52,7 +63,26 @@ def _render(result: BenchmarkResult, args: argparse.Namespace) -> int:
 
 
 def _bench(args: argparse.Namespace) -> int:
-    config = PRESETS[args.preset]
+    if args.published:
+        if args.out is not None or args.charts is not None or args.dataset is not None:
+            print(
+                "--published writes every published result to its fixed place; "
+                "it takes no --out, --charts or --dataset",
+                file=sys.stderr,
+            )
+            return 2
+        for publication in PUBLICATIONS:
+            out, charts = _outputs(publication.preset)
+            code = _bench_one(publication.preset, args, out=out, charts=charts)
+            if code != 0:
+                return code
+        return 0
+    out, charts = _outputs(args.preset)
+    return _bench_one(args.preset, args, out=args.out or out, charts=args.charts or charts)
+
+
+def _bench_one(preset: str, args: argparse.Namespace, *, out: Path, charts: Path) -> int:
+    config = PRESETS[preset]
     changes: dict[str, Any] = {}
     if args.runs is not None:
         changes["runs"] = args.runs
@@ -89,13 +119,13 @@ def _bench(args: argparse.Namespace) -> int:
     except StoredDatasetError as error:
         print(f"cannot use the dataset: {error}", file=sys.stderr)
         return 2
-    write_result(result, args.out)
+    write_result(result, out)
     cases = sum(len(index.searches) for index in result.indexes)
     print(
-        f"wrote {args.out}: {len(result.indexes)} indexes, {cases} search cases, "
+        f"wrote {out}: {len(result.indexes)} indexes, {cases} search cases, "
         f"{config.runs} runs, {time.perf_counter() - started:.0f} s"
     )
-    return _render(result, args) if args.report else 0
+    return _render(result, charts, args.readme) if args.report else 0
 
 
 def _import_ann_benchmarks(args: argparse.Namespace) -> int:
@@ -120,12 +150,23 @@ def _import_ann_benchmarks(args: argparse.Namespace) -> int:
 
 
 def _report(args: argparse.Namespace) -> int:
-    try:
-        result = load_result(args.result)
-    except FileNotFoundError:
-        print(f"no result file at {args.result}; run `vecbench bench` first", file=sys.stderr)
-        return 2
-    return _render(result, args)
+    if args.result is None:
+        targets = [
+            (DEFAULT_RESULTS_DIR / p.result_file, p.charts, "vecbench bench --published")
+            for p in PUBLICATIONS
+        ]
+    else:
+        targets = [(args.result, args.charts, "vecbench bench")]
+    for path, charts, command in targets:
+        try:
+            result = load_result(path)
+        except FileNotFoundError:
+            print(f"no result file at {path}; run `{command}` first", file=sys.stderr)
+            return 2
+        code = _render(result, charts or _outputs(result.config.preset)[1], args.readme)
+        if code != 0:
+            return code
+    return 0
 
 
 def _serve(args: argparse.Namespace) -> int:
@@ -151,7 +192,9 @@ def _openapi(args: argparse.Namespace) -> int:
 
 
 def _add_report_paths(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--charts", type=Path, default=DEFAULT_CHARTS, help="SVG output folder")
+    parser.add_argument(
+        "--charts", type=Path, help="SVG output folder (default: the preset's folder)"
+    )
     parser.add_argument("--readme", type=Path, default=DEFAULT_README, help="README to update")
 
 
@@ -160,7 +203,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
 
     bench = commands.add_parser("bench", help="run the benchmark and write the result JSON")
-    bench.add_argument("--preset", choices=sorted(PRESETS), default="full")
+    which = bench.add_mutually_exclusive_group()
+    which.add_argument("--preset", choices=sorted(PRESETS), default="full")
+    which.add_argument(
+        "--published",
+        action="store_true",
+        help="run every published preset into its fixed result file (the README results)",
+    )
     bench.add_argument("--runs", type=int, help="override the preset's run count (>= 5)")
     bench.add_argument(
         "--dataset",
@@ -169,15 +218,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     bench.add_argument(
         "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
     )
-    bench.add_argument("--out", type=Path, default=DEFAULT_RESULT)
+    bench.add_argument(
+        "--out",
+        type=Path,
+        help="result file (default: results/<preset>.json, or the fixed "
+        "file of a published preset)",
+    )
     bench.add_argument(
         "--report", action="store_true", help="also write the charts and the README results"
     )
     _add_report_paths(bench)
     bench.set_defaults(handler=_bench)
 
-    report = commands.add_parser("report", help="write charts and README results from a result")
-    report.add_argument("--result", type=Path, default=DEFAULT_RESULT)
+    report = commands.add_parser("report", help="write charts and README results from results")
+    report.add_argument(
+        "--result", type=Path, help="one result file (default: every published result)"
+    )
     _add_report_paths(report)
     report.set_defaults(handler=_report)
 

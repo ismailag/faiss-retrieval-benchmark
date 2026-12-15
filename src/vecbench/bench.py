@@ -211,7 +211,54 @@ PRESETS: dict[str, BenchConfig] = {
         build_threads=1,
         search_threads=1,
     ),
+    # GloVe-100 probe (2026-12-15, same laptop, 1 build thread, one run each, 1,000 queries,
+    # not a published result). HNSW M=16 efC=40: built in 173 s, recall@10 0.372 at efSearch
+    # 10 and 0.885 at 1,024. M=32 efC=200: built in 1,196 s, 0.574 at efSearch 10 and 0.984 at
+    # 1,024. IVF nlist 1,024: trained in 28 s, recall 0.407 at nprobe 1 and 0.989 at 256;
+    # nlist 4,096: trained in 498 s, 0.330 at nprobe 1 and 0.956 at 256. So both sweeps go
+    # further than for the synthetic data; nprobe 512 shows where nlist 1,024 saturates. All
+    # 1,183,514 vectors are used, so the result is comparable with ann-benchmarks; one run of
+    # the preset takes about 5 hours, mostly the HNSW builds.
+    "glove-100": BenchConfig(
+        preset="glove-100",
+        dataset=StoredDataset(
+            name="glove-100-angular",
+            # Stored by `vecbench data import ann-benchmarks --dataset glove-100-angular`.
+            sha256="bb9910c1d3a4028088b2799cd5c78ec5429d2c555b5be84b10276fdd85109e2f",
+            n_base=1_183_514,
+            n_queries=1_000,
+            seed=0,
+        ),
+        k=10,
+        runs=MIN_RUNS,
+        hnsw=[HnswParams(m=m, ef_construction=ef_c) for m in (16, 32) for ef_c in (40, 200)],
+        ef_search=[10, 16, 32, 64, 128, 256, 512, 1024],
+        ivf=[IvfParams(nlist=nlist) for nlist in (1024, 4096)],
+        nprobe=[1, 2, 4, 8, 16, 32, 64, 128, 256, 512],
+        build_threads=1,
+        search_threads=1,
+    ),
 }
+
+
+@dataclass(frozen=True)
+class Publication:
+    """A preset whose result the README, the charts and the API publish."""
+
+    preset: str
+    result_file: str
+    """File name in the results folder."""
+    charts: Path
+    """Chart folder, relative to the repository root."""
+
+
+# README order. The synthetic result keeps the paths it was first published under.
+PUBLICATIONS: Final = (
+    Publication(
+        preset="glove-100", result_file="glove-100.json", charts=Path("docs/charts/glove-100")
+    ),
+    Publication(preset="full", result_file="benchmark.json", charts=Path("docs/charts")),
+)
 
 
 class Measured(BaseModel):
@@ -546,6 +593,10 @@ def run_benchmark(
     data = load_vectors(ds, data_root=data_root)
     base = prepare(data.base, Metric.COSINE)
     queries = prepare(data.queries, Metric.COSINE)
+    dataset_info = data.info
+    # Only the normalized copies are searched; keeping the raw vectors (473 MB for GloVe-100)
+    # would only add memory pressure during the timed searches.
+    del data
     singles = [Vectors(queries[i : i + 1]) for i in range(len(queries))]
     nq, k = len(queries), config.k
 
@@ -666,7 +717,7 @@ def run_benchmark(
     return BenchmarkResult(
         schema_version=SCHEMA_VERSION,
         config=config,
-        dataset=data.info,
+        dataset=dataset_info,
         environment=environment,
         definitions=DEFINITIONS,
         raw_vector_bytes=int(base.nbytes),

@@ -4,8 +4,10 @@ from pathlib import Path
 import pytest
 
 from vecbench.bench import BenchConfig, BenchmarkResult, SyntheticDataset, run_benchmark
-from vecbench.report import BLOCK_END, BLOCK_START, render_report
+from vecbench.report import block_markers, render_report
 from vecbench.search import HnswParams, IvfParams
+
+BLOCK_START, BLOCK_END = block_markers("test")
 
 README = f"""# Title
 
@@ -257,3 +259,31 @@ def test_report_states_ties_only_when_present(
     assert "**Ties at rank 5.** For 3 of 20 queries, the 5th and 6th" in block_of(
         readme.read_text()
     )
+
+
+def test_report_writes_only_the_block_of_its_preset(
+    result: BenchmarkResult, tmp_path: Path
+) -> None:
+    other_start, other_end = block_markers("other")
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        f"{BLOCK_START}\nold numbers\n{BLOCK_END}\n\n{other_start}\nkeep me\n{other_end}\n"
+    )
+
+    render_report(result, charts_dir=tmp_path / "charts", readme=readme)
+
+    text = readme.read_text()
+    assert "old numbers" not in text
+    assert f"{other_start}\nkeep me\n{other_end}" in text
+    assert "from the `test` benchmark result" in block_of(text)
+
+
+def test_report_names_the_missing_markers_of_its_preset(
+    result: BenchmarkResult, tmp_path: Path
+) -> None:
+    readme = tmp_path / "README.md"
+    start, end = block_markers("other")
+    readme.write_text(f"{start}\n{end}\n")
+
+    with pytest.raises(ValueError, match="<!-- results:test:start -->"):
+        render_report(result, charts_dir=tmp_path / "charts", readme=readme)

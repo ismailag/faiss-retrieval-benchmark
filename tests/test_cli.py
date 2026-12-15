@@ -6,10 +6,10 @@ from typing import Any
 import numpy as np
 import pytest
 
-from vecbench.bench import load_result
+from vecbench.bench import PRESETS, Publication, load_result
 from vecbench.cli import main
 from vecbench.datasets import make_dataset
-from vecbench.report import BLOCK_END, BLOCK_START
+from vecbench.report import block_markers
 from vecbench.sources import ANN_BENCHMARKS, AnnBenchmarksFile
 from vecbench.store import Manifest, Source, load_dataset, write_dataset
 
@@ -54,19 +54,22 @@ def test_bench_with_report_writes_result_charts_and_readme_block(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    Path("README.md").write_text(f"# Demo\n\n{BLOCK_START}\n{BLOCK_END}\n")
+    start, end = block_markers("smoke")
+    Path("README.md").write_text(f"# Demo\n\n{start}\n{end}\n")
 
     assert main(["bench", "--preset", "smoke", "--report"]) == 0
 
-    assert load_result(Path("results/benchmark.json")).config.preset == "smoke"
-    assert Path("docs/charts/recall_latency-light.svg").exists()
+    # An unpublished preset never overwrites a published result.
+    assert load_result(Path("results/smoke.json")).config.preset == "smoke"
+    assert not Path("results/benchmark.json").exists()
+    assert Path("docs/charts/smoke/recall_latency-light.svg").exists()
     assert "the fastest HNSW setting" in Path("README.md").read_text()
 
 
 def test_report_renders_from_an_existing_result(tmp_path: Path) -> None:
     out = tmp_path / "benchmark.json"
     readme = tmp_path / "README.md"
-    readme.write_text(f"{BLOCK_START}\n{BLOCK_END}\n")
+    readme.write_text("{}\n{}\n".format(*block_markers("smoke")))
     assert main(["bench", "--preset", "smoke", "--out", str(out)]) == 0
 
     code = main(
@@ -246,3 +249,49 @@ def test_data_import_rejects_an_unknown_dataset(tmp_path: Path) -> None:
         main(["data", "import", "ann-benchmarks", "--dataset", "sift-1b", "--data-dir", "x"])
 
     assert exit_info.value.code == 2
+
+
+def test_bench_published_runs_and_reports_every_published_preset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    other = PRESETS["smoke"].model_copy(update={"preset": "smoke-b"})
+    monkeypatch.setitem(PRESETS, "smoke-b", other)
+    publications = (
+        Publication(preset="smoke-b", result_file="b.json", charts=Path("docs/charts/b")),
+        Publication(preset="smoke", result_file="benchmark.json", charts=Path("docs/charts")),
+    )
+    monkeypatch.setattr("vecbench.cli.PUBLICATIONS", publications)
+    markers = [m for preset in ("smoke-b", "smoke") for m in block_markers(preset)]
+    Path("README.md").write_text("\n".join(markers) + "\n")
+
+    assert main(["bench", "--published", "--report"]) == 0
+
+    assert load_result(Path("results/b.json")).config.preset == "smoke-b"
+    assert load_result(Path("results/benchmark.json")).config.preset == "smoke"
+    assert Path("docs/charts/b/build_cost-dark.svg").exists()
+    assert Path("docs/charts/build_cost-dark.svg").exists()
+    readme = Path("README.md").read_text()
+    assert "from the `smoke-b` benchmark result" in readme
+    assert "from the `smoke` benchmark result" in readme
+
+    Path("README.md").write_text("\n".join(markers) + "\n")
+    assert main(["report"]) == 0
+    assert Path("README.md").read_text() == readme
+
+
+@pytest.mark.parametrize("extra", [["--out", "x.json"], ["--charts", "c"], ["--dataset", "d"]])
+def test_bench_published_rejects_a_single_output(
+    extra: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["bench", "--published", *extra]) == 2
+    assert "--published" in capsys.readouterr().err
+
+
+def test_report_without_arguments_needs_the_published_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["report"]) == 2
+    assert "vecbench bench --published" in capsys.readouterr().err

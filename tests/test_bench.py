@@ -11,6 +11,8 @@ import pytest
 from pydantic import ValidationError
 
 from vecbench.bench import (
+    PRESETS,
+    PUBLICATIONS,
     BenchConfig,
     BenchmarkResult,
     StoredDataset,
@@ -525,3 +527,11 @@ def test_queries_with_a_tie_at_rank_k_are_counted(tmp_path: Path, k: int, tied: 
     result = run_benchmark(config, data_root=tmp_path)
 
     assert result.tied_queries == tied
+
+
+def test_every_publication_names_a_preset_and_its_own_files() -> None:
+    assert all(p.preset in PRESETS for p in PUBLICATIONS)
+    assert len({p.result_file for p in PUBLICATIONS}) == len(PUBLICATIONS)
+    assert len({p.charts for p in PUBLICATIONS}) == len(PUBLICATIONS)
+    # Published result files keep their paths: the synthetic result predates the others.
+    assert {p.preset: p.result_file for p in PUBLICATIONS}["full"] == "benchmark.json"
