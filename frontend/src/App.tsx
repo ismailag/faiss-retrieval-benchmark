@@ -15,7 +15,7 @@ export function App() {
     <>
       <header className="topbar">
         <div className="brand">
-          vecbench<small>exact vs HNSW vector search</small>
+          vecbench<small>exact vs HNSW vs IVF vector search</small>
         </div>
         <nav className="tabs" role="tablist">
           <button

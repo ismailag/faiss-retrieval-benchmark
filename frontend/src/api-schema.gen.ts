@@ -102,8 +102,12 @@ export interface components {
             ef_search: number[];
             /** Hnsw */
             hnsw: components["schemas"]["HnswParams"][];
+            /** Ivf */
+            ivf: components["schemas"]["IvfParams"][];
             /** K */
             k: number;
+            /** Nprobe */
+            nprobe: number[];
             /** Preset */
             preset: string;
             /** Runs */
@@ -129,7 +133,7 @@ export interface components {
              * Schema Version
              * @constant
              */
-            schema_version: 1;
+            schema_version: 2;
         };
         /** ConfigResponse */
         ConfigResponse: {
@@ -262,19 +266,25 @@ export interface components {
         /** IndexResult */
         IndexResult: {
             add_seconds: components["schemas"]["Measured"];
+            build_seconds: components["schemas"]["Measured"];
             hnsw: components["schemas"]["HnswParams"] | null;
+            ivf: components["schemas"]["IvfParams"] | null;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "flat" | "hnsw";
+            kind: "flat" | "hnsw" | "ivf";
             /** Label */
             label: string;
             /** Searches */
             searches: components["schemas"]["SearchCase"][];
             size_bytes: components["schemas"]["Measured"];
-            /** Train Seconds */
-            train_seconds?: null;
+            train_seconds: components["schemas"]["Measured"] | null;
+        };
+        /** IvfParams */
+        IvfParams: {
+            /** Nlist */
+            nlist: number;
         };
         /** LatencyResult */
         LatencyResult: {
@@ -330,6 +340,8 @@ export interface components {
             ef_search: number | null;
             /** Index */
             index: string;
+            /** Nprobe */
+            nprobe: number | null;
             /** Round */
             round: number;
         };
@@ -339,6 +351,9 @@ export interface components {
             /** Ef Search */
             ef_search: number | null;
             latency_us: components["schemas"]["LatencyResult"];
+            missing_ids: components["schemas"]["Measured"];
+            /** Nprobe */
+            nprobe: number | null;
             qps: components["schemas"]["Measured"];
             recall_at_k: components["schemas"]["Measured"];
         };

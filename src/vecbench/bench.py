@@ -1,4 +1,4 @@
-"""Benchmark protocol: exact (Flat) versus HNSW search on cosine similarity.
+"""Benchmark protocol: exact (Flat) versus HNSW and IVF search on cosine similarity.
 
 The result file format is defined once here (``BenchmarkResult``). The CLI is its only
 writer; the report and the API only read it.
@@ -24,6 +24,7 @@ from vecbench.datasets import make_dataset
 from vecbench.metrics import latency_stats, recall_at_k, summarize
 from vecbench.search import (
     HnswParams,
+    IvfParams,
     Metric,
     Searcher,
     Vectors,
@@ -33,7 +34,7 @@ from vecbench.search import (
     prepare,
 )
 
-SCHEMA_VERSION: Final = 1
+SCHEMA_VERSION: Final = 2
 MIN_RUNS = 5
 LATENCY_WARMUP_QUERIES = 100
 
@@ -51,15 +52,35 @@ DEFINITIONS = {
         "are over all queries of one run; percentiles use linear interpolation."
     ),
     "qps": "Number of queries / wall time of one batch search call over all queries.",
-    "add_seconds": "Wall time of index.add (graph construction for HNSW).",
-    "train_seconds": "Not applicable: IndexFlatIP and IndexHNSWFlat need no training.",
+    "train_seconds": (
+        "Wall time of index.train: k-means clustering of the base vectors into nlist cells "
+        "for IVF (FAISS trains on a seeded sample of at most 256 vectors per cell). Null for "
+        "IndexFlatIP and IndexHNSWFlat, which need no training."
+    ),
+    "add_seconds": (
+        "Wall time of index.add: graph construction for HNSW, assignment of every vector to "
+        "its nearest cell for IVF."
+    ),
+    "build_seconds": (
+        "train_seconds + add_seconds of the same run; the median and range are over these "
+        "per-run totals."
+    ),
     "size_bytes": (
-        "Length of faiss.serialize_index(index): vectors plus graph. Approximates the data "
-        "held in memory; excludes allocator overhead and Python objects."
+        "Length of faiss.serialize_index(index): vectors plus graph (HNSW) or plus ids and "
+        "centroids (IVF). Approximates the data held in memory; excludes allocator overhead "
+        "and Python objects."
     ),
     "distance_computations_per_query": (
-        "HNSW: mean distance evaluations per query from faiss.cvar.hnsw_stats.ndis, "
-        "measured in a separate untimed pass. Flat computes n_base distances per query."
+        "HNSW: mean distance evaluations per query from faiss.cvar.hnsw_stats.ndis. IVF: the "
+        "nlist query-to-centroid distances of the exact coarse quantizer plus the mean "
+        "distances to the vectors in the probed lists from faiss.cvar.indexIVF_stats.ndis. "
+        "Both are measured in a separate untimed pass. Flat computes n_base distances per "
+        "query."
+    ),
+    "missing_ids": (
+        "Empty result slots (id -1) over all queries of the batch search. IVF returns them "
+        "when the nprobe probed lists hold fewer than k vectors in total; they count as misses "
+        "in recall. Flat and HNSW must return none: the run stops otherwise."
     ),
     "summary": (
         "Each measured value is reported as the median and min-max range over runs. A "
@@ -89,6 +110,9 @@ class BenchConfig(BaseModel):
     runs: int = Field(ge=MIN_RUNS)
     hnsw: list[HnswParams] = Field(min_length=1)
     ef_search: list[int] = Field(min_length=1)
+    ivf: list[IvfParams] = Field(min_length=1)
+    nprobe: list[int] = Field(min_length=1)
+    """The same sweep runs on every IVF build, so every value must fit the smallest nlist."""
     build_threads: int = Field(ge=1)
     search_threads: int = Field(ge=1)
     """Threads for the batch (throughput) search. Latency is always measured on one thread."""
@@ -103,12 +127,26 @@ class BenchConfig(BaseModel):
             raise ValueError("ef_search values must be unique")
         if len(set(self.hnsw)) != len(self.hnsw):
             raise ValueError("hnsw configurations must be unique")
+        if max(p.nlist for p in self.ivf) > self.dataset.n_base:
+            raise ValueError("nlist must not exceed dataset.n_base")
+        smallest_nlist = min(p.nlist for p in self.ivf)
+        if any(not 1 <= p <= smallest_nlist for p in self.nprobe):
+            # FAISS silently searches all nlist lists for a larger nprobe: duplicate cases.
+            raise ValueError("every nprobe value must be between 1 and the smallest nlist")
+        if len(set(self.nprobe)) != len(self.nprobe):
+            raise ValueError("nprobe values must be unique")
+        if len(set(self.ivf)) != len(self.ivf):
+            raise ValueError("ivf configurations must be unique")
         return self
 
 
 # Probe on the full dataset (FAISS 1.16.1, i7-1265U): one HNSW build with M=32, efC=200 took
 # 43 s on 1 thread and 30.5 s on 4 threads. One build thread keeps graphs reproducible at a
 # small cost in total run time.
+# IVF probe on the same data (1 thread, one run each): nlist 256 reached recall@10 0.997 at
+# nprobe 8 and 1.000 at 16; nlist 1024 reached 0.993 at 16 and 1.000 at 32. nprobe 1 to 64
+# therefore spans low recall to saturation for both builds. nlist 4096 would need 159,744
+# training points (FAISS asks for 39 per cell); the data has 100,000.
 PRESETS: dict[str, BenchConfig] = {
     "smoke": BenchConfig(
         preset="smoke",
@@ -119,6 +157,8 @@ PRESETS: dict[str, BenchConfig] = {
         runs=MIN_RUNS,
         hnsw=[HnswParams(m=16, ef_construction=40)],
         ef_search=[10, 32, 128],
+        ivf=[IvfParams(nlist=64)],
+        nprobe=[1, 4, 16],
         build_threads=1,
         search_threads=1,
     ),
@@ -131,6 +171,8 @@ PRESETS: dict[str, BenchConfig] = {
         runs=MIN_RUNS,
         hnsw=[HnswParams(m=m, ef_construction=ef_c) for m in (16, 32) for ef_c in (40, 200)],
         ef_search=[10, 16, 32, 64, 128, 256, 512],
+        ivf=[IvfParams(nlist=nlist) for nlist in (256, 1024)],
+        nprobe=[1, 2, 4, 8, 16, 32, 64],
         build_threads=1,
         search_threads=1,
     ),
@@ -160,7 +202,11 @@ class LatencyResult(BaseModel):
 
 class SearchCase(BaseModel):
     ef_search: int | None
+    """Set for HNSW cases only."""
+    nprobe: int | None
+    """Set for IVF cases only."""
     recall_at_k: Measured
+    missing_ids: Measured
     latency_us: LatencyResult
     qps: Measured
     distance_computations_per_query: Measured | None
@@ -168,18 +214,34 @@ class SearchCase(BaseModel):
 
 class IndexResult(BaseModel):
     label: str
-    kind: Literal["flat", "hnsw"]
+    kind: Literal["flat", "hnsw", "ivf"]
     hnsw: HnswParams | None
-    train_seconds: None = None
+    ivf: IvfParams | None
+    train_seconds: Measured | None
+    """Set for IVF only: Flat and HNSW need no training."""
     add_seconds: Measured
+    build_seconds: Measured
     size_bytes: Measured
     searches: list[SearchCase]
+
+    @model_validator(mode="after")
+    def _parameters_match_kind(self) -> Self:
+        is_hnsw, is_ivf = self.kind == "hnsw", self.kind == "ivf"
+        if (self.hnsw is not None) != is_hnsw or (self.ivf is not None) != is_ivf:
+            raise ValueError(f"{self.label}: build parameters do not match kind {self.kind!r}")
+        if (self.train_seconds is not None) != is_ivf:
+            raise ValueError(f"{self.label}: train_seconds must be set for IVF indexes only")
+        for case in self.searches:
+            if (case.ef_search is not None) != is_hnsw or (case.nprobe is not None) != is_ivf:
+                raise ValueError(f"{self.label}: a search parameter does not match {self.kind!r}")
+        return self
 
 
 class RunStep(BaseModel):
     round: int
     index: str
     ef_search: int | None
+    nprobe: int | None
 
 
 class Environment(BaseModel):
@@ -205,7 +267,7 @@ class Environment(BaseModel):
 
 
 class BenchmarkResult(BaseModel):
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     config: BenchConfig
     environment: Environment
     definitions: dict[str, str]
@@ -214,13 +276,20 @@ class BenchmarkResult(BaseModel):
     run_order: list[RunStep]
 
 
-def check_search_output(ids: NDArray[np.int64], n_queries: int, k: int) -> None:
-    """Fail the run if a timed search did not return k valid ids for every query."""
+def check_search_output(
+    ids: NDArray[np.int64], n_queries: int, k: int, *, allow_missing: bool = False
+) -> int:
+    """Check that a timed search returned k ids for every query; return the missing count.
+
+    A missing id (-1) fails the run unless ``allow_missing``: IVF returns them when the
+    probed lists hold fewer than k vectors, which is part of what it trades for speed.
+    """
     if ids.shape != (n_queries, k):
         raise RuntimeError(f"search returned shape {ids.shape}, expected {(n_queries, k)}")
     missing = int((ids < 0).sum())
-    if missing:
+    if missing and not allow_missing:
         raise RuntimeError(f"search returned {missing} missing (-1) ids")
+    return missing
 
 
 def _rotate[T](items: Sequence[T], by: int) -> list[T]:
@@ -259,17 +328,33 @@ def _git(*args: str) -> str | None:
     return done.stdout.strip()
 
 
-def _label(params: HnswParams | None) -> str:
-    if params is None:
+IndexSpec = HnswParams | IvfParams | None
+"""What to build: HNSW, IVF, or None for exact Flat search."""
+
+
+def _label(spec: IndexSpec) -> str:
+    if spec is None:
         return "Flat (exact)"
-    return f"HNSW M={params.m} efC={params.ef_construction}"
+    if isinstance(spec, HnswParams):
+        return f"HNSW M={spec.m} efC={spec.ef_construction}"
+    return f"IVF nlist={spec.nlist}"
+
+
+def _search_settings(spec: IndexSpec, config: BenchConfig) -> list[tuple[int | None, int | None]]:
+    """The (ef_search, nprobe) pair of every search case on one index."""
+    if isinstance(spec, HnswParams):
+        return [(ef, None) for ef in config.ef_search]
+    if isinstance(spec, IvfParams):
+        return [(None, nprobe) for nprobe in config.nprobe]
+    return [(None, None)]
 
 
 class _CaseRuns:
-    """Per-run values collected for one (index, ef_search) case."""
+    """Per-run values collected for one (index, search setting) case."""
 
     def __init__(self) -> None:
         self.recall: list[float] = []
+        self.missing: list[float] = []
         self.mean: list[float] = []
         self.p50: list[float] = []
         self.p95: list[float] = []
@@ -277,10 +362,12 @@ class _CaseRuns:
         self.qps: list[float] = []
         self.ndis: list[float] = []
 
-    def result(self, ef_search: int | None) -> SearchCase:
+    def result(self, ef_search: int | None, nprobe: int | None) -> SearchCase:
         return SearchCase(
             ef_search=ef_search,
+            nprobe=nprobe,
             recall_at_k=Measured.of(self.recall),
+            missing_ids=Measured.of(self.missing),
             latency_us=LatencyResult(
                 mean=Measured.of(self.mean),
                 p50=Measured.of(self.p50),
@@ -324,10 +411,12 @@ def run_benchmark(
         check_search_output(truth, nq, k)
         del exact
 
-        specs: list[HnswParams | None] = [None, *config.hnsw]
+        specs: list[IndexSpec] = [None, *config.hnsw, *config.ivf]
+        train_seconds: dict[str, list[float]] = {_label(s): [] for s in specs}
         add_seconds: dict[str, list[float]] = {_label(s): [] for s in specs}
+        build_seconds: dict[str, list[float]] = {_label(s): [] for s in specs}
         sizes: dict[str, list[float]] = {_label(s): [] for s in specs}
-        cases: dict[tuple[str, int | None], _CaseRuns] = {}
+        cases: dict[tuple[str, int | None, int | None], _CaseRuns] = {}
         run_order: list[RunStep] = []
 
         for round_ in range(config.runs):
@@ -338,55 +427,72 @@ def run_benchmark(
                 built = build_index(base, Metric.COSINE, spec)
                 if built.index.ntotal != ds.n_base:
                     raise RuntimeError(f"{label} holds {built.index.ntotal} vectors")
+                if built.train_seconds is not None:
+                    train_seconds[label].append(built.train_seconds)
                 add_seconds[label].append(built.add_seconds)
+                build_seconds[label].append((built.train_seconds or 0.0) + built.add_seconds)
                 sizes[label].append(float(faiss.serialize_index(built.index).size))
+                # Only IVF may leave result slots empty; anywhere else a -1 is a bug.
+                allow_missing = isinstance(spec, IvfParams)
 
-                efs: list[int | None] = [None] if spec is None else list(config.ef_search)
-                for ef in _rotate(efs, round_):
-                    run_order.append(RunStep(round=round_ + 1, index=label, ef_search=ef))
-                    runs = cases.setdefault((label, ef), _CaseRuns())
-                    search = make_searcher(built.index, k=k, ef_search=ef)
+                for ef, nprobe in _rotate(_search_settings(spec, config), round_):
+                    run_order.append(
+                        RunStep(round=round_ + 1, index=label, ef_search=ef, nprobe=nprobe)
+                    )
+                    runs = cases.setdefault((label, ef, nprobe), _CaseRuns())
+                    search = make_searcher(built.index, k=k, ef_search=ef, nprobe=nprobe)
 
                     _set_threads(config.search_threads)
                     search(queries)  # warm-up
                     start = time.perf_counter_ns()
                     batch = search(queries)
                     elapsed_ns = time.perf_counter_ns() - start
-                    check_search_output(batch.ids, nq, k)
+                    missing = check_search_output(batch.ids, nq, k, allow_missing=allow_missing)
                     runs.qps.append(nq / (elapsed_ns / 1e9))
                     runs.recall.append(recall_at_k(batch.ids, truth, k=k))
+                    runs.missing.append(float(missing))
 
                     _set_threads(1)
                     samples, single_ids = _time_single_queries(search, singles, k)
-                    check_search_output(single_ids, nq, k)
+                    check_search_output(single_ids, nq, k, allow_missing=allow_missing)
                     stats = latency_stats(samples / 1_000.0)
                     runs.mean.append(stats.mean)
                     runs.p50.append(stats.p50)
                     runs.p95.append(stats.p95)
                     runs.p99.append(stats.p99)
 
-                    if ef is not None:
+                    if spec is not None:
                         runs.ndis.append(
-                            mean_distance_computations(built.index, queries, k=k, ef_search=ef)
+                            mean_distance_computations(
+                                built.index, queries, k=k, ef_search=ef, nprobe=nprobe
+                            )
                         )
                 del built
     finally:
         faiss.omp_set_num_threads(omp_default)
 
-    indexes = [
-        IndexResult(
-            label=_label(spec),
-            kind="flat" if spec is None else "hnsw",
-            hnsw=spec,
-            add_seconds=Measured.of(add_seconds[_label(spec)]),
-            size_bytes=Measured.of(sizes[_label(spec)]),
-            searches=[
-                cases[(_label(spec), ef)].result(ef)
-                for ef in ([None] if spec is None else config.ef_search)
-            ],
+    indexes: list[IndexResult] = []
+    for spec in specs:
+        label = _label(spec)
+        kind: Literal["flat", "hnsw", "ivf"] = (
+            "flat" if spec is None else "hnsw" if isinstance(spec, HnswParams) else "ivf"
         )
-        for spec in specs
-    ]
+        indexes.append(
+            IndexResult(
+                label=label,
+                kind=kind,
+                hnsw=spec if isinstance(spec, HnswParams) else None,
+                ivf=spec if isinstance(spec, IvfParams) else None,
+                train_seconds=Measured.of(train_seconds[label]) if train_seconds[label] else None,
+                add_seconds=Measured.of(add_seconds[label]),
+                build_seconds=Measured.of(build_seconds[label]),
+                size_bytes=Measured.of(sizes[label]),
+                searches=[
+                    cases[(label, ef, nprobe)].result(ef, nprobe)
+                    for ef, nprobe in _search_settings(spec, config)
+                ],
+            )
+        )
     environment = Environment(
         cpu_model=_cpu_model(),
         logical_cpus=os.cpu_count(),

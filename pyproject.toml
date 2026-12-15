@@ -1,7 +1,7 @@
 [project]
 name = "vecbench"
 version = "0.1.0"
-description = "Benchmark and interactive playground for exact versus HNSW vector search with FAISS"
+description = "Benchmark of exact, HNSW and IVF vector search with FAISS, with an interactive playground"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]

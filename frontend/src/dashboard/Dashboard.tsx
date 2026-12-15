@@ -2,7 +2,7 @@ import { useState } from "react";
 import { type BenchmarkResult, type Measured, type SearchCase, api } from "../api";
 import { usePalette } from "../theme";
 import { useRequest } from "../useRequest";
-import { BarsChart, TradeoffChart, plain } from "./charts";
+import { BarsChart, TradeoffChart, plain, setting } from "./charts";
 
 const LATENCY = {
   p50: (c: SearchCase) => c.latency_us.p50,
@@ -13,14 +13,34 @@ const LATENCY = {
 type LatencyKey = keyof typeof LATENCY;
 
 const qps = (c: SearchCase) => c.qps;
-const addSeconds = (i: BenchmarkResult["indexes"][number]) => i.add_seconds;
+const buildSeconds = (i: BenchmarkResult["indexes"][number]) => i.build_seconds;
 const sizeBytes = (i: BenchmarkResult["indexes"][number]) => i.size_bytes;
 const seconds = (v: number) => (v < 1 ? `${v.toFixed(3)} s` : `${v.toFixed(1)} s`);
 const megabytes = (v: number) => v.toFixed(1);
 const recall = (v: number) => v.toFixed(3);
+const count = (v: number) => Math.round(v).toLocaleString("en-US");
 
 function ranged(m: Measured, format: (v: number) => string = plain): string {
   return `${format(m.median)} (${format(m.min)}–${format(m.max)})`;
+}
+
+function buildDetail(i: BenchmarkResult["indexes"][number]): string {
+  const adding = `adding ${ranged(i.add_seconds, seconds)}`;
+  return i.train_seconds ? `training ${ranged(i.train_seconds, seconds)} + ${adding}` : `no training; ${adding}`;
+}
+
+/** One line per case that left result slots empty (IVF only), as in the README. */
+function emptyResults(result: BenchmarkResult): string[] {
+  const slots = count(result.config.dataset.n_queries * result.config.k);
+  return result.indexes.flatMap((index) =>
+    index.searches
+      .filter((c) => c.missing_ids.max > 0)
+      .map(
+        (c) =>
+          `${index.label} at ${setting(c)} left ${count(c.missing_ids.median)} of ${slots} result slots empty ` +
+          `(${count(c.missing_ids.min)}–${count(c.missing_ids.max)})`,
+      ),
+  );
 }
 
 function footer(result: BenchmarkResult): string {
@@ -48,6 +68,7 @@ function Loaded({ result }: { result: BenchmarkResult }) {
   const env = result.environment;
   const d = result.config.dataset;
   const note = <p className="note">{footer(result)}</p>;
+  const empty = emptyResults(result);
 
   return (
     <div className="dashboard">
@@ -129,10 +150,11 @@ function Loaded({ result }: { result: BenchmarkResult }) {
         <BarsChart
           result={result}
           palette={palette}
-          value={addSeconds}
+          value={buildSeconds}
           scale={1}
-          xName="index.add wall time (s)"
+          xName="training + adding wall time (s)"
           format={seconds}
+          detail={buildDetail}
         />
         {note}
       </div>
@@ -160,7 +182,7 @@ function Loaded({ result }: { result: BenchmarkResult }) {
           <thead>
             <tr>
               <th>Index</th>
-              <th>efSearch</th>
+              <th>Search setting</th>
               <th>Recall@{result.config.k}</th>
               <th>p50 µs</th>
               <th>p95 µs</th>
@@ -173,9 +195,9 @@ function Loaded({ result }: { result: BenchmarkResult }) {
           <tbody>
             {result.indexes.flatMap((index) =>
               index.searches.map((c) => (
-                <tr key={`${index.label}-${c.ef_search}`}>
+                <tr key={`${index.label}-${setting(c)}`}>
                   <td>{index.label}</td>
-                  <td>{c.ef_search ?? "–"}</td>
+                  <td>{setting(c)}</td>
                   <td>{ranged(c.recall_at_k, recall)}</td>
                   <td>{ranged(c.latency_us.p50)}</td>
                   <td>{ranged(c.latency_us.p95)}</td>
@@ -192,6 +214,12 @@ function Loaded({ result }: { result: BenchmarkResult }) {
             )}
           </tbody>
         </table>
+        {empty.length > 0 && (
+          <p className="note">
+            Empty results: {empty.join("; ")}, median and min–max over runs. The probed lists held
+            fewer than k vectors in total; every empty slot counts as a miss in recall.
+          </p>
+        )}
       </div>
     </div>
   );
