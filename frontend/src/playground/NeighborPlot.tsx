@@ -45,7 +45,19 @@ interface Marker {
   status: string;
 }
 
+/** An IVF cell center; `scanned` is its rank among the scanned cells (1 = nearest), or 0. */
+interface Center {
+  value: Point;
+  cell: number;
+  scanned: number;
+}
+
 const PLUS = "path://M-1,-9H1V-1H9V1H1V9H-1V1H-9V-1H-1Z";
+
+function ordinal(n: number): string {
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${suffix}`;
+}
 
 function circle(center: Point, radius: number): Point[] {
   return Array.from({ length: 73 }, (_, i) => {
@@ -113,19 +125,54 @@ export function NeighborPlot({
       borderWidth: 2,
     });
 
-    const series: object[] = [
-      {
-        name: "points",
-        type: "scatter",
-        data: points.points,
-        symbolSize: pointSize,
-        large: true,
-        largeThreshold: 2000,
-        silent: true,
-        itemStyle: { color: palette.point },
-        z: 1,
-      },
-    ];
+    // IVF: the points of the scanned cells are drawn darker, the others stay faint.
+    const cells = mode === "approx" ? result?.ivf : undefined;
+    const scannedCells = new Set(cells?.searched_cells ?? []);
+    const inScannedCell = (_: Point, i: number) => scannedCells.has(cells?.cell_of_point[i] ?? -1);
+    const pointSeries = (name: string, data: Point[], color: string) => ({
+      name,
+      type: "scatter",
+      data,
+      symbolSize: pointSize,
+      large: true,
+      largeThreshold: 2000,
+      silent: true,
+      itemStyle: { color },
+      z: 1,
+    });
+    const searchedCells = cells?.searched_cells ?? [];
+    const centers: Center[] =
+      cells?.centroids.map((value, cell) => ({
+        value,
+        cell,
+        scanned: searchedCells.indexOf(cell) + 1,
+      })) ?? [];
+    const centerSeries = (name: string, data: Center[], fill: string) => ({
+      name,
+      type: "scatter",
+      symbol: "rect",
+      symbolSize: 8,
+      data,
+      itemStyle: { color: fill, borderColor: palette.ink, borderWidth: 1.5 },
+      z: 2,
+    });
+    const series: object[] = cells
+      ? [
+          pointSeries(
+            "points",
+            points.points.filter((p, i) => !inScannedCell(p, i)),
+            palette.point,
+          ),
+          pointSeries("scanned cells", points.points.filter(inScannedCell), palette.ink2),
+          // Hollow squares: every cell center. Filled on top: the centers of the scanned cells.
+          centerSeries("cell center", centers, "transparent"),
+          centerSeries(
+            "scanned cell center",
+            centers.filter((c) => c.scanned > 0),
+            palette.ink,
+          ),
+        ]
+      : [pointSeries("points", points.points, palette.point)];
     if (result) {
       const radius = result.exact.distances[result.exact.distances.length - 1] ?? 0;
       series.push({
@@ -188,7 +235,9 @@ export function NeighborPlot({
     }
 
     const legendNames =
-      mode === "exact" ? ["exact neighbor", "query"] : ["correct", "incorrect", "missed", "query"];
+      mode === "exact"
+        ? ["exact neighbor", "query"]
+        : ["correct", "incorrect", "missed", "query", ...(cells ? ["scanned cells", "cell center"] : [])];
     return {
       animation: false,
       backgroundColor: "transparent",
@@ -223,8 +272,12 @@ export function NeighborPlot({
         backgroundColor: palette.surface,
         borderColor: palette.axis,
         textStyle: { color: palette.ink },
-        formatter: (params: { data?: Partial<Marker> }) => {
+        formatter: (params: { data?: Partial<Marker & Center> }) => {
           const d = params.data;
+          if (d?.cell !== undefined) {
+            const scanned = d.scanned ? `scanned, ${ordinal(d.scanned)} nearest to the query` : "not scanned";
+            return `cell ${d.cell} center<br/>${scanned}`;
+          }
           if (!d || d.id === undefined) return "";
           const rank = d.rank && d.rank > 0 ? ` · rank ${d.rank}` : "";
           return `id ${d.id}${rank}<br/>distance ${d.distance?.toFixed(4)}<br/>${d.status}`;
