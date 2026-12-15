@@ -198,7 +198,7 @@ Short version: 100,000 synthetic 128-d vectors in 64 Gaussian clusters, 1,000 he
 
 - Synthetic data with isotropic noise is harder for HNSW than typical real embeddings; the shape of the trade-off transfers better than the absolute recall values.
 - One laptop CPU under WSL2, with mixed performance and efficiency cores that cannot be pinned; the min–max ranges show the resulting noise.
-- Single-query latency includes the Python call into FAISS, which matters most for the fastest HNSW settings.
+- Single-query latency includes the Python call into FAISS, which matters most for the fastest HNSW and IVF settings.
 - Index size is the serialized index, not process memory.
 
 ## Project layout

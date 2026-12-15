@@ -77,7 +77,7 @@ Each result stores: CPU model, logical CPU count, machine and OS string, Python,
 
 - **Synthetic data.** The noise inside each cluster is isotropic, so the data has its full 128 intrinsic dimensions locally. Real text or image embeddings usually have lower intrinsic dimension and are easier for HNSW. Treat the absolute recall values as specific to this data; the shape of the trade-off is the transferable part.
 - **One machine.** A laptop CPU (Intel i7-1265U, 2 performance and 8 efficiency cores) under WSL2. The operating system decides which core type runs the benchmark and cannot be pinned reliably from inside WSL2. Power mode and temperature also move the numbers; the min–max ranges show how much.
-- **Python overhead in latency.** Single-query latency includes the Python call into FAISS and the result arrays it allocates. This overhead is the same for every case and matters most for the fastest HNSW settings.
+- **Python overhead in latency.** Single-query latency includes the Python call into FAISS and the result arrays it allocates. This overhead is the same for every case and matters most for the fastest HNSW and IVF settings.
 - **Tail percentiles.** p99 over 1,000 queries rests on the slowest 10 queries of each run.
 - **Memory.** Size is the serialized index, not process memory (RSS); allocator overhead and Python objects are not included.
 - **Single-threaded search.** Throughput is measured on one thread. Multi-threaded batch search scales differently for the two index types and is not part of the published run.
