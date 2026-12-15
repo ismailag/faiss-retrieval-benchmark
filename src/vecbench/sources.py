@@ -1,0 +1,191 @@
+"""Importers: read vectors from a source once and write them as a stored dataset.
+
+Public datasets come from a fixed list with a pinned size and SHA-256. The file is checked
+before it is parsed, so the parser only ever sees the bytes that were pinned, even though the
+download is plain HTTP. Every import writes through ``vecbench.store``.
+"""
+
+import hashlib
+import os
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import h5py
+import numpy as np
+from numpy.typing import NDArray
+
+from vecbench.metrics import recall_at_k
+from vecbench.search import Metric, build_index, make_searcher, prepare
+from vecbench.store import Manifest, Source, write_dataset
+
+DOWNLOAD_TIMEOUT_S = 60
+"""Per read: a stalled connection fails instead of hanging."""
+GROUND_TRUTH_QUERIES = 100
+GROUND_TRUTH_K = 10
+MIN_GROUND_TRUTH_AGREEMENT = 0.99
+"""Exact search and the published neighbors may differ only on near-equal scores."""
+
+_CHUNK = 1 << 20
+_REPORT_EVERY = 50 << 20
+
+Progress = Callable[[str], None]
+
+
+@dataclass(frozen=True)
+class AnnBenchmarksFile:
+    """One dataset file published by ann-benchmarks (https://github.com/erikbern/ann-benchmarks)."""
+
+    name: str
+    url: str
+    sha256: str
+    size_bytes: int
+    license: str
+    """SPDX identifier of the data's license."""
+
+
+# Pinned from the file downloaded on 2026-12-15 (sha256sum). Its contents were checked at
+# import: 1,183,514 train and 10,000 test vectors of 100 dimensions, no zero, non-finite or
+# duplicate rows, and FAISS exact top-10 matches the published neighbors.
+# GloVe vectors are published under the Open Data Commons PDDL 1.0
+# (https://nlp.stanford.edu/projects/glove/).
+ANN_BENCHMARKS: dict[str, AnnBenchmarksFile] = {
+    "glove-100-angular": AnnBenchmarksFile(
+        name="glove-100-angular",
+        url="http://ann-benchmarks.com/glove-100-angular.hdf5",
+        sha256="544af1d5e84e112cd4749571dcfd8ca109818a572f850af75a3a09e093a953c4",
+        size_bytes=485_413_888,
+        license="PDDL-1.0",
+    ),
+}
+
+
+@dataclass(frozen=True)
+class AnnBenchmarksData:
+    train: NDArray[np.float32]
+    """The database vectors."""
+    test: NDArray[np.float32]
+    """The query vectors, disjoint from ``train``."""
+    neighbors: NDArray[np.int64]
+    """Published exact neighbors of each query, nearest first, as rows of ``train``."""
+
+
+def read_ann_benchmarks(path: Path) -> AnnBenchmarksData:
+    """Read an ann-benchmarks HDF5 file whose distance is ``angular`` (cosine)."""
+    with h5py.File(path, "r") as f:
+        distance = f.attrs.get("distance")
+        if isinstance(distance, bytes):
+            distance = distance.decode()
+        if distance != "angular":
+            raise ValueError(
+                f"{path.name} uses distance {distance!r}; the benchmark needs 'angular' (cosine)"
+            )
+        missing = [key for key in ("train", "test", "neighbors") if key not in f]
+        if missing:
+            raise ValueError(f"{path.name} has no {', '.join(missing)} dataset")
+        data = AnnBenchmarksData(
+            train=np.ascontiguousarray(f["train"][:], dtype=np.float32),
+            test=np.ascontiguousarray(f["test"][:], dtype=np.float32),
+            neighbors=np.asarray(f["neighbors"][:], dtype=np.int64),
+        )
+    if data.neighbors.shape[0] != data.test.shape[0]:
+        raise ValueError(f"{path.name} has neighbors for {data.neighbors.shape[0]} queries")
+    return data
+
+
+def _digest(path: Path) -> tuple[int, str]:
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as f:
+        while chunk := f.read(_CHUNK):
+            size += len(chunk)
+            digest.update(chunk)
+    return size, digest.hexdigest()
+
+
+def _check(label: str, size: int, sha256: str, spec: AnnBenchmarksFile) -> None:
+    if (size, sha256) != (spec.size_bytes, spec.sha256):
+        raise ValueError(
+            f"{label} has {size:,} bytes and SHA-256 {sha256}; expected {spec.size_bytes:,} "
+            f"bytes and {spec.sha256}"
+        )
+
+
+def _download(spec: AnnBenchmarksFile, dest: Path, progress: Progress) -> None:
+    """Download ``spec.url`` to ``dest``; ``dest`` appears only with the pinned bytes."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    digest = hashlib.sha256()
+    received = 0
+    next_report = _REPORT_EVERY
+    progress(f"downloading {spec.url} ({spec.size_bytes / 1e6:,.0f} MB)")
+    try:
+        # The URL comes from the pinned list above, never from user input.
+        with (
+            urllib.request.urlopen(spec.url, timeout=DOWNLOAD_TIMEOUT_S) as response,
+            part.open("wb") as out,
+        ):
+            while chunk := response.read(_CHUNK):
+                received += len(chunk)
+                if received > spec.size_bytes:
+                    raise ValueError(
+                        f"{spec.url} sent more than the expected {spec.size_bytes:,} bytes"
+                    )
+                digest.update(chunk)
+                out.write(chunk)
+                if received >= next_report:
+                    progress(f"downloaded {received / 1e6:,.0f} MB")
+                    next_report += _REPORT_EVERY
+        _check(spec.url, received, digest.hexdigest(), spec)
+        os.replace(part, dest)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def _ground_truth_agreement(data: AnnBenchmarksData) -> float:
+    """Mean overlap of FAISS exact top-k with the published top-k on the first queries."""
+    n = min(GROUND_TRUTH_QUERIES, len(data.test))
+    k = min(GROUND_TRUTH_K, data.neighbors.shape[1], len(data.train))
+    base = prepare(data.train, Metric.COSINE)
+    queries = prepare(data.test[:n], Metric.COSINE)
+    ours = make_searcher(build_index(base, Metric.COSINE).index, k=k)(queries).ids
+    return recall_at_k(ours, data.neighbors[:n, :k], k=k)
+
+
+def import_ann_benchmarks(
+    spec: AnnBenchmarksFile,
+    *,
+    root: Path,
+    downloads: Path,
+    file: Path | None = None,
+    progress: Progress = lambda _: None,
+) -> Manifest:
+    """Import a pinned ann-benchmarks file as the stored dataset ``spec.name`` under ``root``.
+
+    Uses ``file`` when given, else ``downloads/<name>.hdf5``, downloading it first when it is
+    not there yet. The file must have the pinned size and SHA-256 before it is parsed. The
+    import fails, and writes nothing, when FAISS exact search disagrees with the published
+    neighbors.
+    """
+    if file is None:
+        file = downloads / f"{spec.name}.hdf5"
+        if not file.exists():
+            _download(spec, file, progress)
+    progress(f"checking {file}")
+    _check(str(file), *_digest(file), spec)
+    data = read_ann_benchmarks(file)
+    progress("comparing FAISS exact search with the published neighbors")
+    agreement = _ground_truth_agreement(data)
+    if agreement < MIN_GROUND_TRUTH_AGREEMENT:
+        raise ValueError(
+            f"FAISS exact top-{GROUND_TRUTH_K} and the published neighbors agree on "
+            f"{agreement:.3f} of the results; expected at least {MIN_GROUND_TRUTH_AGREEMENT}"
+        )
+    progress(f"writing the stored dataset {spec.name!r}")
+    source = Source(
+        kind="ann-benchmarks", origin=spec.name, public=True, url=spec.url, license=spec.license
+    )
+    return write_dataset(
+        root, spec.name, data.train, data.test, source=source, ground_truth_agreement=agreement
+    )

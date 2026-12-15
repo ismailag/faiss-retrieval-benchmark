@@ -65,6 +65,9 @@ class Manifest(BaseModel):
     dropped_zero_queries: int = Field(ge=0)
     duplicate_base_rows: int = Field(ge=0)
     """Base rows that are bit-for-bit copies of an earlier base row."""
+    ground_truth_agreement: float | None = Field(default=None, ge=0, le=1)
+    """For sources that publish exact neighbors: mean overlap of FAISS exact top-k with the
+    published top-k on a sample of queries, checked at import."""
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     """SHA-256 of the bytes of ``base.npy`` followed by the bytes of ``queries.npy``."""
     created_at: datetime
@@ -127,6 +130,7 @@ def write_dataset(
     queries: NDArray[Any],
     *,
     source: Source,
+    ground_truth_agreement: float | None = None,
 ) -> Manifest:
     """Validate the vectors and write them as the stored dataset ``name`` under ``root``.
 
@@ -159,6 +163,7 @@ def write_dataset(
             dropped_zero_base=dropped_base,
             dropped_zero_queries=dropped_queries,
             duplicate_base_rows=_duplicate_rows(base32),
+            ground_truth_agreement=ground_truth_agreement,
             sha256=_digest(tmp),
             created_at=datetime.now(UTC),
         )

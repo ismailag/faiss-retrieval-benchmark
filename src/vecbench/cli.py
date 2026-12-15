@@ -23,12 +23,21 @@ from vecbench.bench import (
     write_result,
 )
 from vecbench.report import render_report
+from vecbench.sources import ANN_BENCHMARKS, import_ann_benchmarks
 from vecbench.store import StoredDatasetError, read_manifest
 
 DEFAULT_RESULT = Path("results/benchmark.json")
 DEFAULT_CHARTS = Path("docs/charts")
 DEFAULT_README = Path("README.md")
 DEFAULT_WEB = Path("frontend/dist")
+DOWNLOADS = ".downloads"
+"""Folder for downloaded source files inside the data folder. Dataset names cannot start
+with a dot, so it never collides with a stored dataset."""
+IMPORT_HINT = "Import it first: see `vecbench data import --help`."
+
+
+def _progress(message: str) -> None:
+    print(f"[{time.strftime('%H:%M:%S')}] {message}", file=sys.stderr, flush=True)
 
 
 def _render(result: BenchmarkResult, args: argparse.Namespace) -> int:
@@ -50,7 +59,10 @@ def _bench(args: argparse.Namespace) -> int:
     if args.dataset is not None:
         try:
             manifest = read_manifest(args.data_dir, args.dataset)
-        except (FileNotFoundError, ValueError) as error:
+        except FileNotFoundError as error:
+            print(f"cannot use the dataset: {error}. {IMPORT_HINT}", file=sys.stderr)
+            return 2
+        except ValueError as error:
             print(f"cannot use the dataset: {error}", file=sys.stderr)
             return 2
         # The whole stored set: the preset's sizes describe its synthetic data.
@@ -68,13 +80,13 @@ def _bench(args: argparse.Namespace) -> int:
             print(f"invalid configuration: {error}", file=sys.stderr)
             return 2
 
-    def progress(message: str) -> None:
-        print(f"[{time.strftime('%H:%M:%S')}] {message}", file=sys.stderr, flush=True)
-
     started = time.perf_counter()
     try:
-        result = run_benchmark(config, progress=progress, data_root=args.data_dir)
-    except (FileNotFoundError, StoredDatasetError) as error:
+        result = run_benchmark(config, progress=_progress, data_root=args.data_dir)
+    except FileNotFoundError as error:
+        print(f"cannot use the dataset: {error}. {IMPORT_HINT}", file=sys.stderr)
+        return 2
+    except StoredDatasetError as error:
         print(f"cannot use the dataset: {error}", file=sys.stderr)
         return 2
     write_result(result, args.out)
@@ -84,6 +96,27 @@ def _bench(args: argparse.Namespace) -> int:
         f"{config.runs} runs, {time.perf_counter() - started:.0f} s"
     )
     return _render(result, args) if args.report else 0
+
+
+def _import_ann_benchmarks(args: argparse.Namespace) -> int:
+    spec = ANN_BENCHMARKS[args.dataset]
+    try:
+        manifest = import_ann_benchmarks(
+            spec,
+            root=args.data_dir,
+            downloads=args.data_dir / DOWNLOADS,
+            file=args.file,
+            progress=_progress,
+        )
+    except (OSError, ValueError) as error:
+        print(f"cannot import {spec.name}: {error}", file=sys.stderr)
+        return 2
+    print(
+        f"imported {manifest.name}: {manifest.n_base:,} base vectors, {manifest.n_queries:,} "
+        f"queries, {manifest.dim}-d; SHA-256 {manifest.sha256}; FAISS exact search agrees with "
+        f"the published neighbors on {manifest.ground_truth_agreement:.4f} of the top-10 results"
+    )
+    return 0
 
 
 def _report(args: argparse.Namespace) -> int:
@@ -154,6 +187,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     serve.add_argument("--results", type=Path, default=DEFAULT_RESULT, help="benchmark JSON")
     serve.add_argument("--web", type=Path, default=DEFAULT_WEB, help="built frontend folder")
     serve.set_defaults(handler=_serve)
+
+    data = commands.add_parser("data", help="import vectors as stored datasets")
+    data_commands = data.add_subparsers(dest="data_command", required=True)
+    importer = data_commands.add_parser("import", help="import vectors from a source")
+    sources = importer.add_subparsers(dest="source", required=True)
+    ann = sources.add_parser(
+        "ann-benchmarks", help="download and import a pinned public ann-benchmarks dataset"
+    )
+    ann.add_argument("--dataset", choices=sorted(ANN_BENCHMARKS), required=True)
+    ann.add_argument(
+        "--file", type=Path, help="import this downloaded copy instead of downloading it"
+    )
+    ann.add_argument(
+        "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
+    )
+    ann.set_defaults(handler=_import_ann_benchmarks)
 
     openapi = commands.add_parser("openapi", help="print the API's OpenAPI schema as JSON")
     openapi.add_argument("--out", type=Path, help="write to this file instead of stdout")

@@ -20,3 +20,6 @@ frontend/openapi.json
 
 # Benchmark scratch output (published results live in results/ and docs/)
 *.faissindex
+
+# Imported datasets and downloaded source files (`vecbench data import`); never committed
+data/

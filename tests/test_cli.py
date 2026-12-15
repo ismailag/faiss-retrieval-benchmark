@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,11 @@ from vecbench.bench import load_result
 from vecbench.cli import main
 from vecbench.datasets import make_dataset
 from vecbench.report import BLOCK_END, BLOCK_START
-from vecbench.store import Manifest, Source, write_dataset
+from vecbench.sources import ANN_BENCHMARKS, AnnBenchmarksFile
+from vecbench.store import Manifest, Source, load_dataset, write_dataset
+
+AnnFileWriter = Callable[..., AnnBenchmarksFile]
+"""The ``ann_file`` fixture (tests/conftest.py)."""
 
 
 def test_bench_smoke_writes_a_valid_result(
@@ -164,7 +169,9 @@ def test_bench_on_a_missing_dataset_exits_2(
 
     assert code == 2
     assert not out.exists()
-    assert "no stored dataset 'absent'" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "no stored dataset 'absent'" in err
+    assert "vecbench data import" in err
 
 
 def test_bench_on_a_changed_dataset_exits_2(
@@ -191,3 +198,51 @@ def test_bench_on_a_changed_dataset_exits_2(
     assert code == 2
     assert not out.exists()
     assert "changed after the import" in capsys.readouterr().err
+
+
+def test_data_import_ann_benchmarks_from_a_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ann_file: AnnFileWriter,
+) -> None:
+    spec = ann_file(tmp_path / "tiny.hdf5")
+    monkeypatch.setitem(ANN_BENCHMARKS, spec.name, spec)
+    data = tmp_path / "data"
+
+    code = main(
+        [
+            *("data", "import", "ann-benchmarks", "--dataset", "tiny-angular"),
+            *("--file", str(tmp_path / "tiny.hdf5"), "--data-dir", str(data)),
+        ]
+    )
+
+    assert code == 0
+    manifest = load_dataset(data, "tiny-angular").manifest
+    out = capsys.readouterr().out
+    assert "imported tiny-angular: 80 base vectors, 6 queries, 8-d" in out
+    assert manifest.sha256 in out
+
+
+def test_data_import_rejects_a_file_with_another_hash(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], ann_file: AnnFileWriter
+) -> None:
+    ann_file(tmp_path / "tiny.hdf5")
+
+    code = main(
+        [
+            *("data", "import", "ann-benchmarks", "--dataset", "glove-100-angular"),
+            *("--file", str(tmp_path / "tiny.hdf5"), "--data-dir", str(tmp_path / "data")),
+        ]
+    )
+
+    assert code == 2
+    assert "expected 485,413,888 bytes" in capsys.readouterr().err
+    assert not (tmp_path / "data").exists()
+
+
+def test_data_import_rejects_an_unknown_dataset(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["data", "import", "ann-benchmarks", "--dataset", "sift-1b", "--data-dir", "x"])
+
+    assert exit_info.value.code == 2

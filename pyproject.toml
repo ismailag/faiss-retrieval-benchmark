@@ -12,6 +12,7 @@ dependencies = [
     "matplotlib>=3.9",
     "fastapi>=0.115",
     "uvicorn>=0.32",
+    "h5py>=3.12",
 ]
 
 [project.scripts]
@@ -40,6 +41,8 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PT", "NPY", "N"]
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
+# Types for h5py, which ships none (see stubs/h5py/__init__.pyi).
+mypy_path = "stubs"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
