@@ -249,6 +249,11 @@ code,
   color: var(--ink-2);
   cursor: default;
 }
+.toolbar button[aria-selected="true"] {
+  background: var(--surface-2);
+  border-color: var(--ink-2);
+  font-weight: 600;
+}
 
 .panels {
   display: grid;

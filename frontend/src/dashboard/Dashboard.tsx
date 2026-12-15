@@ -53,8 +53,45 @@ function footer(result: BenchmarkResult): string {
   );
 }
 
+/** The published results, one per dataset, with a picker; the first available one is shown. */
 export function Dashboard() {
-  const state = useRequest("benchmark", () => api.benchmark(), 0);
+  const [chosen, setChosen] = useState<string>();
+  const list = useRequest("benchmarks", () => api.benchmarks(), 0);
+  if (list.error) {
+    return <div className="banner">Could not load the benchmark list: {list.error}</div>;
+  }
+  if (!list.data) return <p className="note">Loading the benchmark results…</p>;
+  const name = chosen ?? list.data.find((b) => b.status === "ok")?.name;
+  return (
+    <div className="stack">
+      <div className="toolbar" role="tablist" aria-label="Benchmark dataset">
+        {list.data.map((b) => (
+          <button
+            key={b.name}
+            type="button"
+            role="tab"
+            aria-selected={b.name === name}
+            disabled={b.status !== "ok"}
+            title={b.status === "ok" ? undefined : `No valid result for ${b.name} (${b.status})`}
+            onClick={() => setChosen(b.name)}
+          >
+            {b.dataset ?? `${b.name} · ${b.status}`}
+          </button>
+        ))}
+      </div>
+      {name ? (
+        <Published key={name} name={name} />
+      ) : (
+        <div className="banner">
+          No published benchmark result yet. Run <code>uv run vecbench bench --published --report</code>.
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Published({ name }: { name: string }) {
+  const state = useRequest(name, (signal) => api.benchmark(name, signal), 0);
   if (state.error) {
     return <div className="banner">Could not load the benchmark result: {state.error}</div>;
   }
@@ -75,7 +112,8 @@ function Loaded({ result }: { result: BenchmarkResult }) {
       <div className="card wide">
         <h2>Measured benchmark · {d.dim}-d · cosine similarity</h2>
         <p className="note" style={{ margin: 0 }}>
-          These numbers come from <code>uv run vecbench bench --preset {result.config.preset} --report</code>,
+          These numbers come from <code>uv run vecbench bench --published --report</code> (preset{" "}
+          <code>{result.config.preset}</code>),
           not from the 2-D playground. {result.definitions.recall_at_k}
         </p>
         <dl className="setup">

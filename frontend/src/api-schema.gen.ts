@@ -4,7 +4,24 @@
  */
 
 export interface paths {
-    "/api/benchmark": {
+    "/api/benchmarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Benchmarks */
+        get: operations["benchmarks_api_benchmarks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/benchmarks/{name}": {
         parameters: {
             query?: never;
             header?: never;
@@ -12,7 +29,7 @@ export interface paths {
             cookie?: never;
         };
         /** Benchmark */
-        get: operations["benchmark_api_benchmark_get"];
+        get: operations["benchmark_api_benchmarks__name__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -138,6 +155,24 @@ export interface components {
             schema_version: 3;
             /** Tied Queries */
             tied_queries: number;
+        };
+        /** BenchmarkSummary */
+        BenchmarkSummary: {
+            /**
+             * Dataset
+             * @description What the run used; null unless status is ok.
+             */
+            dataset: string | null;
+            /**
+             * Name
+             * @description The published preset; GET /api/benchmarks/{name} serves it.
+             */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "missing" | "invalid";
         };
         /** ConfigResponse */
         ConfigResponse: {
@@ -550,7 +585,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    benchmark_api_benchmark_get: {
+    benchmarks_api_benchmarks_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -565,7 +600,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["BenchmarkSummary"][];
+                };
+            };
+        };
+    };
+    benchmark_api_benchmarks__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["BenchmarkResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

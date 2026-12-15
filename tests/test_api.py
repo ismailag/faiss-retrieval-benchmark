@@ -7,7 +7,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from vecbench.api import create_app
-from vecbench.bench import BenchConfig, SyntheticDataset, run_benchmark, write_result
+from vecbench.bench import (
+    BenchConfig,
+    BenchmarkResult,
+    SyntheticDataset,
+    run_benchmark,
+    write_result,
+)
 from vecbench.playground import DEFAULTS, LIMITS, PlaygroundDataset, generate
 from vecbench.search import HnswParams, IvfParams
 
@@ -27,13 +33,13 @@ IVF_SEARCH: dict[str, Any] = {
 
 
 @pytest.fixture
-def results_path(tmp_path: Path) -> Path:
-    return tmp_path / "results" / "benchmark.json"
+def results_dir(tmp_path: Path) -> Path:
+    return tmp_path / "results"
 
 
 @pytest.fixture
-def client(results_path: Path) -> TestClient:
-    return TestClient(create_app(results_path=results_path))
+def client(results_dir: Path) -> TestClient:
+    return TestClient(create_app(results_dir=results_dir))
 
 
 def with_changes(base: dict[str, Any] = SEARCH, **changes: Any) -> dict[str, Any]:
@@ -271,9 +277,9 @@ def test_search_accepts_the_largest_k_on_the_smallest_dataset(client: TestClient
 # --- benchmark -----------------------------------------------------------------------------
 
 
-def test_benchmark_returns_the_result_file(client: TestClient, results_path: Path) -> None:
+def _tiny_result(preset: str = "full") -> BenchmarkResult:
     config = BenchConfig(
-        preset="test",
+        preset=preset,
         dataset=SyntheticDataset(n_base=300, n_queries=20, dim=8, n_clusters=3, spread=0.5, seed=1),
         k=5,
         runs=5,
@@ -284,43 +290,93 @@ def test_benchmark_returns_the_result_file(client: TestClient, results_path: Pat
         build_threads=1,
         search_threads=1,
     )
-    write_result(run_benchmark(config), results_path)
+    return run_benchmark(config)
 
-    response = client.get("/api/benchmark")
+
+def test_benchmarks_lists_every_publication_and_its_state(
+    client: TestClient, results_dir: Path
+) -> None:
+    write_result(_tiny_result(), results_dir / "benchmark.json")
+    (results_dir / "glove-100.json").write_text(json.dumps({"schema_version": 2}))
+
+    response = client.get("/api/benchmarks")
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {"name": "glove-100", "status": "invalid", "dataset": None},
+        {
+            "name": "full",
+            "status": "ok",
+            "dataset": "Synthetic Gaussian clusters (3 clusters, spread 0.5, seed 1)",
+        },
+    ]
+
+
+def test_benchmarks_lists_missing_results(client: TestClient) -> None:
+    statuses = [b["status"] for b in client.get("/api/benchmarks").json()]
+
+    assert statuses == ["missing", "missing"]
+
+
+def test_benchmark_returns_the_result_file(client: TestClient, results_dir: Path) -> None:
+    write_result(_tiny_result(), results_dir / "benchmark.json")
+
+    response = client.get("/api/benchmarks/full")
 
     assert response.status_code == 200
     body = response.json()
-    assert body == json.loads(results_path.read_text())
+    assert body == json.loads((results_dir / "benchmark.json").read_text())
     assert [i["kind"] for i in body["indexes"]] == ["flat", "hnsw", "ivf"]
     assert [c["nprobe"] for c in body["indexes"][2]["searches"]] == [1, 4]
 
 
 def test_benchmark_missing_file_returns_404_with_the_command(client: TestClient) -> None:
-    response = client.get("/api/benchmark")
+    response = client.get("/api/benchmarks/glove-100")
 
     assert response.status_code == 404
-    assert "vecbench bench" in response.json()["detail"]
+    assert "vecbench bench --published" in response.json()["detail"]
 
 
 def test_benchmark_invalid_file_returns_500_without_paths(
-    client: TestClient, results_path: Path
+    client: TestClient, results_dir: Path
 ) -> None:
-    results_path.parent.mkdir(parents=True)
-    results_path.write_text(json.dumps({"schema_version": 2}))
+    results_dir.mkdir(parents=True)
+    (results_dir / "benchmark.json").write_text(json.dumps({"schema_version": 2}))
 
-    response = client.get("/api/benchmark")
+    response = client.get("/api/benchmarks/full")
 
     assert response.status_code == 500
     assert "vecbench bench" in response.json()["detail"]
-    assert str(results_path.parent) not in response.text
+    assert str(results_dir) not in response.text
 
 
-def test_serves_the_built_web_app_next_to_the_api(results_path: Path, tmp_path: Path) -> None:
+def test_benchmark_from_another_preset_is_invalid(client: TestClient, results_dir: Path) -> None:
+    write_result(_tiny_result(preset="smoke"), results_dir / "benchmark.json")
+
+    assert client.get("/api/benchmarks/full").status_code == 500
+    assert client.get("/api/benchmarks").json()[1]["status"] == "invalid"
+
+
+@pytest.mark.parametrize("name", ["smoke", "benchmark.json", "..%2Fbenchmark.json", "FULL"])
+def test_benchmark_serves_published_names_only(
+    client: TestClient, results_dir: Path, name: str
+) -> None:
+    # A result file that exists but is not published is never served.
+    write_result(_tiny_result(preset="smoke"), results_dir / "smoke.json")
+    write_result(_tiny_result(), results_dir / "benchmark.json")
+
+    response = client.get(f"/api/benchmarks/{name}")
+
+    assert response.status_code == 404
+    assert "indexes" not in response.text
+
+
+def test_serves_the_built_web_app_next_to_the_api(results_dir: Path, tmp_path: Path) -> None:
     web = tmp_path / "dist"
     (web / "assets").mkdir(parents=True)
     (web / "index.html").write_text("<!doctype html><title>vecbench test page</title>")
     (web / "assets" / "app.js").write_text("console.log('app')")
-    client = TestClient(create_app(results_path=results_path, web_dir=web))
+    client = TestClient(create_app(results_dir=results_dir, web_dir=web))
 
     page = client.get("/")
     asset = client.get("/assets/app.js")
@@ -347,5 +403,7 @@ def test_openapi_lists_every_route(client: TestClient) -> None:
         "/api/playground/config",
         "/api/playground/points",
         "/api/playground/search",
-        "/api/benchmark",
+        "/api/benchmarks",
+        "/api/benchmarks/{name}",
     }
+    assert "/api/benchmark" not in paths

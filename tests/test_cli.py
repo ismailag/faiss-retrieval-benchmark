@@ -101,7 +101,7 @@ def test_openapi_writes_a_file(tmp_path: Path) -> None:
     out = tmp_path / "openapi.json"
 
     assert main(["openapi", "--out", str(out)]) == 0
-    assert "/api/benchmark" in json.loads(out.read_text())["paths"]
+    assert "/api/benchmarks/{name}" in json.loads(out.read_text())["paths"]
 
 
 def test_serve_listens_on_localhost_by_default(monkeypatch: pytest.MonkeyPatch) -> None:

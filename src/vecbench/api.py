@@ -1,4 +1,4 @@
-"""HTTP API for the 2-D playground and the published benchmark result.
+"""HTTP API for the 2-D playground and the published benchmark results.
 
 Handlers are plain ``def`` functions, so FastAPI runs the CPU-bound FAISS work in its thread
 pool instead of on the event loop. Each playground request builds its own indexes from a seed;
@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from vecbench import playground
-from vecbench.bench import BenchmarkResult, load_result
+from vecbench.bench import PUBLICATIONS, BenchmarkResult, Publication, load_result
 from vecbench.playground import (
     DEFAULTS,
     LIMITS,
@@ -35,7 +35,7 @@ from vecbench.search import HnswParams, IvfParams
 
 logger = logging.getLogger(__name__)
 
-RERUN_HINT = "Run `uv run vecbench bench --preset full --report` to create it."
+RERUN_HINT = "Run `uv run vecbench bench --published --report` to create it."
 
 
 def _use_one_faiss_thread() -> int:
@@ -189,6 +189,29 @@ class ConfigResponse(BaseModel):
     )
 
 
+class BenchmarkSummary(BaseModel):
+    name: str = Field(description="The published preset; GET /api/benchmarks/{name} serves it.")
+    status: Literal["ok", "missing", "invalid"]
+    dataset: str | None = Field(description="What the run used; null unless status is ok.")
+
+
+class _InvalidResultError(Exception):
+    pass
+
+
+def _read(results_dir: Path, publication: Publication) -> BenchmarkResult:
+    """Load a published result. Raises FileNotFoundError or _InvalidResultError."""
+    try:
+        result = load_result(results_dir / publication.result_file)
+    except (ValidationError, json.JSONDecodeError) as error:
+        logger.error("invalid benchmark result file for %s: %s", publication.preset, error)
+        raise _InvalidResultError from error
+    if result.config.preset != publication.preset:
+        logger.error("the %s result file holds preset %r", publication.preset, result.config.preset)
+        raise _InvalidResultError
+    return result
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok"]
     faiss_version: str
@@ -196,8 +219,11 @@ class HealthResponse(BaseModel):
     omp_threads: int
 
 
-def create_app(*, results_path: Path, web_dir: Path | None = None) -> FastAPI:
+def create_app(*, results_dir: Path, web_dir: Path | None = None) -> FastAPI:
     """Build the API. Every request that runs FAISS uses one OpenMP thread.
+
+    Only the published results (``vecbench.bench.PUBLICATIONS``) in ``results_dir`` are served;
+    a request names one by its preset and never names a file.
 
     When ``web_dir`` holds a built frontend (``index.html``), it is served at ``/`` after the
     API routes, so ``/api/...`` always reaches the API.
@@ -275,14 +301,38 @@ def create_app(*, results_path: Path, web_dir: Path | None = None) -> FastAPI:
             ),
         )
 
-    @app.get("/api/benchmark")
-    def benchmark() -> BenchmarkResult:
+    @app.get("/api/benchmarks")
+    def benchmarks() -> list[BenchmarkSummary]:
+        summaries: list[BenchmarkSummary] = []
+        for publication in PUBLICATIONS:
+            try:
+                result = _read(results_dir, publication)
+            except FileNotFoundError:
+                summaries.append(
+                    BenchmarkSummary(name=publication.preset, status="missing", dataset=None)
+                )
+            except _InvalidResultError:
+                summaries.append(
+                    BenchmarkSummary(name=publication.preset, status="invalid", dataset=None)
+                )
+            else:
+                summaries.append(
+                    BenchmarkSummary(
+                        name=publication.preset, status="ok", dataset=result.dataset.description
+                    )
+                )
+        return summaries
+
+    @app.get("/api/benchmarks/{name}")
+    def benchmark(name: str) -> BenchmarkResult:
+        publication = next((p for p in PUBLICATIONS if p.preset == name), None)
+        if publication is None:
+            raise HTTPException(404, "No published benchmark has this name.")
         try:
-            return load_result(results_path)
+            return _read(results_dir, publication)
         except FileNotFoundError as error:
             raise HTTPException(404, f"No benchmark result yet. {RERUN_HINT}") from error
-        except (ValidationError, json.JSONDecodeError) as error:
-            logger.error("invalid benchmark result file: %s", error)
+        except _InvalidResultError as error:
             raise HTTPException(
                 500, f"The benchmark result file is invalid or outdated. {RERUN_HINT}"
             ) from error
