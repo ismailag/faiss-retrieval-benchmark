@@ -150,6 +150,11 @@ export interface components {
              * @constant
              */
             metric: "l2";
+            /**
+             * Min Points Per Cell
+             * @description IVF needs nlist x this <= n_points (FAISS k-means training points).
+             */
+            min_points_per_cell: number;
             /** Timing Repeats */
             timing_repeats: number;
         };
@@ -281,10 +286,43 @@ export interface components {
             size_bytes: components["schemas"]["Measured"];
             train_seconds: components["schemas"]["Measured"] | null;
         };
+        /** IvfCellsOut */
+        IvfCellsOut: {
+            /**
+             * Cell Of Point
+             * @description The cell that holds each point.
+             */
+            cell_of_point: number[];
+            /**
+             * Centroids
+             * @description Cell centers, by cell id.
+             */
+            centroids: [
+                number,
+                number
+            ][];
+            /**
+             * Points Compared
+             * @description Distances computed: every cell center plus every point in the scanned cells.
+             */
+            points_compared: number;
+            /**
+             * Searched Cells
+             * @description The nprobe cells the search scanned, nearest first.
+             */
+            searched_cells: number[];
+        };
         /** IvfParams */
         IvfParams: {
             /** Nlist */
             nlist: number;
+        };
+        /** IvfSearchParams */
+        IvfSearchParams: {
+            /** Nlist */
+            nlist: number;
+            /** Nprobe */
+            nprobe: number;
         };
         /** LatencyResult */
         LatencyResult: {
@@ -360,7 +398,8 @@ export interface components {
         /** SearchRequest */
         SearchRequest: {
             dataset: components["schemas"]["DatasetParams"];
-            hnsw: components["schemas"]["HnswSearchParams"];
+            hnsw?: components["schemas"]["HnswSearchParams"] | null;
+            ivf?: components["schemas"]["IvfSearchParams"] | null;
             /** K */
             k: number;
             /** Query */
@@ -371,13 +410,26 @@ export interface components {
         };
         /** SearchResponse */
         SearchResponse: {
+            /** @description Only filled slots: IVF returns fewer than k when its scanned cells do. */
             approx: components["schemas"]["NeighborsOut"];
+            /**
+             * Approx Index
+             * @enum {string}
+             */
+            approx_index: "hnsw" | "ivf";
+            /**
+             * Empty Slots
+             * @description Result slots IVF could not fill: its scanned cells held fewer than k points.
+             */
+            empty_slots: number;
             exact: components["schemas"]["NeighborsOut"];
             /**
              * Incorrect Ids
-             * @description HNSW results that are not true neighbors.
+             * @description Approximate results that are not true neighbors.
              */
             incorrect_ids: number[];
+            /** @description The IVF cells; null for HNSW. */
+            ivf: components["schemas"]["IvfCellsOut"] | null;
             /** K */
             k: number;
             /** Matched Ids */
@@ -389,7 +441,7 @@ export interface components {
             metric: "l2";
             /**
              * Missed Ids
-             * @description True neighbors that HNSW did not return.
+             * @description True neighbors that the approximate search did not return.
              */
             missed_ids: number[];
             /** Query */
@@ -397,7 +449,10 @@ export interface components {
                 number,
                 number
             ];
-            /** Recall */
+            /**
+             * Recall
+             * @description Matched / k; an empty slot counts as a miss.
+             */
             recall: number;
             /** @description One query on the server, repeated; not a benchmark result. */
             timing_us: components["schemas"]["SearchTiming"];
