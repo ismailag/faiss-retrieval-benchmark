@@ -1,7 +1,8 @@
 """Benchmark protocol: exact (Flat) versus HNSW and IVF search on cosine similarity.
 
 The result file format is defined once here (``BenchmarkResult``). The CLI is its only
-writer; the report and the API only read it.
+writer; the report and the API only read it. A run uses synthetic vectors or a stored dataset
+(``vecbench.store``); it never reads the network.
 """
 
 import gc
@@ -11,9 +12,10 @@ import platform
 import subprocess
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final, Literal, Self
+from typing import Annotated, Final, Literal, Self
 
 import faiss
 import numpy as np
@@ -33,10 +35,15 @@ from vecbench.search import (
     mean_distance_computations,
     prepare,
 )
+from vecbench.store import StoredDatasetError, load_dataset
 
-SCHEMA_VERSION: Final = 2
+SCHEMA_VERSION: Final = 3
 MIN_RUNS = 5
 LATENCY_WARMUP_QUERIES = 100
+TIE_TOLERANCE = 1e-6
+"""Exact scores closer than this are a tie. Duplicate vectors score exactly the same; float32
+cosine scores near 1 are spaced about 6e-8 apart."""
+DEFAULT_DATA_ROOT = Path("data")
 
 DEFINITIONS = {
     "metric": "Cosine similarity: inner product on L2-normalized vectors.",
@@ -87,18 +94,46 @@ DEFINITIONS = {
         "difference smaller than the range is not a measurable difference."
     ),
     "cache": "Warm: data in memory, one untimed warm-up pass before each timed case.",
+    "dataset": (
+        "Synthetic: a seeded Gaussian mixture. Stored: vectors imported once into a local "
+        "dataset whose SHA-256 the run checks before it starts. When the run uses fewer base "
+        "vectors or queries than the stored set holds, it takes a seeded random sample of each "
+        "(never a prefix, which would keep any order in the source)."
+    ),
+    "tied_queries": (
+        f"Queries whose exact k-th and (k+1)-th scores differ by at most {TIE_TOLERANCE:g}. "
+        "For them the k-th true neighbor is ambiguous, so an approximate search can return an "
+        "equally close vector that recall counts as a miss."
+    ),
 }
 
 
-class DatasetConfig(BaseModel):
+class SyntheticDataset(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    kind: Literal["synthetic"] = "synthetic"
     n_base: int = Field(ge=1)
     n_queries: int = Field(ge=1)
     dim: int = Field(ge=1)
     n_clusters: int = Field(ge=1)
     spread: float = Field(gt=0, allow_inf_nan=False)
     seed: int
+
+
+class StoredDataset(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["stored"] = "stored"
+    name: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    """The stored dataset's SHA-256 (``Manifest.sha256``): the run refuses any other data."""
+    n_base: int = Field(ge=1)
+    n_queries: int = Field(ge=1)
+    seed: int
+    """Seeds the samples taken when ``n_base`` or ``n_queries`` is below the stored count."""
+
+
+DatasetConfig = Annotated[SyntheticDataset | StoredDataset, Field(discriminator="kind")]
 
 
 class BenchConfig(BaseModel):
@@ -150,7 +185,7 @@ class BenchConfig(BaseModel):
 PRESETS: dict[str, BenchConfig] = {
     "smoke": BenchConfig(
         preset="smoke",
-        dataset=DatasetConfig(
+        dataset=SyntheticDataset(
             n_base=5_000, n_queries=200, dim=32, n_clusters=16, spread=0.5, seed=0
         ),
         k=10,
@@ -164,7 +199,7 @@ PRESETS: dict[str, BenchConfig] = {
     ),
     "full": BenchConfig(
         preset="full",
-        dataset=DatasetConfig(
+        dataset=SyntheticDataset(
             n_base=100_000, n_queries=1_000, dim=128, n_clusters=64, spread=0.5, seed=0
         ),
         k=10,
@@ -266,14 +301,125 @@ class Environment(BaseModel):
     finished_at: datetime
 
 
+class DatasetInfo(BaseModel):
+    """The vectors a run used, resolved from its configuration. Names no private origin."""
+
+    description: str
+    source: str
+    """``synthetic``, or the importer of a stored dataset (for example ``ann-benchmarks``)."""
+    origin: str | None
+    """Public datasets only: the dataset's public name."""
+    url: str | None
+    license: str | None
+    sha256: str | None
+    """Stored datasets only: SHA-256 of the stored files."""
+    stored_n_base: int | None
+    """Stored datasets only: base vectors in the stored set, before any sample."""
+    stored_n_queries: int | None
+    n_base: int
+    n_queries: int
+    dim: int
+
+
 class BenchmarkResult(BaseModel):
-    schema_version: Literal[2]
+    schema_version: Literal[3]
     config: BenchConfig
+    dataset: DatasetInfo
     environment: Environment
     definitions: dict[str, str]
     raw_vector_bytes: int
+    tied_queries: int
     indexes: list[IndexResult]
     run_order: list[RunStep]
+
+
+@dataclass(frozen=True)
+class LoadedVectors:
+    base: NDArray[np.float32]
+    queries: NDArray[np.float32]
+    info: DatasetInfo
+
+
+def _sample(x: NDArray[np.float32], n: int, rng: np.random.Generator) -> NDArray[np.float32]:
+    if n == len(x):
+        return x
+    rows = np.sort(rng.choice(len(x), size=n, replace=False))
+    return np.ascontiguousarray(x[rows])
+
+
+def load_vectors(dataset: DatasetConfig, *, data_root: Path = DEFAULT_DATA_ROOT) -> LoadedVectors:
+    """Generate synthetic vectors, or load a stored dataset and sample it to the configured size.
+
+    Raises ``FileNotFoundError`` for a dataset that was never imported, and
+    ``StoredDatasetError`` when the stored files changed, have another SHA-256, or hold fewer
+    vectors than configured.
+    """
+    if isinstance(dataset, SyntheticDataset):
+        data = make_dataset(
+            n_base=dataset.n_base,
+            n_queries=dataset.n_queries,
+            dim=dataset.dim,
+            n_clusters=dataset.n_clusters,
+            spread=dataset.spread,
+            seed=dataset.seed,
+        )
+        info = DatasetInfo(
+            description=(
+                f"Synthetic Gaussian clusters ({dataset.n_clusters} clusters, spread "
+                f"{dataset.spread}, seed {dataset.seed})"
+            ),
+            source="synthetic",
+            origin=None,
+            url=None,
+            license=None,
+            sha256=None,
+            stored_n_base=None,
+            stored_n_queries=None,
+            n_base=dataset.n_base,
+            n_queries=dataset.n_queries,
+            dim=dataset.dim,
+        )
+        return LoadedVectors(base=data.base, queries=data.queries, info=info)
+
+    stored = load_dataset(data_root, dataset.name, expect_sha256=dataset.sha256)
+    manifest = stored.manifest
+    if dataset.n_base > manifest.n_base or dataset.n_queries > manifest.n_queries:
+        raise StoredDatasetError(
+            f"dataset {dataset.name!r} holds {manifest.n_base} base vectors and "
+            f"{manifest.n_queries} queries; the configuration asks for {dataset.n_base} and "
+            f"{dataset.n_queries}"
+        )
+    base_rng, query_rng = (
+        np.random.default_rng(s) for s in np.random.SeedSequence(dataset.seed).spawn(2)
+    )
+    source = manifest.source
+    described = source.origin if source.public else dataset.name
+    info = DatasetInfo(
+        description=f"{described} ({source.kind})",
+        source=source.kind,
+        origin=source.origin if source.public else None,
+        url=source.url if source.public else None,
+        license=source.license if source.public else None,
+        sha256=manifest.sha256,
+        stored_n_base=manifest.n_base,
+        stored_n_queries=manifest.n_queries,
+        n_base=dataset.n_base,
+        n_queries=dataset.n_queries,
+        dim=manifest.dim,
+    )
+    return LoadedVectors(
+        base=_sample(stored.base, dataset.n_base, base_rng),
+        queries=_sample(stored.queries, dataset.n_queries, query_rng),
+        info=info,
+    )
+
+
+def _tied_queries(index: faiss.Index, queries: Vectors, k: int) -> int:
+    """Queries whose exact k-th and (k+1)-th scores are equal within ``TIE_TOLERANCE``."""
+    if index.ntotal <= k:
+        return 0
+    scores = make_searcher(index, k=k + 1)(queries).distances
+    return int((scores[:, k - 1] - scores[:, k] <= TIE_TOLERANCE).sum())
 
 
 def check_search_output(
@@ -380,9 +526,15 @@ class _CaseRuns:
 
 
 def run_benchmark(
-    config: BenchConfig, progress: Callable[[str], None] = lambda _: None
+    config: BenchConfig,
+    progress: Callable[[str], None] = lambda _: None,
+    *,
+    data_root: Path = DEFAULT_DATA_ROOT,
 ) -> BenchmarkResult:
-    """Run every index and ef_search case ``config.runs`` times, alternating their order."""
+    """Run every index and ef_search case ``config.runs`` times, alternating their order.
+
+    ``data_root`` holds the stored datasets; synthetic datasets do not use it.
+    """
     started_at = datetime.now(UTC)
     load_start = _load_average()
     omp_default = faiss.omp_get_max_threads()
@@ -391,14 +543,7 @@ def run_benchmark(
     git_dirty = None if status is None else status != ""
 
     ds = config.dataset
-    data = make_dataset(
-        n_base=ds.n_base,
-        n_queries=ds.n_queries,
-        dim=ds.dim,
-        n_clusters=ds.n_clusters,
-        spread=ds.spread,
-        seed=ds.seed,
-    )
+    data = load_vectors(ds, data_root=data_root)
     base = prepare(data.base, Metric.COSINE)
     queries = prepare(data.queries, Metric.COSINE)
     singles = [Vectors(queries[i : i + 1]) for i in range(len(queries))]
@@ -409,6 +554,7 @@ def run_benchmark(
         exact = build_index(base, Metric.COSINE)
         truth = make_searcher(exact.index, k=k)(queries).ids
         check_search_output(truth, nq, k)
+        tied_queries = _tied_queries(exact.index, queries, k)
         del exact
 
         specs: list[IndexSpec] = [None, *config.hnsw, *config.ivf]
@@ -520,9 +666,11 @@ def run_benchmark(
     return BenchmarkResult(
         schema_version=SCHEMA_VERSION,
         config=config,
+        dataset=data.info,
         environment=environment,
         definitions=DEFINITIONS,
         raw_vector_bytes=int(base.nbytes),
+        tied_queries=tied_queries,
         indexes=indexes,
         run_order=run_order,
     )

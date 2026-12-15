@@ -97,7 +97,8 @@ export interface components {
         BenchConfig: {
             /** Build Threads */
             build_threads: number;
-            dataset: components["schemas"]["DatasetConfig"];
+            /** Dataset */
+            dataset: components["schemas"]["SyntheticDataset"] | components["schemas"]["StoredDataset"];
             /** Ef Search */
             ef_search: number[];
             /** Hnsw */
@@ -118,6 +119,7 @@ export interface components {
         /** BenchmarkResult */
         BenchmarkResult: {
             config: components["schemas"]["BenchConfig"];
+            dataset: components["schemas"]["DatasetInfo"];
             /** Definitions */
             definitions: {
                 [key: string]: string;
@@ -133,7 +135,9 @@ export interface components {
              * Schema Version
              * @constant
              */
-            schema_version: 2;
+            schema_version: 3;
+            /** Tied Queries */
+            tied_queries: number;
         };
         /** ConfigResponse */
         ConfigResponse: {
@@ -158,20 +162,33 @@ export interface components {
             /** Timing Repeats */
             timing_repeats: number;
         };
-        /** DatasetConfig */
-        DatasetConfig: {
+        /**
+         * DatasetInfo
+         * @description The vectors a run used, resolved from its configuration. Names no private origin.
+         */
+        DatasetInfo: {
+            /** Description */
+            description: string;
             /** Dim */
             dim: number;
+            /** License */
+            license: string | null;
             /** N Base */
             n_base: number;
-            /** N Clusters */
-            n_clusters: number;
             /** N Queries */
             n_queries: number;
-            /** Seed */
-            seed: number;
-            /** Spread */
-            spread: number;
+            /** Origin */
+            origin: string | null;
+            /** Sha256 */
+            sha256: string | null;
+            /** Source */
+            source: string;
+            /** Stored N Base */
+            stored_n_base: number | null;
+            /** Stored N Queries */
+            stored_n_queries: number | null;
+            /** Url */
+            url: string | null;
         };
         /** DatasetParams */
         DatasetParams: {
@@ -463,6 +480,44 @@ export interface components {
             exact: components["schemas"]["TimingOut"];
             /** Repeats */
             repeats: number;
+        };
+        /** StoredDataset */
+        StoredDataset: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "stored";
+            /** N Base */
+            n_base: number;
+            /** N Queries */
+            n_queries: number;
+            /** Name */
+            name: string;
+            /** Seed */
+            seed: number;
+            /** Sha256 */
+            sha256: string;
+        };
+        /** SyntheticDataset */
+        SyntheticDataset: {
+            /** Dim */
+            dim: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "synthetic";
+            /** N Base */
+            n_base: number;
+            /** N Clusters */
+            n_clusters: number;
+            /** N Queries */
+            n_queries: number;
+            /** Seed */
+            seed: number;
+            /** Spread */
+            spread: number;
         };
         /** TimingOut */
         TimingOut: {

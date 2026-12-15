@@ -31,7 +31,7 @@ function buildDetail(i: BenchmarkResult["indexes"][number]): string {
 
 /** One line per case that left result slots empty (IVF only), as in the README. */
 function emptyResults(result: BenchmarkResult): string[] {
-  const slots = count(result.config.dataset.n_queries * result.config.k);
+  const slots = count(result.dataset.n_queries * result.config.k);
   return result.indexes.flatMap((index) =>
     index.searches
       .filter((c) => c.missing_ids.max > 0)
@@ -44,10 +44,10 @@ function emptyResults(result: BenchmarkResult): string[] {
 }
 
 function footer(result: BenchmarkResult): string {
-  const d = result.config.dataset;
+  const d = result.dataset;
   const e = result.environment;
   return (
-    `${d.n_base.toLocaleString("en-US")} × ${d.dim}-d synthetic vectors, ${d.n_queries.toLocaleString("en-US")} queries, ` +
+    `${d.description}: ${d.n_base.toLocaleString("en-US")} × ${d.dim}-d vectors, ${d.n_queries.toLocaleString("en-US")} queries, ` +
     `k=${result.config.k} · ${e.cpu_model}, latency on ${e.latency_threads} thread · ` +
     `median of ${result.config.runs} runs, bars = min–max`
   );
@@ -66,7 +66,7 @@ function Loaded({ result }: { result: BenchmarkResult }) {
   const palette = usePalette();
   const [latency, setLatency] = useState<LatencyKey>("p50");
   const env = result.environment;
-  const d = result.config.dataset;
+  const d = result.dataset;
   const note = <p className="note">{footer(result)}</p>;
   const empty = emptyResults(result);
 
@@ -81,10 +81,25 @@ function Loaded({ result }: { result: BenchmarkResult }) {
         <dl className="setup">
           <dt>Data</dt>
           <dd>
-            {d.n_base.toLocaleString("en-US")} vectors × {d.dim}-d, {d.n_clusters} Gaussian clusters
-            (spread {d.spread}, seed {d.seed}), {d.n_queries.toLocaleString("en-US")} queries, k=
-            {result.config.k}
+            {d.description}: {d.n_base.toLocaleString("en-US")} vectors × {d.dim}-d,{" "}
+            {d.n_queries.toLocaleString("en-US")} queries, k={result.config.k}
+            {d.stored_n_base != null &&
+              (d.n_base !== d.stored_n_base || d.n_queries !== d.stored_n_queries) &&
+              ` (a seeded random sample of the ${d.stored_n_base.toLocaleString("en-US")} base vectors and ${d.stored_n_queries?.toLocaleString("en-US")} queries stored)`}
           </dd>
+          {(d.url || d.license || d.sha256) && (
+            <>
+              <dt>Source</dt>
+              <dd>
+                {[d.url, d.license && `license ${d.license}`].filter(Boolean).join("; ")}
+                {d.sha256 && (
+                  <>
+                    {d.url || d.license ? "; " : ""}stored data SHA-256 <code>{d.sha256.slice(0, 12)}</code>
+                  </>
+                )}
+              </dd>
+            </>
+          )}
           <dt>Hardware</dt>
           <dd>
             {env.cpu_model}, {env.logical_cpus} logical CPUs, {env.os}
@@ -218,6 +233,13 @@ function Loaded({ result }: { result: BenchmarkResult }) {
           <p className="note">
             Empty results: {empty.join("; ")}, median and min–max over runs. The probed lists held
             fewer than k vectors in total; every empty slot counts as a miss in recall.
+          </p>
+        )}
+        {result.tied_queries > 0 && (
+          <p className="note">
+            Ties at rank {result.config.k}: for {count(result.tied_queries)} of {count(d.n_queries)} queries, the{" "}
+            {result.config.k}th and {result.config.k + 1}th true neighbors have equal scores. An approximate
+            search that returns the other one of the pair is counted as a miss. {result.definitions.tied_queries}
           </p>
         )}
       </div>

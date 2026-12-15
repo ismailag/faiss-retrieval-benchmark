@@ -6,20 +6,24 @@ import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 from pydantic import ValidationError
 
 from vecbench.api import create_app
 from vecbench.bench import (
+    DEFAULT_DATA_ROOT,
     PRESETS,
     BenchConfig,
     BenchmarkResult,
+    StoredDataset,
     load_result,
     run_benchmark,
     write_result,
 )
 from vecbench.report import render_report
+from vecbench.store import StoredDatasetError, read_manifest
 
 DEFAULT_RESULT = Path("results/benchmark.json")
 DEFAULT_CHARTS = Path("docs/charts")
@@ -40,9 +44,26 @@ def _render(result: BenchmarkResult, args: argparse.Namespace) -> int:
 
 def _bench(args: argparse.Namespace) -> int:
     config = PRESETS[args.preset]
+    changes: dict[str, Any] = {}
     if args.runs is not None:
+        changes["runs"] = args.runs
+    if args.dataset is not None:
         try:
-            config = BenchConfig.model_validate({**config.model_dump(), "runs": args.runs})
+            manifest = read_manifest(args.data_dir, args.dataset)
+        except (FileNotFoundError, ValueError) as error:
+            print(f"cannot use the dataset: {error}", file=sys.stderr)
+            return 2
+        # The whole stored set: the preset's sizes describe its synthetic data.
+        changes["dataset"] = StoredDataset(
+            name=manifest.name,
+            sha256=manifest.sha256,
+            n_base=manifest.n_base,
+            n_queries=manifest.n_queries,
+            seed=0,
+        ).model_dump()
+    if changes:
+        try:
+            config = BenchConfig.model_validate({**config.model_dump(), **changes})
         except ValidationError as error:
             print(f"invalid configuration: {error}", file=sys.stderr)
             return 2
@@ -51,7 +72,11 @@ def _bench(args: argparse.Namespace) -> int:
         print(f"[{time.strftime('%H:%M:%S')}] {message}", file=sys.stderr, flush=True)
 
     started = time.perf_counter()
-    result = run_benchmark(config, progress=progress)
+    try:
+        result = run_benchmark(config, progress=progress, data_root=args.data_dir)
+    except (FileNotFoundError, StoredDatasetError) as error:
+        print(f"cannot use the dataset: {error}", file=sys.stderr)
+        return 2
     write_result(result, args.out)
     cases = sum(len(index.searches) for index in result.indexes)
     print(
@@ -104,6 +129,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     bench = commands.add_parser("bench", help="run the benchmark and write the result JSON")
     bench.add_argument("--preset", choices=sorted(PRESETS), default="full")
     bench.add_argument("--runs", type=int, help="override the preset's run count (>= 5)")
+    bench.add_argument(
+        "--dataset",
+        help="run the preset's index sweeps on this stored dataset instead of its synthetic data",
+    )
+    bench.add_argument(
+        "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
+    )
     bench.add_argument("--out", type=Path, default=DEFAULT_RESULT)
     bench.add_argument(
         "--report", action="store_true", help="also write the charts and the README results"

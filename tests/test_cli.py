@@ -2,11 +2,14 @@ import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from vecbench.bench import load_result
 from vecbench.cli import main
+from vecbench.datasets import make_dataset
 from vecbench.report import BLOCK_END, BLOCK_START
+from vecbench.store import Manifest, Source, write_dataset
 
 
 def test_bench_smoke_writes_a_valid_result(
@@ -106,3 +109,85 @@ def test_bench_rejects_unknown_preset(tmp_path: Path) -> None:
         main(["bench", "--preset", "huge", "--out", str(tmp_path / "x.json")])
 
     assert exit_info.value.code == 2
+
+
+def _store(root: Path, name: str) -> Manifest:
+    # Enough vectors for the smoke preset's 64 IVF lists (FAISS asks for 39 per list).
+    data = make_dataset(n_base=2_600, n_queries=40, dim=6, n_clusters=4, spread=0.5, seed=5)
+    source = Source(kind="test", origin="unit test", public=False)
+    return write_dataset(root, name, data.base, data.queries, source=source)
+
+
+def test_bench_runs_a_preset_on_a_stored_dataset(tmp_path: Path) -> None:
+    manifest = _store(tmp_path / "data", "tiny")
+    out = tmp_path / "tiny.json"
+
+    code = main(
+        [
+            "bench",
+            "--preset",
+            "smoke",
+            "--dataset",
+            "tiny",
+            "--data-dir",
+            str(tmp_path / "data"),
+            "--out",
+            str(out),
+        ]
+    )
+
+    assert code == 0
+    result = load_result(out)
+    assert result.config.dataset.kind == "stored"
+    assert result.dataset.sha256 == manifest.sha256
+    assert (result.dataset.n_base, result.dataset.n_queries, result.dataset.dim) == (2_600, 40, 6)
+
+
+def test_bench_on_a_missing_dataset_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "x.json"
+
+    code = main(
+        [
+            "bench",
+            "--preset",
+            "smoke",
+            "--dataset",
+            "absent",
+            "--data-dir",
+            str(tmp_path),
+            "--out",
+            str(out),
+        ]
+    )
+
+    assert code == 2
+    assert not out.exists()
+    assert "no stored dataset 'absent'" in capsys.readouterr().err
+
+
+def test_bench_on_a_changed_dataset_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _store(tmp_path, "edited")
+    np.save(tmp_path / "edited" / "queries.npy", np.ones((40, 6), dtype=np.float32))
+    out = tmp_path / "x.json"
+
+    code = main(
+        [
+            "bench",
+            "--preset",
+            "smoke",
+            "--dataset",
+            "edited",
+            "--data-dir",
+            str(tmp_path),
+            "--out",
+            str(out),
+        ]
+    )
+
+    assert code == 2
+    assert not out.exists()
+    assert "changed after the import" in capsys.readouterr().err

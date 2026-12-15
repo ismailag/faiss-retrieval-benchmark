@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from vecbench.api import create_app
-from vecbench.bench import BenchConfig, DatasetConfig, run_benchmark, write_result
+from vecbench.bench import BenchConfig, SyntheticDataset, run_benchmark, write_result
 from vecbench.playground import DEFAULTS, LIMITS, PlaygroundDataset, generate
 from vecbench.search import HnswParams, IvfParams
 
@@ -274,7 +274,7 @@ def test_search_accepts_the_largest_k_on_the_smallest_dataset(client: TestClient
 def test_benchmark_returns_the_result_file(client: TestClient, results_path: Path) -> None:
     config = BenchConfig(
         preset="test",
-        dataset=DatasetConfig(n_base=300, n_queries=20, dim=8, n_clusters=3, spread=0.5, seed=1),
+        dataset=SyntheticDataset(n_base=300, n_queries=20, dim=8, n_clusters=3, spread=0.5, seed=1),
         k=5,
         runs=5,
         hnsw=[HnswParams(m=8, ef_construction=20)],

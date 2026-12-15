@@ -21,7 +21,7 @@ from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 BASE_FILE = "base.npy"
 QUERIES_FILE = "queries.npy"
@@ -30,6 +30,10 @@ NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 """Lowercase letters, digits and hyphens: safe as a folder name, never a path."""
 
 _CHUNK = 1 << 20
+
+
+class StoredDatasetError(ValueError):
+    """A stored dataset exists but cannot be used: its files changed or do not match."""
 
 
 class Source(BaseModel):
@@ -166,39 +170,48 @@ def write_dataset(
     return manifest
 
 
+def read_manifest(root: Path, name: str) -> Manifest:
+    """Read the manifest of a stored dataset without loading or checking its arrays."""
+    _check_name(name)
+    path = root / name / MANIFEST_FILE
+    if not path.is_file():
+        raise FileNotFoundError(f"no stored dataset {name!r} in {root}")
+    try:
+        manifest = Manifest.model_validate_json(path.read_text())
+    except ValidationError as error:
+        raise StoredDatasetError(f"the manifest of dataset {name!r} is invalid: {error}") from error
+    if manifest.name != name:
+        raise StoredDatasetError(f"the manifest of dataset {name!r} names {manifest.name!r}")
+    return manifest
+
+
 def load_dataset(root: Path, name: str, *, expect_sha256: str | None = None) -> StoredData:
     """Load a stored dataset after checking that its files are the ones the import wrote.
 
-    Raises ``FileNotFoundError`` when the dataset does not exist and ``ValueError`` when its
-    files changed, differ from ``expect_sha256``, or do not match the manifest.
+    Raises ``FileNotFoundError`` when the dataset does not exist and ``StoredDatasetError`` when
+    its files changed, differ from ``expect_sha256``, or do not match the manifest.
     """
-    _check_name(name)
+    manifest = read_manifest(root, name)
     folder = root / name
-    manifest_path = folder / MANIFEST_FILE
-    if not manifest_path.is_file():
-        raise FileNotFoundError(f"no stored dataset {name!r} in {root}")
-    manifest = Manifest.model_validate_json(manifest_path.read_text())
-    if manifest.name != name:
-        raise ValueError(f"the manifest in {folder} names dataset {manifest.name!r}")
     actual = _digest(folder)
     if actual != manifest.sha256:
-        raise ValueError(
+        raise StoredDatasetError(
             f"the files of dataset {name!r} changed after the import (SHA-256 {actual}, "
             f"manifest {manifest.sha256}); import it again"
         )
     if expect_sha256 is not None and actual != expect_sha256:
-        raise ValueError(f"dataset {name!r} has SHA-256 {actual}, expected {expect_sha256}")
+        raise StoredDatasetError(f"dataset {name!r} has SHA-256 {actual}, expected {expect_sha256}")
 
     def array(file: str, rows: int) -> NDArray[np.float32]:
         x: NDArray[np.float32] = np.load(folder / file, allow_pickle=False)
         expected = (rows, manifest.dim)
         if x.dtype != np.float32 or x.shape != expected or not x.flags.c_contiguous:
-            raise ValueError(
+            raise StoredDatasetError(
                 f"{file} of dataset {name!r} holds {x.dtype} with shape {x.shape}, expected "
                 f"C-ordered float32 with shape {expected}"
             )
         if not np.isfinite(x).all():
-            raise ValueError(f"{file} of dataset {name!r} holds NaN or inf")
+            raise StoredDatasetError(f"{file} of dataset {name!r} holds NaN or inf")
         return x
 
     return StoredData(

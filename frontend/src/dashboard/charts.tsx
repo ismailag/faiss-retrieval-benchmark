@@ -108,7 +108,7 @@ export function TradeoffChart({
 }) {
   const option = useMemo((): EChartsCoreOption => {
     const k = result.config.k;
-    const slots = result.config.dataset.n_queries * k;
+    const slots = result.dataset.n_queries * k;
     const sorted = (values: number[]) => [...new Set(values)].sort((a, b) => a - b);
     const ms = sorted(result.indexes.flatMap((i) => (i.hnsw ? [i.hnsw.m] : [])));
     const efcs = sorted(result.indexes.flatMap((i) => (i.hnsw ? [i.hnsw.ef_construction] : [])));
@@ -179,7 +179,7 @@ export function TradeoffChart({
             `<b>${d.index}</b>${search === "–" ? "" : ` · ${search}`}`,
             `recall@${k}: ${ranged(c.recall_at_k, (v) => v.toFixed(3))}`,
             `${xName}: ${ranged(metric(c), format)}`,
-            `distances / query: ${dist ? ranged(dist) : `${result.config.dataset.n_base.toLocaleString("en-US")} (all)`}`,
+            `distances / query: ${dist ? ranged(dist) : `${result.dataset.n_base.toLocaleString("en-US")} (all)`}`,
           ];
           if (c.missing_ids.max > 0) {
             lines.push(
