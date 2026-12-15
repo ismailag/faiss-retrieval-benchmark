@@ -9,7 +9,10 @@ import type { BenchmarkResult, IndexResult, Measured, SearchCase } from "../api"
 import type { Palette } from "../theme";
 import { useChart } from "../useChart";
 
-const SHAPES = ["circle", "rect", "triangle", "diamond"] as const;
+// Same shapes as the README charts: one per HNSW efConstruction and per IVF nlist value, a
+// diamond for exact search. The IVF shapes are a triangle and an upside-down triangle.
+const HNSW_SHAPES = ["circle", "rect"] as const;
+const IVF_SHAPES = ["triangle", "path://M0,0L10,0L5,10Z"] as const;
 
 export function plain(value: number): string {
   if (value >= 100) return Math.round(value).toLocaleString("en-US");
@@ -19,6 +22,13 @@ export function plain(value: number): string {
 
 function ranged(m: Measured, format: (v: number) => string = plain): string {
   return `${format(m.median)} (${format(m.min)}–${format(m.max)})`;
+}
+
+/** The search parameter of one case: "efSearch 64", "nprobe 8", or a dash for exact search. */
+export function setting(c: SearchCase): string {
+  if (c.ef_search !== null) return `efSearch ${c.ef_search}`;
+  if (c.nprobe !== null) return `nprobe ${c.nprobe}`;
+  return "–";
 }
 
 /** Thin lines from min to max on both axes. Data rows: [x, y, xMin, xMax, yMin, yMax]. */
@@ -80,7 +90,8 @@ interface TradeoffPoint {
 
 /**
  * Recall against a speed metric for every index: one line per HNSW build (hue = M, marker =
- * efConstruction, as in the README charts), one point for exact search, min-max error bars.
+ * efConstruction) and per IVF build (last hue, dashed, marker = nlist), as in the README
+ * charts; one point for exact search; min-max error bars.
  */
 export function TradeoffChart({
   result,
@@ -97,15 +108,30 @@ export function TradeoffChart({
 }) {
   const option = useMemo((): EChartsCoreOption => {
     const k = result.config.k;
-    const hnsw = result.indexes.filter((i) => i.hnsw);
-    const ms = [...new Set(hnsw.map((i) => i.hnsw?.m ?? 0))].sort((a, b) => a - b);
-    const efcs = [...new Set(hnsw.map((i) => i.hnsw?.ef_construction ?? 0))].sort((a, b) => a - b);
+    const slots = result.config.dataset.n_queries * k;
+    const sorted = (values: number[]) => [...new Set(values)].sort((a, b) => a - b);
+    const ms = sorted(result.indexes.flatMap((i) => (i.hnsw ? [i.hnsw.m] : [])));
+    const efcs = sorted(result.indexes.flatMap((i) => (i.hnsw ? [i.hnsw.ef_construction] : [])));
+    const nlists = sorted(result.indexes.flatMap((i) => (i.ivf ? [i.ivf.nlist] : [])));
+    // The last validated hue is reserved for IVF, so it keeps its color in every chart.
+    const ivfColor = palette.series[palette.series.length - 1] ?? palette.ink;
+    const look = (index: IndexResult) => {
+      if (index.hnsw) {
+        return {
+          color: palette.series[ms.indexOf(index.hnsw.m)] ?? palette.ink,
+          symbol: HNSW_SHAPES[efcs.indexOf(index.hnsw.ef_construction)] ?? "circle",
+          dashed: false,
+        };
+      }
+      if (index.ivf) {
+        const symbol = IVF_SHAPES[nlists.indexOf(index.ivf.nlist)] ?? "triangle";
+        return { color: ivfColor, symbol, dashed: true };
+      }
+      return { color: palette.ink, symbol: "diamond", dashed: false };
+    };
     const series: object[] = [];
     for (const index of result.indexes) {
-      const isFlat = !index.hnsw;
-      const color = isFlat
-        ? palette.ink
-        : (palette.series[ms.indexOf(index.hnsw?.m ?? 0)] ?? palette.ink);
+      const { color, symbol, dashed } = look(index);
       const data: TradeoffPoint[] = index.searches.map((c) => ({
         value: [metric(c).median, c.recall_at_k.median],
         index: index.label,
@@ -114,11 +140,11 @@ export function TradeoffChart({
       series.push(
         {
           name: index.label,
-          type: isFlat ? "scatter" : "line",
+          type: index.kind === "flat" ? "scatter" : "line",
           data,
-          symbol: isFlat ? "diamond" : SHAPES[efcs.indexOf(index.hnsw?.ef_construction ?? 0)],
+          symbol,
           symbolSize: 9,
-          lineStyle: { width: 2, color },
+          lineStyle: { width: 2, color, type: dashed ? "dashed" : "solid" },
           itemStyle: { color, borderColor: palette.surface, borderWidth: 1.5 },
           z: 3,
         },
@@ -147,14 +173,20 @@ export function TradeoffChart({
           const d = params.data;
           if (!d?.item) return "";
           const c = d.item;
-          const ef = c.ef_search === null ? "" : ` · efSearch ${c.ef_search}`;
+          const search = setting(c);
           const dist = c.distance_computations_per_query;
-          return [
-            `<b>${d.index}</b>${ef}`,
+          const lines = [
+            `<b>${d.index}</b>${search === "–" ? "" : ` · ${search}`}`,
             `recall@${k}: ${ranged(c.recall_at_k, (v) => v.toFixed(3))}`,
             `${xName}: ${ranged(metric(c), format)}`,
             `distances / query: ${dist ? ranged(dist) : `${result.config.dataset.n_base.toLocaleString("en-US")} (all)`}`,
-          ].join("<br/>");
+          ];
+          if (c.missing_ids.max > 0) {
+            lines.push(
+              `empty result slots: ${ranged(c.missing_ids)} of ${slots.toLocaleString("en-US")}, counted as misses`,
+            );
+          }
+          return lines.join("<br/>");
         },
       },
       xAxis: {
@@ -189,6 +221,7 @@ export function BarsChart({
   xName,
   format,
   reference,
+  detail,
 }: {
   result: BenchmarkResult;
   palette: Palette;
@@ -197,6 +230,8 @@ export function BarsChart({
   xName: string;
   format: (v: number) => string;
   reference?: { value: number; label: string };
+  /** An extra tooltip line for one index. */
+  detail?: (i: IndexResult) => string;
 }) {
   const option = useMemo((): EChartsCoreOption => {
     const labels = result.indexes.map((i) => i.label);
@@ -209,10 +244,11 @@ export function BarsChart({
         ...tooltip(palette),
         formatter: (params: { dataIndex: number }) => {
           const m = values[params.dataIndex];
-          const label = labels[params.dataIndex];
-          if (!m || !label) return "";
+          const index = result.indexes[params.dataIndex];
+          if (!m || !index) return "";
           const s = (v: number) => format(v / scale);
-          return `<b>${label}</b><br/>${xName}: ${s(m.median)} (${s(m.min)}–${s(m.max)})`;
+          const extra = detail ? `<br/>${detail(index)}` : "";
+          return `<b>${index.label}</b><br/>${xName}: ${s(m.median)} (${s(m.min)}–${s(m.max)})${extra}`;
         },
       },
       xAxis: { type: "value", name: xName, nameLocation: "middle", nameGap: 28, ...axisStyle(palette) },
@@ -267,7 +303,7 @@ export function BarsChart({
         },
       ],
     };
-  }, [result, palette, value, scale, xName, format, reference]);
+  }, [result, palette, value, scale, xName, format, reference, detail]);
 
   const element = useChart(option);
   return <div ref={element} className="chart short" role="img" aria-label={xName} />;
