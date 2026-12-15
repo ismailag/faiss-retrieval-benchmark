@@ -19,7 +19,14 @@ from vecbench.bench import (
     run_benchmark,
     write_result,
 )
-from vecbench.search import HnswParams
+from vecbench.search import (
+    HnswParams,
+    IvfParams,
+    Searcher,
+    SearchResult,
+    Vectors,
+    make_searcher,
+)
 
 TINY: dict[str, Any] = {
     "preset": "test",
@@ -28,10 +35,12 @@ TINY: dict[str, Any] = {
     "runs": 5,
     "hnsw": [HnswParams(m=8, ef_construction=20), HnswParams(m=4, ef_construction=10)],
     "ef_search": [5, 20],
+    "ivf": [IvfParams(nlist=4)],
+    "nprobe": [1, 4],
     "build_threads": 2,
     "search_threads": 1,
 }
-LABELS = ["Flat (exact)", "HNSW M=8 efC=20", "HNSW M=4 efC=10"]
+LABELS = ["Flat (exact)", "HNSW M=8 efC=20", "HNSW M=4 efC=10", "IVF nlist=4"]
 
 
 @pytest.fixture(scope="module")
@@ -57,25 +66,57 @@ def test_config_rejects_k_above_base_size() -> None:
         BenchConfig(**{**TINY, "k": 401, "ef_search": [401]})
 
 
+def test_config_rejects_nprobe_above_smallest_nlist() -> None:
+    with pytest.raises(ValidationError, match="between 1 and the smallest nlist"):
+        BenchConfig(**{**TINY, "ivf": [IvfParams(nlist=8), IvfParams(nlist=4)], "nprobe": [1, 5]})
+
+
+def test_config_rejects_nlist_above_base_size() -> None:
+    with pytest.raises(ValidationError, match="nlist must not exceed"):
+        BenchConfig(**{**TINY, "ivf": [IvfParams(nlist=401)], "nprobe": [1]})
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"nprobe": [0, 1]}, "between 1 and the smallest nlist"),
+        ({"nprobe": [1, 1]}, "nprobe values must be unique"),
+        ({"ivf": [IvfParams(nlist=4), IvfParams(nlist=4)]}, "ivf configurations must be unique"),
+        ({"ivf": []}, "ivf"),
+        ({"nprobe": []}, "nprobe"),
+    ],
+    ids=["zero-nprobe", "duplicate-nprobe", "duplicate-ivf", "no-ivf", "no-nprobe"],
+)
+def test_config_rejects_invalid_ivf_sweeps(changes: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        BenchConfig(**{**TINY, **changes})
+
+
 # --- result structure ----------------------------------------------------------------------
 
 
 def test_result_lists_every_index_and_case(result: BenchmarkResult) -> None:
-    assert result.schema_version == 1
+    assert result.schema_version == 2
     assert [i.label for i in result.indexes] == LABELS
-    flat, *hnsw = result.indexes
-    assert [c.ef_search for c in flat.searches] == [None]
+    assert [i.kind for i in result.indexes] == ["flat", "hnsw", "hnsw", "ivf"]
+    flat, *hnsw, ivf = result.indexes
+    assert [(c.ef_search, c.nprobe) for c in flat.searches] == [(None, None)]
     for index in hnsw:
-        assert [c.ef_search for c in index.searches] == [5, 20]
+        assert [(c.ef_search, c.nprobe) for c in index.searches] == [(5, None), (20, None)]
+    assert [(c.ef_search, c.nprobe) for c in ivf.searches] == [(None, 1), (None, 4)]
 
 
 def test_every_measurement_has_one_value_per_run(result: BenchmarkResult) -> None:
     for index in result.indexes:
-        assert len(index.add_seconds.values) == 5
-        assert len(index.size_bytes.values) == 5
+        built = [index.add_seconds, index.build_seconds, index.size_bytes]
+        if index.train_seconds is not None:
+            built.append(index.train_seconds)
+        for m in built:
+            assert len(m.values) == 5
         for case in index.searches:
             measured = [
                 case.recall_at_k,
+                case.missing_ids,
                 case.qps,
                 case.latency_us.mean,
                 case.latency_us.p50,
@@ -91,11 +132,83 @@ def test_flat_recall_is_exactly_one(result: BenchmarkResult) -> None:
     flat = result.indexes[0].searches[0]
 
     assert flat.recall_at_k.values == [1.0] * 5
+    assert flat.missing_ids.values == [0.0] * 5
     assert flat.distance_computations_per_query is None
 
 
+def test_ivf_cases_report_nprobe_training_and_distances(result: BenchmarkResult) -> None:
+    ivf = result.indexes[3]
+    one_list, every_list = ivf.searches
+
+    assert (ivf.ivf, ivf.hnsw) == (IvfParams(nlist=4), None)
+    assert ivf.train_seconds is not None
+    assert all(t >= 0 for t in ivf.train_seconds.values)
+    assert one_list.distance_computations_per_query is not None
+    assert 4 < one_list.distance_computations_per_query.median < 4 + 400
+    # Probing every list compares the query with every centroid and every vector: exact.
+    assert every_list.distance_computations_per_query is not None
+    assert every_list.distance_computations_per_query.values == [4.0 + 400] * 5
+    assert every_list.recall_at_k.values == [1.0] * 5
+    assert every_list.missing_ids.values == [0.0] * 5
+
+
+def test_only_ivf_reports_a_training_time(result: BenchmarkResult) -> None:
+    assert [i.train_seconds is not None for i in result.indexes] == [False, False, False, True]
+
+
+def test_build_seconds_is_train_plus_add_per_run(result: BenchmarkResult) -> None:
+    for index in result.indexes:
+        train = index.train_seconds.values if index.train_seconds else [0.0] * 5
+        expected = [t + a for t, a in zip(train, index.add_seconds.values, strict=True)]
+
+        assert index.build_seconds.values == expected
+
+
+def test_ivf_empty_results_are_recorded_not_fatal() -> None:
+    # About 4 vectors per list: one probed list often holds fewer than k = 5 vectors.
+    config = BenchConfig(
+        **{
+            **TINY,
+            "hnsw": [HnswParams(m=8, ef_construction=20)],
+            "ef_search": [5],
+            "ivf": [IvfParams(nlist=100)],
+            "nprobe": [1, 100],
+        }
+    )
+
+    one_list, every_list = run_benchmark(config).indexes[-1].searches
+
+    slots = 30 * 5
+    assert one_list.missing_ids.median > 0
+    # Empty slots count as misses: recall cannot exceed the share of filled slots.
+    assert one_list.recall_at_k.median <= 1 - one_list.missing_ids.median / slots
+    assert every_list.missing_ids.values == [0.0] * 5
+    assert every_list.recall_at_k.values == [1.0] * 5
+
+
+def test_run_stops_when_hnsw_returns_a_missing_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_make_searcher = make_searcher
+
+    def make_searcher_with_a_hole(index: faiss.Index, **params: Any) -> Searcher:
+        search = real_make_searcher(index, **params)
+        if params.get("ef_search") is None:
+            return search
+
+        def with_a_hole(queries: Vectors) -> SearchResult:
+            result = search(queries)
+            result.ids[0, 0] = -1
+            return result
+
+        return with_a_hole
+
+    monkeypatch.setattr("vecbench.bench.make_searcher", make_searcher_with_a_hole)
+
+    with pytest.raises(RuntimeError, match="missing"):
+        run_benchmark(BenchConfig(**TINY))
+
+
 def test_hnsw_cases_report_recall_and_distance_computations(result: BenchmarkResult) -> None:
-    for index in result.indexes[1:]:
+    for index in [i for i in result.indexes if i.kind == "hnsw"]:
         for case in index.searches:
             assert all(0.0 <= r <= 1.0 for r in case.recall_at_k.values)
             assert case.distance_computations_per_query is not None
@@ -121,11 +234,13 @@ def test_latency_percentiles_are_ordered_in_every_run(result: BenchmarkResult) -
 
 
 def test_sizes_reflect_vectors_and_graph(result: BenchmarkResult) -> None:
-    flat, hnsw_m8, _ = result.indexes
+    flat, hnsw_m8, _, ivf = result.indexes
 
     assert result.raw_vector_bytes == 400 * 8 * 4
     assert flat.size_bytes.median >= result.raw_vector_bytes
     assert hnsw_m8.size_bytes.median > flat.size_bytes.median
+    # IVF stores every vector with its 8-byte id, plus the centroids.
+    assert ivf.size_bytes.median >= result.raw_vector_bytes + 400 * 8 + 4 * 8 * 4
 
 
 def test_environment_and_config_are_recorded(result: BenchmarkResult) -> None:
@@ -144,15 +259,19 @@ def test_environment_and_config_are_recorded(result: BenchmarkResult) -> None:
 
 def test_runs_alternate_order(result: BenchmarkResult) -> None:
     steps = result.run_order
-    assert len(steps) == 5 * (1 + 2 * 2)
+    assert len(steps) == 5 * (1 + 2 * 2 + 2)
 
     first_index_per_round = [next(s.index for s in steps if s.round == r) for r in range(1, 6)]
-    assert first_index_per_round == [LABELS[(r - 1) % 3] for r in range(1, 6)]
+    assert first_index_per_round == [LABELS[(r - 1) % 4] for r in range(1, 6)]
 
     ef_order = [
         [s.ef_search for s in steps if s.round == r and s.index == LABELS[1]] for r in (1, 2)
     ]
     assert ef_order == [[5, 20], [20, 5]]
+    nprobe_order = [
+        [s.nprobe for s in steps if s.round == r and s.index == LABELS[3]] for r in (1, 2)
+    ]
+    assert nprobe_order == [[1, 4], [4, 1]]
 
 
 def test_result_contains_no_local_paths_or_hostname(result: BenchmarkResult) -> None:
@@ -176,7 +295,22 @@ def test_run_restores_faiss_thread_count() -> None:
 
 
 def test_check_search_output_accepts_complete_results() -> None:
-    check_search_output(np.arange(6, dtype=np.int64).reshape(2, 3), n_queries=2, k=3)
+    ids = np.arange(6, dtype=np.int64).reshape(2, 3)
+
+    assert check_search_output(ids, n_queries=2, k=3) == 0
+
+
+def test_check_search_output_counts_missing_ids_when_allowed() -> None:
+    ids = np.array([[0, -1, -1], [2, 3, -1]], dtype=np.int64)
+
+    assert check_search_output(ids, n_queries=2, k=3, allow_missing=True) == 3
+
+
+def test_check_search_output_checks_the_shape_even_when_missing_ids_are_allowed() -> None:
+    ids = np.array([[0, -1, -1]], dtype=np.int64)
+
+    with pytest.raises(RuntimeError, match="shape"):
+        check_search_output(ids, n_queries=2, k=3, allow_missing=True)
 
 
 @pytest.mark.parametrize(
@@ -207,11 +341,47 @@ def test_write_and_load_round_trip(result: BenchmarkResult, tmp_path: Path) -> N
     assert [p.name for p in path.parent.iterdir()] == ["benchmark.json"]
 
 
-def test_load_rejects_another_schema_version(result: BenchmarkResult, tmp_path: Path) -> None:
+def test_load_rejects_schema_version_1(result: BenchmarkResult, tmp_path: Path) -> None:
     path = tmp_path / "benchmark.json"
     data = json.loads(result.model_dump_json())
-    data["schema_version"] = 2
+    data["schema_version"] = 1
     path.write_text(json.dumps(data))
 
     with pytest.raises(ValidationError, match="schema_version"):
+        load_result(path)
+
+
+@pytest.mark.parametrize(
+    ("index", "changes", "message"),
+    [
+        (0, {"kind": "ivf"}, "build parameters"),
+        (1, {"ivf": {"nlist": 4}}, "build parameters"),
+        (3, {"train_seconds": None}, "train_seconds"),
+        (0, {"train_seconds": {"median": 1, "min": 1, "max": 1, "values": [1]}}, "train_seconds"),
+        (3, {"searches": [{"ef_search": 5}]}, "search parameter"),
+        (1, {"searches": [{"nprobe": 1}]}, "search parameter"),
+    ],
+    ids=[
+        "flat-as-ivf",
+        "hnsw-with-ivf",
+        "ivf-without-training",
+        "flat-with-training",
+        "ivf-with-ef-search",
+        "hnsw-with-nprobe",
+    ],
+)
+def test_load_rejects_parameters_that_do_not_match_the_index_kind(
+    result: BenchmarkResult, tmp_path: Path, index: int, changes: dict[str, Any], message: str
+) -> None:
+    data = json.loads(result.model_dump_json())
+    target = data["indexes"][index]
+    for key, value in changes.items():
+        if key == "searches":
+            target["searches"][0].update(value[0])
+        else:
+            target[key] = value
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps(data))
+
+    with pytest.raises(ValidationError, match=message):
         load_result(path)

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from vecbench.api import create_app
 from vecbench.bench import BenchConfig, DatasetConfig, run_benchmark, write_result
 from vecbench.playground import DEFAULTS, LIMITS, PlaygroundDataset, generate
-from vecbench.search import HnswParams
+from vecbench.search import HnswParams, IvfParams
 
 DATASET: dict[str, Any] = {"seed": 7, "n_points": 1500, "n_clusters": 6, "spread": 0.15}
 SEARCH: dict[str, Any] = {
@@ -200,6 +200,8 @@ def test_benchmark_returns_the_result_file(client: TestClient, results_path: Pat
         runs=5,
         hnsw=[HnswParams(m=8, ef_construction=20)],
         ef_search=[5, 20],
+        ivf=[IvfParams(nlist=4)],
+        nprobe=[1, 4],
         build_threads=1,
         search_threads=1,
     )
@@ -208,7 +210,10 @@ def test_benchmark_returns_the_result_file(client: TestClient, results_path: Pat
     response = client.get("/api/benchmark")
 
     assert response.status_code == 200
-    assert response.json() == json.loads(results_path.read_text())
+    body = response.json()
+    assert body == json.loads(results_path.read_text())
+    assert [i["kind"] for i in body["indexes"]] == ["flat", "hnsw", "ivf"]
+    assert [c["nprobe"] for c in body["indexes"][2]["searches"]] == [1, 4]
 
 
 def test_benchmark_missing_file_returns_404_with_the_command(client: TestClient) -> None:

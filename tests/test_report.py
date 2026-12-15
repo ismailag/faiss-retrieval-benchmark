@@ -4,7 +4,7 @@ import pytest
 
 from vecbench.bench import BenchConfig, BenchmarkResult, DatasetConfig, run_benchmark
 from vecbench.report import BLOCK_END, BLOCK_START, render_report
-from vecbench.search import HnswParams
+from vecbench.search import HnswParams, IvfParams
 
 README = f"""# Title
 
@@ -27,6 +27,8 @@ def result() -> BenchmarkResult:
         runs=5,
         hnsw=[HnswParams(m=8, ef_construction=20), HnswParams(m=4, ef_construction=10)],
         ef_search=[5, 40],
+        ivf=[IvfParams(nlist=4)],
+        nprobe=[1, 4],
         build_threads=1,
         search_threads=1,
     )
