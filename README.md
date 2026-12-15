@@ -1,8 +1,8 @@
 # FAISS retrieval benchmark
 
-**How much accuracy does approximate vector search give up, and what does it buy?** This project measures exact search (`IndexFlatIP`) against the two main approximate index families in [FAISS](https://github.com/facebookresearch/faiss), HNSW graph search (`IndexHNSWFlat`) and IVF inverted-file search (`IndexIVFFlat`). It sweeps the parameters of each, and publishes every number with its recall, its run-to-run range, the hardware, and the command that regenerates it.
+**How much accuracy does approximate vector search give up, and what does it buy?** This project measures exact search (`IndexFlatIP`) against the two main approximate index families in [FAISS](https://github.com/facebookresearch/faiss), HNSW graph search (`IndexHNSWFlat`) and IVF inverted-file search (`IndexIVFFlat`). It sweeps the parameters of each on two datasets, the real GloVe-100 word vectors (1.18 million, the standard hard case of [ann-benchmarks](https://github.com/erikbern/ann-benchmarks)) and seeded synthetic clusters, and publishes every number with its recall, its run-to-run range, the hardware, and the command that regenerates it.
 
-- **Reproducible:** seeded synthetic data, fixed thread counts, 5 alternating runs per case, one command rebuilds every number and chart below.
+- **Reproducible:** a public dataset pinned by its SHA-256 and seeded synthetic data, fixed thread counts, 5 alternating runs per case, one command rebuilds every number and chart below.
 - **Honest numbers:** recall@10 against exact ground truth next to every speed number; medians with min–max ranges; validity checks on every timed search.
 - **Explained:** each headline names what limits it (distance computations per query), not only how fast it is.
 - **Interactive:** a web app with a 2-D playground (click anywhere, see the exact neighbors next to the HNSW or IVF neighbors, including the ones the approximate search misses; for IVF, see which cells it scanned) and a dashboard of the measured results. Every search in it is a real FAISS search.
@@ -106,7 +106,7 @@
 
 ## Quick start
 
-Requirements: Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Node.js 20.19 or later, and a CPU. No GPU, no paid services, no downloads: the data is generated.
+Requirements: Python 3.12 or later, [uv](https://docs.astral.sh/uv/), Node.js 20.19 or later, and a CPU. No GPU and no paid services. The synthetic data is generated; GloVe-100 is downloaded once (485 MB) and needs about 3 GB of free memory to benchmark.
 
 Run the web app:
 
@@ -121,12 +121,13 @@ Tests and benchmark:
 ```bash
 uv run pytest                                                 # run the test suite
 uv run vecbench bench --preset smoke --out /tmp/smoke.json    # quick sanity run, a few seconds
-uv run vecbench bench --preset full --report                  # the published run (see "Results")
+uv run vecbench data import ann-benchmarks --dataset glove-100-angular   # once: download, check, store
+uv run vecbench bench --published --report                    # the published runs (see "Results")
 ```
 
 For frontend development, run `uv run vecbench serve` and, in a second terminal, `cd frontend && npm run dev`; Vite serves the app on `http://localhost:5173` and forwards `/api` to the API.
 
-`bench --preset full --report` writes `results/benchmark.json`, the charts in `docs/charts/` and the block between the results markers in this README. `uv run vecbench report` redraws the charts and the README block from an existing result file.
+`data import` downloads `glove-100-angular.hdf5`, rejects it unless its size and SHA-256 match the pinned values, checks FAISS exact search against the neighbors the file publishes, and stores the vectors in `data/` (git-ignored). `bench --published --report` runs the `glove-100` preset (about 5 hours on the reference laptop; keep the machine awake and otherwise idle) and the synthetic `full` preset (about 15 minutes), writes `results/glove-100.json` and `results/benchmark.json`, the charts in `docs/charts/glove-100/` and `docs/charts/`, and each README block between its own results markers. `uv run vecbench report` redraws every chart and block from the existing result files. `bench --preset smoke --dataset NAME` runs a preset's sweeps on any stored dataset.
 
 ## Architecture
 
@@ -134,6 +135,8 @@ For frontend development, run `uv run vecbench serve` and, in a second terminal,
 flowchart LR
     subgraph engine["Python package: vecbench"]
         datasets["datasets.py<br/>seeded clustered vectors"]
+        sources["sources.py<br/>pinned public datasets"]
+        store["store.py<br/>checksummed stored datasets"]
         search["search.py<br/>FAISS indexes, validated search"]
         metrics["metrics.py<br/>recall@k, percentiles"]
         bench["bench.py<br/>benchmark protocol"]
@@ -141,19 +144,22 @@ flowchart LR
         playground["playground.py<br/>2-D exact vs HNSW or IVF"]
         api["api.py<br/>FastAPI"]
         datasets --> bench & playground
+        sources --> store --> bench
         search --> bench & playground
         metrics --> bench & playground
         playground --> api
     end
-    result[("results/benchmark.json")]
+    data[("data/<br/>stored datasets, git-ignored")]
+    result[("results/*.json")]
     web["frontend/<br/>React + ECharts:<br/>playground, dashboard"]
+    store <--> data
     bench -- "vecbench bench (only writer)" --> result
     result --> report
     result -- read --> api
     api -- "/api + built web app" --> web
 ```
 
-The benchmark runs only from the command line, in its own process, and is the only writer of the result file; the API and the report only read it. The API is stateless: each playground request builds its own indexes from a seed, so requests share nothing. The frontend's request and response types are generated from the API's OpenAPI schema, and CI fails if they drift apart.
+The benchmark runs only from the command line, in its own process, and is the only writer of the result files; the API and the report only read them. It never reads the network: a public dataset is downloaded and checked once by `vecbench data import`, and every run checks the stored files against their SHA-256. The API is stateless: each playground request builds its own indexes from a seed, so requests share nothing. The frontend's request and response types are generated from the API's OpenAPI schema, and CI fails if they drift apart.
 
 ## API
 
@@ -165,13 +171,14 @@ The benchmark runs only from the command line, in its own process, and is the on
 | `GET /api/playground/config` | Default values and limits for every playground parameter |
 | `GET /api/playground/points` | The seeded 2-D points of a playground dataset |
 | `POST /api/playground/search` | One clicked query, searched with exact (`IndexFlatL2`) and HNSW (`hnsw`) or IVF (`ivf`) indexes on the same points: both neighbor lists, matched, missed and incorrect ids, recall, timing; for IVF also the cells, the scanned cells and any empty result slots |
-| `GET /api/benchmark` | The published result file, validated |
+| `GET /api/benchmarks` | The published results (GloVe-100, synthetic) and whether each is available |
+| `GET /api/benchmarks/{name}` | One published result, validated; only published names are served |
 
 The playground works in **2-D with Euclidean distance**, so that "near on screen" means "near in the search". It is for intuition only: in 2-D, HNSW rarely misses unless `M` and `efConstruction` are very small, while at 128 dimensions the same index misses far more often (see "Results"). IVF misses are easy to see in 2-D: the plot darkens the points of the `nprobe` scanned cells, and a true neighbor just across the border of a cell that was not scanned is lost; raising `nprobe` scans more cells. With small cells, some result slots stay empty, and each counts as a miss. Each IVF cell needs at least 39 points (FAISS k-means asks for them), which caps `nlist`. Each request builds its own indexes on one FAISS thread; limits on every parameter keep a request under about half a second on the reference laptop.
 
 ## Exact versus approximate search
 
-**Exact search** compares the query with every stored vector. With cosine similarity on normalized vectors that is one dot product per vector: 100,000 × 128 multiply-adds per query here. It always finds the true nearest neighbors, and its cost grows linearly with the collection.
+**Exact search** compares the query with every stored vector. With cosine similarity on normalized vectors that is one dot product per vector: 1,183,514 × 100 multiply-adds per query for GloVe-100, 100,000 × 128 for the synthetic data. It always finds the true nearest neighbors, and its cost grows linearly with the collection.
 
 **HNSW** (Hierarchical Navigable Small World) stores the vectors in a layered proximity graph. A search enters at the top layer, walks greedily towards the query, drops a layer, and in the bottom layer keeps a candidate list of `efSearch` nodes while it explores their neighbors. It computes far fewer distances than exact search, so it is faster, but the walk can miss a true neighbor. Recall@10 measures how often that happens: the share of the exact top 10 that the approximate search also returns.
 
@@ -193,18 +200,19 @@ The results table shows each effect: build time and size per `M` and `efConstruc
 
 | Parameter | Controls | Raising it |
 |---|---|---|
-| `nlist` | Number of k-means cells (inverted lists). Set when the index is built, by training. | Fewer vectors per cell, so each probed list is shorter, but more cell centers to compare per query and a longer training. k-means wants at least 39 training vectors per cell (the FAISS default), so with 100,000 vectors this project stops at 1,024 cells. |
+| `nlist` | Number of k-means cells (inverted lists). Set when the index is built, by training. | Fewer vectors per cell, so each probed list is shorter, but more cell centers to compare per query and a longer training. k-means wants at least 39 training vectors per cell (the FAISS default), so with 100,000 synthetic vectors this project stops at 1,024 cells; GloVe-100 goes to 4,096. |
 | `nprobe` | Number of nearest cells scanned during a search. Set per query, no rebuild. | Higher recall, more distance computations, higher latency. Must be between 1 and `nlist`: FAISS silently caps a larger value, so this project rejects it. |
 
 The results table shows each effect: training time, build time and size per `nlist`, and recall, latency, distance computations and empty results per `nprobe`.
 
 ## Methodology
 
-Short version: 100,000 synthetic 128-d vectors in 64 Gaussian clusters, 1,000 held-out queries, k = 10, cosine similarity. Ground truth is exact `IndexFlatIP` search. HNSW is swept over `M`, `efConstruction` and `efSearch`; IVF over `nlist` and `nprobe`. Every case runs 5 times in rotating order after a warm-up; latency is one query per call on one thread, throughput is one batch call. Training, adding and searching are timed separately. Each timed search is checked for complete results; only IVF may leave result slots empty, and those are counted. The full protocol, the definitions and the limitations are in [docs/methodology.md](docs/methodology.md).
+Short version: GloVe-100 (all 1,183,514 word vectors, 100-d, pinned by SHA-256, 1,000 of its 10,000 queries) and 100,000 synthetic 128-d vectors in 64 Gaussian clusters with 1,000 held-out queries; k = 10, cosine similarity. Ground truth is exact `IndexFlatIP` search. HNSW is swept over `M`, `efConstruction` and `efSearch`; IVF over `nlist` and `nprobe`. Every case runs 5 times in rotating order after a warm-up; latency is one query per call on one thread, throughput is one batch call. Training, adding and searching are timed separately. Each timed search is checked for complete results; only IVF may leave result slots empty, and those are counted. The full protocol, the definitions and the limitations are in [docs/methodology.md](docs/methodology.md).
 
 ## Known limitations
 
-- Synthetic data with isotropic noise is harder for HNSW than typical real embeddings; the shape of the trade-off transfers better than the absolute recall values.
+- GloVe-100 is 2014 word vectors, not the sentence embeddings most retrieval systems use today; synthetic data with isotropic noise is different again. Compare the shapes of the trade-offs more than the absolute recall values.
+- One GloVe-100 run takes about 5 hours, mostly HNSW builds on one thread.
 - One laptop CPU under WSL2, with mixed performance and efficiency cores that cannot be pinned; the min–max ranges show the resulting noise.
 - Single-query latency includes the Python call into FAISS, which matters most for the fastest HNSW and IVF settings.
 - Index size is the serialized index, not process memory.
@@ -214,16 +222,20 @@ Short version: 100,000 synthetic 128-d vectors in 64 Gaussian clusters, 1,000 he
 ```text
 src/vecbench/
   datasets.py   seeded clustered vectors
+  sources.py    pinned public datasets: download, checksum, import check
+  store.py      stored datasets: checksummed .npy files with a manifest
   search.py     metric handling, index builders, validated search
   metrics.py    recall@k, latency percentiles, run summaries
   bench.py      benchmark protocol and the result file format
   report.py     charts and the README results block
   playground.py 2-D exact versus HNSW or IVF comparison for one query
   api.py        FastAPI app: playground and benchmark endpoints
-  cli.py        vecbench bench | report | serve | openapi
+  cli.py        vecbench bench | report | serve | openapi | data import
 frontend/       React + TypeScript web app (Vite, ECharts); src/api-schema.gen.ts is generated
-tests/          pytest suite (synthetic data, fixed seeds, no timing assertions)
-results/        published benchmark result (JSON)
+stubs/          type declarations for h5py, which ships none
+tests/          pytest suite (small synthetic data, fixed seeds, no timing assertions)
+results/        published benchmark results (JSON)
+data/           imported datasets (git-ignored)
 docs/           methodology and generated charts
 ```
 
