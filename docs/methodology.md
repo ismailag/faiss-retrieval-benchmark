@@ -19,6 +19,10 @@ Vectors are always L2-normalized before indexing; similarity is the inner produc
 - **Used:** all 1,183,514 database vectors, so the results are comparable with other benchmarks on this file, and 1,000 queries: a seeded random sample of the 10,000 (seed 0), never a prefix.
 - The raw vectors have norms between 0.04 and 18.7; cosine similarity uses only their direction.
 
+### Imported datasets (not published)
+
+`vecbench data import` also stores vectors from a local file, an Amazon S3 Vectors index or a Qdrant collection, and `vecbench bench --dataset NAME` runs any preset's sweeps on them. These sources have no query set, so a seeded random sample of their vectors is held out as queries and removed from the base; the manifest records the seed. Vectors are sorted by key or point id before the split, so the same content gives the same stored dataset. The services are read once; their own search is never timed. A result names only the dataset and the kind of source.
+
 ### Synthetic clusters (`full` preset)
 
 - `make_dataset` draws vectors from a seeded mixture of isotropic Gaussians ([`datasets.py`](../src/vecbench/datasets.py)).
