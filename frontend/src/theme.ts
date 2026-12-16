@@ -45,6 +45,12 @@ export interface Palette {
   sphere: string;
   /** IVF cell centers. */
   centroid: string;
+  /** Floor grid of the vector space. */
+  floor: string;
+  /** The XYZ orientation indicator, in the usual red, green, blue order. */
+  axisX: string;
+  axisY: string;
+  axisZ: string;
 }
 
 export const palette: Palette = {
@@ -68,6 +74,10 @@ export const palette: Palette = {
   approxOnly: "#ffcf60",
   sphere: "#65dff5",
   centroid: "#c7d2ec",
+  floor: "#7f9be0",
+  axisX: "#e5787a",
+  axisY: "#78c99a",
+  axisZ: "#7896e8",
 };
 
 /** Write every color as a CSS custom property on the root element. */

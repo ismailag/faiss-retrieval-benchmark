@@ -5,9 +5,13 @@ import { useRequest } from "../useRequest";
 import { Controls, type Dimension, type Params, paramsFrom } from "./Controls";
 import { NeighborPlot, type View, squareExtent, toPoint, viewAround } from "./NeighborPlot";
 import { MetricsBar, NeighborTable } from "./Results";
+import type { Toggle } from "./space/encoding";
 
 // three.js loads with the 3-D view, the first time it is shown, so the 2-D page does not carry it.
-const Panels3D = lazy(() => import("./NeighborPlot3D"));
+const VectorSpace = lazy(() => import("./space/VectorSpace"));
+
+/** The legend has no toggles yet: nothing is hidden. */
+const NOTHING_HIDDEN: ReadonlySet<Toggle> = new Set();
 
 /** Where the query starts in each dimension, before the first click. */
 const START_QUERY: Record<Dimension, number[]> = { 2: [0.25, -0.1], 3: [0.25, -0.1, 0.1] };
@@ -25,6 +29,16 @@ function approxTitle(params: Params): string {
     : `Approximate search · IndexHNSWFlat (M ${params.m}, efConstruction ${params.ef_construction}, efSearch ${params.ef_search})`;
 }
 
+/** The approximate index's FAISS class and its parameters, for the vector space's title. */
+function approxLabel(params: Params): { index: string; detail: string } {
+  return params.approx === "ivf"
+    ? { index: "IndexIVFFlat", detail: `nlist ${params.nlist} · nprobe ${params.nprobe}` }
+    : {
+        index: "IndexHNSWFlat",
+        detail: `M ${params.m} · efConstruction ${params.ef_construction} · efSearch ${params.ef_search}`,
+      };
+}
+
 const EXACT_TITLE = "Exact search · IndexFlatL2";
 
 function exactNote(params: Params): string {
@@ -33,9 +47,7 @@ function exactNote(params: Params): string {
 
 function approxNote(params: Params): string {
   if (params.approx === "hnsw") return "Walks a proximity graph; compared against the exact result.";
-  return params.dim === 2
-    ? "Scans the points of the nprobe cells nearest to the query (darker points, filled squares); compared against the exact result."
-    : "Scans the points of the nprobe cells nearest to the query (darker points, filled boxes); compared against the exact result.";
+  return "Scans the points of the nprobe cells nearest to the query (brighter points, filled squares); compared against the exact result.";
 }
 
 export function Playground({ config }: { config: ConfigResponse }) {
@@ -164,13 +176,13 @@ export function Playground({ config }: { config: ConfigResponse }) {
         )}
         {points.data && params.dim === 3 && (
           <Suspense fallback={<p className="note">Loading the 3-D view…</p>}>
-            <Panels3D
+            <VectorSpace
               points={points.data}
               result={result}
-              palette={palette}
-              titles={{ exact: EXACT_TITLE, approx: approxTitle(params) }}
-              notes={{ exact: exactNote(params), approx: approxNote(params) }}
-              onPick={pick}
+              query={query}
+              approx={approxLabel(params)}
+              hidden={NOTHING_HIDDEN}
+              onQuery={pick}
             />
           </Suspense>
         )}

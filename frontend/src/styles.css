@@ -282,34 +282,172 @@ button {
   cursor: crosshair;
 }
 
-.plot3d {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  cursor: grab;
+/* --- vector space ---------------------------------------------------------------------- */
+
+.space {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  overflow: hidden;
 }
 
-.plot3d:active {
+.space-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.space-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+}
+
+.space-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.space-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  background: none;
+  color: var(--ink-2);
+  padding: 5px 10px;
+  border-radius: var(--radius-small);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.space-tools button:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+
+.space-tools button:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.space-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background:
+    radial-gradient(70% 60% at 25% 45%, rgba(100, 139, 255, 0.06), transparent 70%),
+    radial-gradient(70% 60% at 75% 45%, rgba(100, 139, 255, 0.06), transparent 70%),
+    linear-gradient(180deg, rgba(5, 13, 27, 0) 0%, rgba(5, 13, 27, 0.55) 100%);
+}
+
+.space-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.space-view {
+  position: relative;
+  z-index: 1;
+  aspect-ratio: 1 / 0.82;
+  min-height: 380px;
+  cursor: grab;
+  outline: none;
+  user-select: none;
+  touch-action: none;
+}
+
+.space-view:active {
   cursor: grabbing;
 }
 
-.plot3d canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
+.space-view:focus-visible {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 
-.tip3d {
+.space-view + .space-view {
+  border-left: 1px solid var(--line);
+}
+
+.space-view-head {
   position: absolute;
-  z-index: 2;
+  top: 16px;
+  left: 20px;
+  right: 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
   pointer-events: none;
-  white-space: pre-line;
-  background: var(--surface);
+}
+
+.space-view-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: 0.005em;
+}
+
+.space-index {
+  text-align: right;
+  font-family: var(--mono);
+  line-height: 1.35;
+}
+
+.space-index span {
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.space-index small {
+  display: block;
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+
+.space-tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  pointer-events: none;
+  white-space: pre;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
   color: var(--ink);
-  font-size: 12px;
-  padding: 4px 8px;
+  font: 11px/1.5 var(--mono);
+  padding: 6px 9px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.space-axes {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  width: 56px;
+  height: 56px;
+  pointer-events: none;
+  overflow: visible;
+  font: 8.5px var(--mono);
+}
+
+.space-hint {
+  margin: 0;
+  padding: 9px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 11.5px;
 }
 
 .stack {
@@ -474,8 +612,13 @@ dl.setup dd {
 @media (max-width: 1000px) {
   .playground,
   .dashboard,
-  .panels {
+  .panels,
+  .space-stage {
     grid-template-columns: 1fr;
+  }
+  .space-view + .space-view {
+    border-left: none;
+    border-top: 1px solid var(--line);
   }
   .controls {
     position: static;

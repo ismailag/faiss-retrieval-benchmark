@@ -1,0 +1,216 @@
+import { describe, expect, it } from "vitest";
+import type { PointsResponse, SearchResponse } from "../../api";
+import { palette } from "../../theme";
+import { type Toggle, describeCell, describePoint, encode, ordinal } from "./encoding";
+
+// Six 3-D points and one IVF search with k = 3. The FAISS distances are deliberately not the
+// geometric ones, so a test can tell which source a value came from.
+const POINTS: PointsResponse = {
+  points: [
+    [0, 0, 0],
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+    [2, 0, 0],
+    [5, 5, 5],
+  ],
+  cluster_ids: [0, 0, 0, 0, 1, 1],
+};
+
+const RESULT: SearchResponse = {
+  metric: "l2",
+  k: 3,
+  query: [0.1, 0.2, 0.3],
+  approx_index: "ivf",
+  exact: { ids: [0, 1, 2], distances: [0.11, 0.22, 0.33] },
+  approx: { ids: [0, 1, 4], distances: [0.11, 0.22, 0.44] },
+  matched_ids: [0, 1],
+  missed_ids: [2],
+  incorrect_ids: [4],
+  recall: 2 / 3,
+  empty_slots: 0,
+  ivf: {
+    centroids: [
+      [0.2, 0.2, 0.2],
+      [3, 3, 3],
+    ],
+    cell_of_point: [0, 0, 0, 0, 1, 1],
+    searched_cells: [0],
+    points_compared: 6,
+  },
+  timing_us: {
+    exact: { median: 1, min: 1, max: 1 },
+    approx: { median: 1, min: 1, max: 1 },
+    repeats: 1,
+  },
+};
+
+const NONE: ReadonlySet<Toggle> = new Set();
+
+const POINTS_2D: PointsResponse = {
+  points: POINTS.points.map((p) => [p[0] ?? 0, p[1] ?? 0]),
+  cluster_ids: POINTS.cluster_ids,
+};
+const RESULT_2D: SearchResponse = {
+  ...RESULT,
+  query: [0.1, 0.2],
+  ivf: RESULT.ivf && { ...RESULT.ivf, centroids: RESULT.ivf.centroids.map((c) => c.slice(0, 2)) },
+};
+
+const pointMarks = (e: ReturnType<typeof encode>) =>
+  e.marks.filter((m) => m.category !== "cell" && m.category !== "cellScanned");
+
+describe("encode", () => {
+  it("puts every mark exactly on its point or cell center", () => {
+    for (const mode of ["exact", "approx"] as const) {
+      const e = encode(mode, POINTS, RESULT, NONE);
+      expect(e.marks.length).toBeGreaterThan(0);
+      for (const mark of e.marks) {
+        const source = mark.category.startsWith("cell")
+          ? RESULT.ivf?.centroids[mark.id]
+          : POINTS.points[mark.id];
+        expect(mark.position).toEqual(source);
+      }
+    }
+  });
+
+  it("puts 2-D marks on their points with z = 0", () => {
+    const e = encode("approx", POINTS_2D, RESULT_2D, NONE);
+    for (const mark of pointMarks(e)) {
+      const [x, y] = POINTS_2D.points[mark.id] ?? [];
+      expect(mark.position).toEqual([x, y, 0]);
+    }
+    expect(e.sphere?.center).toEqual([0.1, 0.2, 0]);
+  });
+
+  it("draws every true neighbor as a mint disc in the exact view", () => {
+    const marks = pointMarks(encode("exact", POINTS, RESULT, NONE));
+    expect(marks.map((m) => m.id)).toEqual([0, 1, 2]);
+    for (const mark of marks) {
+      expect(mark).toMatchObject({ category: "correct", shape: "disc", color: palette.correct });
+    }
+  });
+
+  it("draws correct as mint discs, missed as coral rings, approx-only as amber diamonds", () => {
+    const byId = new Map(pointMarks(encode("approx", POINTS, RESULT, NONE)).map((m) => [m.id, m]));
+    for (const id of [0, 1]) {
+      expect(byId.get(id)).toMatchObject({ category: "correct", shape: "disc", color: palette.correct });
+    }
+    expect(byId.get(2)).toMatchObject({ category: "missed", shape: "ring", color: palette.missed });
+    expect(byId.get(4)).toMatchObject({
+      category: "approxOnly",
+      shape: "diamond",
+      color: palette.approxOnly,
+    });
+  });
+
+  it("draws each listed id exactly once and nothing else", () => {
+    const marks = pointMarks(encode("approx", POINTS, RESULT, NONE));
+    const ids = marks.map((m) => m.id).sort();
+    expect(ids).toEqual([0, 1, 2, 4]);
+    expect(new Set(marks.map((m) => m.key)).size).toBe(marks.length);
+  });
+
+  it("centers the sphere on the searched query with the k-th exact distance as radius", () => {
+    for (const mode of ["exact", "approx"] as const) {
+      const e = encode(mode, POINTS, RESULT, NONE);
+      expect(e.sphere).toEqual({ center: [0.1, 0.2, 0.3], radius: 0.33 });
+    }
+  });
+
+  it("links the query only to the ids the view's search returned", () => {
+    const exact = encode("exact", POINTS, RESULT, NONE);
+    expect(exact.links.map((l) => l.id)).toEqual([0, 1, 2]);
+    const approx = encode("approx", POINTS, RESULT, NONE);
+    expect(approx.links.map((l) => l.id)).toEqual([0, 1, 4]);
+    for (const link of approx.links) {
+      expect(link.from).toEqual([0.1, 0.2, 0.3]);
+      expect(link.to).toEqual(POINTS.points[link.id]);
+    }
+  });
+
+  it("marks the points of scanned IVF cells and every cell center in the approximate view", () => {
+    const approx = encode("approx", POINTS, RESULT, NONE);
+    expect([...(approx.scanned ?? [])]).toEqual([1, 1, 1, 1, 0, 0]);
+    const cells = approx.marks.filter((m) => m.category.startsWith("cell"));
+    expect(cells.map((c) => [c.id, c.category, c.shape])).toEqual([
+      [0, "cellScanned", "square"],
+      [1, "cell", "squareOutline"],
+    ]);
+    const exact = encode("exact", POINTS, RESULT, NONE);
+    expect(exact.scanned).toBeNull();
+    expect(exact.marks.some((m) => m.category.startsWith("cell"))).toBe(false);
+  });
+
+  it("leaves out hidden categories, their links and a hidden sphere", () => {
+    const hidden: ReadonlySet<Toggle> = new Set(["missed", "approxOnly", "cells", "sphere"]);
+    const e = encode("approx", POINTS, RESULT, hidden);
+    expect(e.marks.map((m) => m.category)).toEqual(["correct", "correct"]);
+    expect(e.links.map((l) => l.id)).toEqual([0, 1]);
+    expect(e.sphere).toBeNull();
+  });
+});
+
+describe("describePoint", () => {
+  it("uses the FAISS rank and distance for listed ids", () => {
+    expect(describePoint("exact", POINTS, RESULT, 2)).toEqual([
+      "id 2",
+      "rank 3 of 3 · distance 0.3300",
+      "true neighbor",
+    ]);
+    expect(describePoint("approx", POINTS, RESULT, 1)).toEqual([
+      "id 1",
+      "IVF rank 2 of 3 · distance 0.2200",
+      "correct · true rank 2",
+    ]);
+    expect(describePoint("approx", POINTS, RESULT, 2)).toEqual([
+      "id 2",
+      "true rank 3 · distance 0.3300",
+      "missed: true neighbor not returned",
+    ]);
+    expect(describePoint("approx", POINTS, RESULT, 4)).toEqual([
+      "id 4",
+      "IVF rank 3 of 3 · distance 0.4400",
+      "approx-only: not a true neighbor",
+    ]);
+  });
+
+  it("computes and labels the distance of any other point in the browser", () => {
+    // Point 5 = (5, 5, 5); query = (0.1, 0.2, 0.3).
+    const expected = Math.hypot(4.9, 4.8, 4.7).toFixed(4);
+    expect(describePoint("approx", POINTS, RESULT, 5)).toEqual([
+      "id 5",
+      `distance ${expected} (computed in the browser)`,
+      "not in the top-3",
+    ]);
+  });
+
+  it("names only the id while no result is shown", () => {
+    expect(describePoint("exact", POINTS, undefined, 3)).toEqual(["id 3"]);
+  });
+});
+
+describe("describeCell", () => {
+  it("says whether the search scanned the cell and in which order", () => {
+    expect(describeCell(RESULT, 0)).toEqual(["cell 0 center", "scanned, 1st nearest to the query"]);
+    expect(describeCell(RESULT, 1)).toEqual(["cell 1 center", "not scanned"]);
+  });
+});
+
+describe("ordinal", () => {
+  it("uses th for 11 to 13", () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 101, 111].map(ordinal)).toEqual([
+      "1st",
+      "2nd",
+      "3rd",
+      "4th",
+      "11th",
+      "12th",
+      "13th",
+      "21st",
+      "22nd",
+      "101st",
+      "111th",
+    ]);
+  });
+});
