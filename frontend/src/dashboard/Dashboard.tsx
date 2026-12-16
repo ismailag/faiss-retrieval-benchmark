@@ -113,7 +113,7 @@ function Loaded({ result }: { result: BenchmarkResult }) {
         <p className="note" style={{ margin: 0 }}>
           These numbers come from <code>uv run vecbench bench --published --report</code> (preset{" "}
           <code>{result.config.preset}</code>),
-          not from the 2-D playground. {result.definitions.recall_at_k}
+          not from the playground. {result.definitions.recall_at_k}
         </p>
         <dl className="setup">
           <dt>Data</dt>

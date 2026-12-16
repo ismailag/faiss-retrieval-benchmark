@@ -34,7 +34,7 @@ export function App() {
             aria-selected={tab === "benchmarks"}
             onClick={() => setTab("benchmarks")}
           >
-            Benchmarks<span className="tag">128-d · cosine · measured</span>
+            Benchmarks<span className="tag">100-d and 128-d · cosine · measured</span>
           </button>
         </nav>
         <span className="status-pill">
