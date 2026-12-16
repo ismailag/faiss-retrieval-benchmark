@@ -72,15 +72,21 @@ def _bench(args: argparse.Namespace) -> int:
             return 2
         for publication in PUBLICATIONS:
             out, charts = _outputs(publication.preset)
-            code = _bench_one(publication.preset, args, out=out, charts=charts)
+            code = _bench_one(publication.preset, args, out=out, charts=charts, report=False)
             if code != 0:
                 return code
-        return 0
+        # Reports only after every run: a report rewrites the README, and a run that started
+        # after it would record the tree as having uncommitted changes.
+        return _render_published(args.readme) if args.report else 0
     out, charts = _outputs(args.preset)
-    return _bench_one(args.preset, args, out=args.out or out, charts=args.charts or charts)
+    return _bench_one(
+        args.preset, args, out=args.out or out, charts=args.charts or charts, report=args.report
+    )
 
 
-def _bench_one(preset: str, args: argparse.Namespace, *, out: Path, charts: Path) -> int:
+def _bench_one(
+    preset: str, args: argparse.Namespace, *, out: Path, charts: Path, report: bool
+) -> int:
     config = PRESETS[preset]
     changes: dict[str, Any] = {}
     if args.runs is not None:
@@ -124,7 +130,7 @@ def _bench_one(preset: str, args: argparse.Namespace, *, out: Path, charts: Path
         f"wrote {out}: {len(result.indexes)} indexes, {cases} search cases, "
         f"{config.runs} runs, {time.perf_counter() - started:.0f} s"
     )
-    return _render(result, charts, args.readme) if args.report else 0
+    return _render(result, charts, args.readme) if report else 0
 
 
 def _import_ann_benchmarks(args: argparse.Namespace) -> int:
@@ -148,24 +154,33 @@ def _import_ann_benchmarks(args: argparse.Namespace) -> int:
     return 0
 
 
-def _report(args: argparse.Namespace) -> int:
-    if args.result is None:
-        targets = [
-            (DEFAULT_RESULTS_DIR / p.result_file, p.charts, "vecbench bench --published")
-            for p in PUBLICATIONS
-        ]
-    else:
-        targets = [(args.result, args.charts, "vecbench bench")]
-    for path, charts, command in targets:
+def _render_published(readme: Path) -> int:
+    """Redraw the charts and README block of every published result from its file."""
+    for publication in PUBLICATIONS:
+        path = DEFAULT_RESULTS_DIR / publication.result_file
         try:
             result = load_result(path)
         except FileNotFoundError:
-            print(f"no result file at {path}; run `{command}` first", file=sys.stderr)
+            print(
+                f"no result file at {path}; run `vecbench bench --published` first",
+                file=sys.stderr,
+            )
             return 2
-        code = _render(result, charts or _outputs(result.config.preset)[1], args.readme)
+        code = _render(result, publication.charts, readme)
         if code != 0:
             return code
     return 0
+
+
+def _report(args: argparse.Namespace) -> int:
+    if args.result is None:
+        return _render_published(args.readme)
+    try:
+        result = load_result(args.result)
+    except FileNotFoundError:
+        print(f"no result file at {args.result}; run `vecbench bench` first", file=sys.stderr)
+        return 2
+    return _render(result, args.charts or _outputs(result.config.preset)[1], args.readme)
 
 
 def _serve(args: argparse.Namespace) -> int:

@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from vecbench.bench import PRESETS, Publication, load_result
+from vecbench.bench import PRESETS, BenchmarkResult, Publication, load_result, run_benchmark
 from vecbench.cli import main
 from vecbench.datasets import make_dataset
 from vecbench.report import block_markers
@@ -278,6 +278,34 @@ def test_bench_published_runs_and_reports_every_published_preset(
     Path("README.md").write_text("\n".join(markers) + "\n")
     assert main(["report"]) == 0
     assert Path("README.md").read_text() == readme
+
+
+def test_bench_published_writes_reports_only_after_every_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A report rewrites the README; a run that started after it would record the tree as dirty.
+    monkeypatch.chdir(tmp_path)
+    other = PRESETS["smoke"].model_copy(update={"preset": "smoke-b"})
+    monkeypatch.setitem(PRESETS, "smoke-b", other)
+    publications = (
+        Publication(preset="smoke-b", result_file="b.json", charts=Path("docs/charts/b")),
+        Publication(preset="smoke", result_file="benchmark.json", charts=Path("docs/charts")),
+    )
+    monkeypatch.setattr("vecbench.cli.PUBLICATIONS", publications)
+    original = "\n".join(m for preset in ("smoke-b", "smoke") for m in block_markers(preset))
+    Path("README.md").write_text(original + "\n")
+    seen_at_start: list[str] = []
+
+    def recording_run(*args: Any, **kwargs: Any) -> BenchmarkResult:
+        seen_at_start.append(Path("README.md").read_text())
+        return run_benchmark(*args, **kwargs)
+
+    monkeypatch.setattr("vecbench.cli.run_benchmark", recording_run)
+
+    assert main(["bench", "--published", "--report"]) == 0
+
+    assert seen_at_start == [original + "\n"] * 2
+    assert Path("README.md").read_text() != original + "\n"
 
 
 @pytest.mark.parametrize("extra", [["--out", "x.json"], ["--charts", "c"], ["--dataset", "d"]])
