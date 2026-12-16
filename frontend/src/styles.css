@@ -57,8 +57,9 @@ button {
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 28px;
+  gap: 10px 28px;
   padding: 14px 28px;
   border-bottom: 1px solid var(--line);
 }
@@ -325,8 +326,8 @@ button {
 
 .space-head h2 {
   margin: 0;
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 20px;
+  font-weight: 400;
   letter-spacing: 0.005em;
 }
 
@@ -432,7 +433,7 @@ button {
 
 .space-view-head h3 {
   margin: 0;
-  font-size: 17px;
+  font-size: 21px;
   font-weight: 400;
   letter-spacing: 0.005em;
 }
@@ -444,7 +445,7 @@ button {
 }
 
 .space-index span {
-  font-size: 12.5px;
+  font-size: 14px;
   color: var(--ink-2);
 }
 
@@ -484,11 +485,11 @@ button {
   position: absolute;
   left: 12px;
   bottom: 10px;
-  width: 56px;
-  height: 56px;
+  width: 64px;
+  height: 64px;
   pointer-events: none;
   overflow: visible;
-  font: 8.5px var(--mono);
+  font: 9.5px var(--mono);
 }
 
 .space-ticks {
@@ -744,6 +745,10 @@ dl.setup dd {
 @media (max-width: 1200px) {
   .controls {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tab .tag,
+  .brand small {
+    display: none;
   }
 }
 

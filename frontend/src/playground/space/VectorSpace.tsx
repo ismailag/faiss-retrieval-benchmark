@@ -41,7 +41,7 @@ function Axes({ refTo }: { refTo: (element: SVGSVGElement | null) => void }) {
     <svg ref={refTo} className="space-axes" viewBox="0 0 56 56" aria-hidden="true">
       {AXES.map(({ name, color }) => (
         <g key={name} data-axis={name}>
-          <line x1={28} y1={28} x2={28} y2={28} stroke={color} strokeWidth={1.4} strokeLinecap="round" />
+          <line x1={28} y1={28} x2={28} y2={28} stroke={color} strokeWidth={1.6} strokeLinecap="round" />
           <text fill={color} textAnchor="middle">
             {name.toUpperCase()}
           </text>

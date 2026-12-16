@@ -134,6 +134,7 @@ interface View {
   hover: MarkLayer;
   links: LineLayer;
   sphereLayer: SphereLayer;
+  halo: QueryLayer;
   query: QueryLayer;
   drop: LineLayer;
   grid: GridLayer;
@@ -337,7 +338,8 @@ export class Engine {
       hover: new MarkLayer(7),
       links: new LineLayer(4),
       sphereLayer: new SphereLayer(this.flat),
-      query: new QueryLayer(),
+      halo: new QueryLayer("halo"),
+      query: new QueryLayer("core"),
       drop: new LineLayer(6),
       grid: new GridLayer(this.flat),
       encoding: null,
@@ -356,6 +358,7 @@ export class Engine {
     scene.add(
       view.grid.object,
       ...view.sphereLayer.objects,
+      view.halo.object,
       view.links.object,
       view.marks.object,
       view.drop.object,
@@ -539,7 +542,7 @@ export class Engine {
             item.from[2] + (item.to[2] - item.from[2]) * progress,
           ],
           color: item.color,
-          alpha: [0.1 * alpha * stale, 0.55 * alpha * stale],
+          alpha: [0.18 * alpha * stale, 0.62 * alpha * stale],
         })),
       );
       const shownAlpha = view.sphereAlpha.value(now)[0] ?? 0;
@@ -1054,8 +1057,11 @@ export class Engine {
       view.cloud?.setScale(scale);
       view.marks.setScale(scale);
       view.hover.setScale(scale);
-      view.query.setScale(scale);
-      view.query.set(q, this.hover.value(now)[0] ?? 0, pulse);
+      const hover = this.hover.value(now)[0] ?? 0;
+      for (const part of [view.halo, view.query]) {
+        part.setScale(scale);
+        part.set(q, hover, pulse);
+      }
       view.drop.set(
         dropping && q
           ? [{ from: q, to: [q[0], level, q[2]], color: palette.query, alpha: [0.55, 0.08] }]
@@ -1089,7 +1095,7 @@ export class Engine {
         continue;
       }
       const v = axis.clone().applyQuaternion(inverse);
-      const length = 18;
+      const length = 21;
       line.setAttribute("x2", String(28 + v.x * length));
       line.setAttribute("y2", String(28 - v.y * length));
       label.setAttribute("x", String(28 + v.x * (length + 7)));
@@ -1140,6 +1146,7 @@ export class Engine {
       view.hover.dispose();
       view.links.dispose();
       view.sphereLayer.dispose();
+      view.halo.dispose();
       view.query.dispose();
       view.drop.dispose();
       view.grid.dispose();

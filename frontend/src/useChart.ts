@@ -45,7 +45,12 @@ export function useChart(option: EChartsCoreOption): RefObject<HTMLDivElement | 
   useEffect(() => {
     // Merge, but replace all series: components such as the legend keep their state (the
     // series a reader hid) while the data updates.
-    chart.current?.setOption(option, { replaceMerge: ["series"] });
+    // Chart text in the page's typeface: the --font stack of styles.css.
+    const font = getComputedStyle(document.documentElement).getPropertyValue("--font").trim();
+    chart.current?.setOption(
+      font ? { textStyle: { fontFamily: font }, ...option } : option,
+      { replaceMerge: ["series"] },
+    );
   }, [option]);
 
   return element;

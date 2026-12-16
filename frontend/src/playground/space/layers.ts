@@ -308,12 +308,12 @@ export class SphereLayer {
   }
 }
 
-/** The query point: core, ring and halo in one sprite. */
+/** The query point: its halo (`part` "halo") or its core and ring ("core"), in one sprite. */
 export class QueryLayer {
   readonly object: Points;
   private readonly material: ShaderMaterial;
 
-  constructor() {
+  constructor(part: "halo" | "core") {
     const geometry = new BufferGeometry();
     geometry.setAttribute("position", new BufferAttribute(new Float32Array(3), 3));
     this.material = material(glsl.queryVertex, glsl.queryFragment, {
@@ -323,10 +323,11 @@ export class QueryLayer {
       uOutline: { value: rgb(palette.page) },
       uHover: { value: 0 },
       uPulse: { value: 0 },
+      uPart: { value: part === "halo" ? 0 : 1 },
     });
     this.object = new Points(geometry, this.material);
     this.object.frustumCulled = false;
-    this.object.renderOrder = 8;
+    this.object.renderOrder = part === "halo" ? 3 : 8;
   }
 
   set(position: Vec3 | null, hover: number, pulse: number): void {

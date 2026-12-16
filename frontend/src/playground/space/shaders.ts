@@ -82,12 +82,12 @@ varying float vShape;
 varying float vAlpha;
 varying float vSize;
 float shapeDistance(vec2 p, float shape) {
-  if (shape < 0.5) return length(p) - 0.27;
-  if (shape < 1.5) return abs(length(p) - 0.27) - 0.06;
-  if (shape < 2.5) return (abs(p.x) + abs(p.y) - 0.36) * 0.7071;
+  if (shape < 0.5) return length(p) - 0.32;
+  if (shape < 1.5) return abs(length(p) - 0.31) - 0.065;
+  if (shape < 2.5) return (abs(p.x) + abs(p.y) - 0.42) * 0.7071;
   if (shape < 3.5) return max(abs(p.x), abs(p.y)) - 0.22;
   if (shape < 4.5) return abs(max(abs(p.x), abs(p.y)) - 0.22) - 0.05;
-  return abs(length(p) - 0.5) - 0.035;
+  return abs(length(p) - 0.56) - 0.035;
 }
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
@@ -105,7 +105,11 @@ void main() {
 }
 `;
 
-/** The query: a bright core, a thin ring and a soft halo; uHover brightens, uPulse breathes. */
+/**
+ * The query: a bright core, a thin ring and a soft halo; uHover brightens, uPulse breathes.
+ * uPart 0 draws the halo (under the result marks), 1 the core and ring (over them), so the
+ * halo never hides a neighbor that lies close to the query.
+ */
 export const queryVertex = /* glsl */ `
 uniform float uSize;
 uniform float uPixelRatio;
@@ -122,6 +126,7 @@ uniform vec3 uColor;
 uniform vec3 uOutline;
 uniform float uHover;
 uniform float uPulse;
+uniform float uPart;
 varying float vSize;
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
@@ -135,9 +140,15 @@ void main() {
   float halo = (1.0 - smoothstep(0.12, haloReach, r)) * (0.16 + 0.07 * uPulse + 0.08 * uHover);
   float outline = max(coreEdge - core, 0.0);
   float ringAlpha = ring * (0.78 + 0.22 * uHover);
-  float a = core + outline * 0.85 + ringAlpha + halo * (1.0 - coreEdge);
+  if (uPart < 0.5) {
+    float glow = halo * (1.0 - coreEdge);
+    if (glow < 0.003) discard;
+    gl_FragColor = vec4(uColor, glow);
+    return;
+  }
+  float a = core + outline * 0.85 + ringAlpha;
   if (a < 0.003) discard;
-  vec3 rgb = (uColor * (core + ringAlpha + halo * (1.0 - coreEdge)) + uOutline * outline * 0.85) / a;
+  vec3 rgb = (uColor * (core + ringAlpha) + uOutline * outline * 0.85) / a;
   gl_FragColor = vec4(rgb, min(a, 1.0));
 }
 `;
@@ -162,7 +173,7 @@ varying vec3 vView;
 void main() {
   float facing = abs(dot(normalize(vNormal), normalize(vView)));
   float rim = pow(1.0 - facing, 3.2);
-  float a = (0.022 + 0.5 * rim + 0.35 * pow(1.0 - facing, 14.0)) * uAlpha;
+  float a = (0.022 + 0.6 * rim + 0.4 * pow(1.0 - facing, 14.0)) * uAlpha;
   gl_FragColor = vec4(uColor, a);
 }
 `;
