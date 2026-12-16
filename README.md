@@ -5,7 +5,7 @@
 - **Reproducible:** a public dataset pinned by its SHA-256 and seeded synthetic data, fixed thread counts, 5 alternating runs per case, one command rebuilds every number and chart below.
 - **Honest numbers:** recall@10 against exact ground truth next to every speed number; medians with min–max ranges; validity checks on every timed search.
 - **Explained:** each headline names what limits it (distance computations per query), not only how fast it is.
-- **Interactive:** a web app with a 2-D playground (click anywhere, see the exact neighbors next to the HNSW or IVF neighbors, including the ones the approximate search misses; for IVF, see which cells it scanned) and a dashboard of the measured results. Every search in it is a real FAISS search.
+- **Interactive:** a web app with a 2-D and 3-D playground (pick a query, see the exact neighbors next to the HNSW or IVF neighbors, including the ones the approximate search misses; for IVF, see which cells it scanned; in 3-D, rotate the view and drag the query) and a dashboard of the measured results. Every search in it is a real FAISS search.
 
 ## Results
 
@@ -234,7 +234,7 @@ flowchart LR
         metrics["metrics.py<br/>recall@k, percentiles"]
         bench["bench.py<br/>benchmark protocol"]
         report["report.py<br/>SVG charts, README block"]
-        playground["playground.py<br/>2-D exact vs HNSW or IVF"]
+        playground["playground.py<br/>2-D or 3-D exact vs HNSW or IVF"]
         api["api.py<br/>FastAPI"]
         datasets --> bench & playground
         sources --> store --> bench
@@ -244,7 +244,7 @@ flowchart LR
     end
     data[("data/<br/>stored datasets, git-ignored")]
     result[("results/*.json")]
-    web["frontend/<br/>React + ECharts:<br/>playground, dashboard"]
+    web["frontend/<br/>React + ECharts + three.js:<br/>playground, dashboard"]
     store <--> data
     bench -- "vecbench bench (only writer)" --> result
     result --> report
@@ -262,12 +262,12 @@ The benchmark runs only from the command line, in its own process, and is the on
 |---|---|
 | `GET /api/health` | Status, FAISS and NumPy versions, FAISS threads per request |
 | `GET /api/playground/config` | Default values and limits for every playground parameter |
-| `GET /api/playground/points` | The seeded 2-D points of a playground dataset |
-| `POST /api/playground/search` | One clicked query, searched with exact (`IndexFlatL2`) and HNSW (`hnsw`) or IVF (`ivf`) indexes on the same points: both neighbor lists, matched, missed and incorrect ids, recall, timing; for IVF also the cells, the scanned cells and any empty result slots |
+| `GET /api/playground/points` | The seeded 2-D or 3-D points of a playground dataset (`dim`, default 2) |
+| `POST /api/playground/search` | One query (2 or 3 coordinates, matching `dim`), searched with exact (`IndexFlatL2`) and HNSW (`hnsw`) or IVF (`ivf`) indexes on the same points: both neighbor lists, matched, missed and incorrect ids, recall, timing; for IVF also the cells, the scanned cells and any empty result slots |
 | `GET /api/benchmarks` | The published results (GloVe-100, synthetic) and whether each is available |
 | `GET /api/benchmarks/{name}` | One published result, validated; only published names are served |
 
-The playground works in **2-D with Euclidean distance**, so that "near on screen" means "near in the search". It is for intuition only: in 2-D, HNSW rarely misses unless `M` and `efConstruction` are very small, while at 128 dimensions the same index misses far more often (see "Results"). IVF misses are easy to see in 2-D: the plot darkens the points of the `nprobe` scanned cells, and a true neighbor just across the border of a cell that was not scanned is lost; raising `nprobe` scans more cells. With small cells, some result slots stay empty, and each counts as a miss. Each IVF cell needs at least 39 points (FAISS k-means asks for them), which caps `nlist`. Each request builds its own indexes on one FAISS thread; limits on every parameter keep a request under about half a second on the reference laptop.
+The playground works in **2-D or 3-D with Euclidean distance**, so that "near on screen" means "near in the search". It is for intuition only: in 2-D and 3-D, HNSW misses mostly with small `M` and `efConstruction`, while at 100 or 128 dimensions the same index misses far more often (see "Results"). Both views share one set of defaults, so switching from 2-D to 3-D shows what one more dimension does: with the default graph, recall@10 drops from about 0.72 to 0.56 (a probe over 200 random queries). The 3-D view draws the same results with three.js, loaded only when it is first shown: drag to rotate, scroll to zoom, click a point to search from it, or drag the arrows of the query. IVF misses are easy to see: the plot darkens the points of the `nprobe` scanned cells, and a true neighbor just across the border of a cell that was not scanned is lost; raising `nprobe` scans more cells. With small cells, some result slots stay empty, and each counts as a miss. Each IVF cell needs at least 39 points (FAISS k-means asks for them), which caps `nlist`. Each request builds its own indexes on one FAISS thread; limits on every parameter keep a request under about half a second on the reference laptop.
 
 ## Exact versus approximate search
 
@@ -321,10 +321,10 @@ src/vecbench/
   metrics.py    recall@k, latency percentiles, run summaries
   bench.py      benchmark protocol and the result file format
   report.py     charts and the README results block
-  playground.py 2-D exact versus HNSW or IVF comparison for one query
+  playground.py 2-D or 3-D exact versus HNSW or IVF comparison for one query
   api.py        FastAPI app: playground and benchmark endpoints
   cli.py        vecbench bench | report | serve | openapi | data import
-frontend/       React + TypeScript web app (Vite, ECharts); src/api-schema.gen.ts is generated
+frontend/       React + TypeScript web app (Vite, ECharts, three.js); src/api-schema.gen.ts is generated
 stubs/          type declarations for h5py, which ships none
 tests/          pytest suite (small synthetic data, fixed seeds, no timing assertions)
 results/        published benchmark results (JSON)
