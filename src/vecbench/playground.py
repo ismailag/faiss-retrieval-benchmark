@@ -1,15 +1,16 @@
-"""Educational 2-D playground: exact versus approximate (HNSW or IVF) search, Euclidean distance.
+"""Educational playground in 2-D or 3-D: exact versus approximate (HNSW or IVF) search.
 
-Two dimensions make neighbors visible on screen, so the playground uses Euclidean (L2)
-distance: "near on screen" means "near in the search". The benchmark uses cosine similarity
-on 128-d vectors; cosine in 2-D would project every point onto the unit circle. HNSW finds
-neighbors far more easily in 2-D than in 128-D, so misses appear only with small ``M`` and
-``efConstruction``; the defaults are chosen so that some misses are visible. IVF misses a
-true neighbor whenever it lies in a cell that the search does not scan, which is easy to see
-in 2-D: the defaults scan one of 32 cells.
+Two or three dimensions make neighbors visible on screen, so the playground uses Euclidean
+(L2) distance: "near on screen" means "near in the search". The benchmark uses cosine
+similarity on 100-d and 128-d vectors; cosine in 2-D would project every point onto the unit
+circle. HNSW finds neighbors far more easily in 2-D and 3-D than in 100-D, so misses appear
+only with small ``M`` and ``efConstruction``; the defaults are chosen so that some misses are
+visible. IVF misses a true neighbor whenever it lies in a cell that the search does not scan:
+the defaults scan one of 32 cells.
 """
 
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import faiss
@@ -29,6 +30,7 @@ from vecbench.search import (
 )
 
 TIMING_REPEATS = 25
+DIMENSIONS = (2, 3)
 MIN_POINTS_PER_CELL = 39
 """FAISS k-means asks for at least this many training points per IVF cell."""
 
@@ -55,10 +57,11 @@ LIMITS: dict[str, Bounds] = {
     "nprobe": Bounds(1, 256),
 }
 
-# With these defaults HNSW recall@10 was about 0.90 over 200 random queries (probe P3), so a
-# few clicks show missed neighbors; raising M or efConstruction removes them. IVF with 32 cells
-# and nprobe 1 reached recall@10 0.81 over 200 uniform random queries, with misses on 56% of
-# them; nprobe 2 reached 0.97 and nprobe 4 reached 1.00.
+# One set of defaults for 2-D and 3-D, so switching shows that a third dimension alone causes
+# more misses. Probe (2026-12-16, 200 queries uniform in the bounding box of the points,
+# recall@10): HNSW with these defaults 0.72 in 2-D (a miss on 62% of the queries) and 0.56 in
+# 3-D (90%); M 16 and efConstruction 100 reach 0.997 in both. IVF with 32 cells: nprobe 1 gives
+# 0.81 in 2-D and 0.77 in 3-D, nprobe 2 gives 0.97 and 0.95, nprobe 4 gives 1.00 and 0.99.
 DEFAULTS: dict[str, float] = {
     "seed": 7,
     "n_points": 3_000,
@@ -79,6 +82,12 @@ class PlaygroundDataset:
     n_points: int
     n_clusters: int
     spread: float
+    dim: int = 2
+    """2 or 3: the number of coordinates of every point and of the query."""
+
+    def __post_init__(self) -> None:
+        if self.dim not in DIMENSIONS:
+            raise ValueError(f"dim must be 2 or 3, got {self.dim}")
 
 
 @dataclass(frozen=True)
@@ -104,8 +113,8 @@ class Neighbors:
 class IvfCells:
     """The k-means cells of an IVF index, as FAISS stores and scans them."""
 
-    centroids: list[tuple[float, float]]
-    """Cell centers, indexed by cell id."""
+    centroids: list[tuple[float, ...]]
+    """Cell centers, indexed by cell id, with one coordinate per dimension."""
     cell_of_point: list[int]
     """The cell (inverted list) that holds each point."""
     searched_cells: list[int]
@@ -138,11 +147,11 @@ class Comparison:
 
 
 def generate(spec: PlaygroundDataset) -> SyntheticData:
-    """The 2-D points for a playground dataset (no queries: the user clicks them)."""
+    """The points of a playground dataset (no queries: the user picks them)."""
     return make_dataset(
         n_base=spec.n_points,
         n_queries=0,
-        dim=2,
+        dim=spec.dim,
         n_clusters=spec.n_clusters,
         spread=spec.spread,
         seed=spec.seed,
@@ -151,16 +160,20 @@ def generate(spec: PlaygroundDataset) -> SyntheticData:
 
 def compare(
     spec: PlaygroundDataset,
-    query: tuple[float, float],
+    query: Sequence[float],
     *,
     k: int,
     approx: HnswSearch | IvfSearch,
 ) -> Comparison:
-    """Search one query with an exact index and an HNSW or IVF index on the same 2-D points.
+    """Search one query with an exact index and an HNSW or IVF index on the same points.
 
     Each search is timed ``TIMING_REPEATS`` times, alternating exact and approximate. The
     timings describe one query on this machine; they are not benchmark results.
     """
+    if len(query) != spec.dim:
+        raise ValueError(
+            f"the query has {len(query)} coordinates; the points have {spec.dim} dimensions"
+        )
     base = prepare(generate(spec).base, Metric.L2)
     point = prepare(np.array([query], dtype=np.float64), Metric.L2)
     exact_search = make_searcher(build_index(base, Metric.L2).index, k=k)
@@ -222,7 +235,7 @@ def _ivf_cells(index: faiss.Index, base: Vectors, point: Vectors, nprobe: int) -
     searched = quantizer.search(point, nprobe)[1][0]
     points_in_searched = int(np.isin(cell_of_point, searched).sum())
     return IvfCells(
-        centroids=[(float(x), float(y)) for x, y in centers],
+        centroids=[tuple(float(v) for v in center) for center in centers],
         cell_of_point=[int(c) for c in cell_of_point],
         searched_cells=[int(c) for c in searched],
         points_compared=nlist + points_in_searched,
