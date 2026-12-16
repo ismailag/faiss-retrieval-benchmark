@@ -31,9 +31,14 @@ export function setting(c: SearchCase): string {
   return "–";
 }
 
-/** Thin lines from min to max on both axes. Data rows: [x, y, xMin, xMax, yMin, yMax]. */
-function errorBars(data: number[][], color: string): object {
+/**
+ * Thin lines from min to max on both axes. Data rows: [x, y, xMin, xMax, yMin, yMax].
+ * `name` is the name of the series the bars belong to: the legend shows and hides every series
+ * of one name together, so hiding an index also hides its bars.
+ */
+function errorBars(data: number[][], color: string, name: string): object {
   return {
+    name,
     type: "custom",
     silent: true,
     data,
@@ -155,6 +160,7 @@ export function TradeoffChart({
             return [x.median, r.median, x.min, x.max, r.min, r.max];
           }),
           color,
+          index.label,
         ),
       );
     }
