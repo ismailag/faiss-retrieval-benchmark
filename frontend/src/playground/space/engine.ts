@@ -144,6 +144,8 @@ interface View {
   sphereAlpha: Tween;
   /** The last search region drawn; kept while it fades out. */
   sphere: { center: Vec3; radius: number } | null;
+  /** A transition of this view ran on the last frame: draw its end state once more. */
+  animating: boolean;
   markPositions: Float32Array;
   rect: { x: number; y: number; width: number; height: number };
   cloudXY: Float32Array;
@@ -227,6 +229,8 @@ export class Engine {
   private readonly staleAlpha = new Tween([1], STALE_MS);
   private readonly hover = new Tween([0], HOVER_MS);
   private layersDirty = true;
+  /** The stale dimming or the query hover changed on the last frame. */
+  private shading = false;
   private lastBreath = 0;
   private visible = true;
   private dirty = true;
@@ -342,6 +346,7 @@ export class Engine {
       radius: new Tween([0], RADIUS_MS),
       sphereAlpha: new Tween([0], FADE_MS),
       sphere: null,
+      animating: false,
       markPositions: new Float32Array(0),
       rect: { x: 0, y: 0, width: 1, height: 1 },
       cloudXY: new Float32Array(0),
@@ -501,17 +506,26 @@ export class Engine {
     this.dirty = true;
   }
 
-  /** Advance the transitions and rewrite the layers they change; true while any runs. */
+  /**
+   * Advance the transitions and rewrite the layers they change; true while any runs. The frame
+   * after a transition ends is written too: a long frame (a shader compiling) can skip the
+   * transition's last steps, and its end state must still be drawn.
+   */
   private animate(now: number): boolean {
     const stale = this.staleAlpha.value(now)[0] ?? 1;
-    let busy = this.staleAlpha.busy(now) || this.hover.busy(now);
+    const shading = this.staleAlpha.busy(now) || this.hover.busy(now);
+    const reshade = shading || this.shading;
+    this.shading = shading;
+    let busy = shading;
     for (const view of this.views) {
       const moving =
         view.markFader.busy(now) ||
         view.linkFader.busy(now) ||
         view.radius.busy(now) ||
         view.sphereAlpha.busy(now);
-      if (!moving && !busy && !this.layersDirty) continue;
+      const ending = view.animating;
+      view.animating = moving;
+      if (!moving && !ending && !reshade && !this.layersDirty) continue;
       view.marks.set(
         view.markFader.frame(now).map(({ item, alpha }) => ({ ...item, alpha: item.alpha * alpha * stale })),
       );
