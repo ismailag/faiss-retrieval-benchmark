@@ -40,10 +40,11 @@ import { dragTo, niceStep, pick, project, rayPlane, ticks } from "./picking";
 
 /**
  * The vector space: one WebGL renderer and one canvas behind two views (exact, approximate),
- * each drawn in its own scissor rectangle. Both views share one camera and one set of point
- * positions on the GPU. 3-D uses a perspective camera that orbits; 2-D a top-down orthographic
- * camera that pans. React owns the DOM around it; this class owns the scene, the input and the
- * frame loop, and reports a new query through `onQuery`.
+ * each drawn in its own scissor rectangle, sharing one set of point positions on the GPU.
+ * Synced views share one camera rig; unsynced, the approximate view gets its own. 3-D uses a
+ * perspective camera that orbits; 2-D a top-down orthographic camera that pans. React owns the
+ * DOM around it; this class owns the scene, the input and the frame loop, and reports a new
+ * query through `onQuery`.
  */
 
 const DRAG_TOLERANCE_PX = 4;
@@ -71,6 +72,8 @@ const GLIDE_MS = 380;
 const BREATH_MS = 2800;
 const BREATH_FRAME_MS = 33;
 
+type Camera = PerspectiveCamera | OrthographicCamera;
+
 interface Bounds {
   /** Mean of the points: the orbit center in 3-D. */
   center: Vec3;
@@ -97,9 +100,33 @@ export interface EngineOptions {
   onLost: () => void;
 }
 
+/** A camera, the point it looks at, and the camera's zoom and glide in progress. */
+interface Rig {
+  camera: Camera;
+  target: Vector3;
+  /** Perspective: the camera distance to reach. Orthographic: the zoom to reach. */
+  zoomGoal: number | null;
+  /** Orthographic: the pointer (normalized device coordinates) that stays put while zooming. */
+  zoomAnchor: [number, number];
+  /** Target x, y, z, distance, polar angle, azimuth, zoom; `then` runs when it ends. */
+  glide: { tween: Tween; then?: () => void } | null;
+}
+
+interface MarkEntry extends MarkItem {
+  key: string;
+}
+
+interface LinkEntry {
+  key: string;
+  from: Vec3;
+  to: Vec3;
+  color: string;
+}
+
 interface View {
   mode: Mode;
   els: ViewElements;
+  rig: Rig;
   scene: Scene;
   controls: OrbitControls;
   cloud: Cloud | null;
@@ -122,17 +149,6 @@ interface View {
   cloudXY: Float32Array;
   markXY: Float32Array;
   projected: boolean;
-}
-
-interface MarkEntry extends MarkItem {
-  key: string;
-}
-
-interface LinkEntry {
-  key: string;
-  from: Vec3;
-  to: Vec3;
-  color: string;
 }
 
 interface Drag {
@@ -182,11 +198,14 @@ function spans(parent: HTMLElement, className: string, count: number): HTMLEleme
 
 export class Engine {
   private readonly renderer: WebGLRenderer;
-  private readonly camera: PerspectiveCamera | OrthographicCamera;
   private readonly flat: boolean;
-  private readonly target = new Vector3();
+  /** rigs[0] serves both views while synced; rigs[1] serves the approximate view otherwise. */
+  private readonly rigs: [Rig, Rig];
   private readonly views: View[];
   private readonly cleanup: (() => void)[] = [];
+  private synced = true;
+  /** The view the reader last used: it leads when the cameras sync again. */
+  private active: View | null = null;
   private bounds: Bounds | null = null;
   private points: PointsResponse | null = null;
   private positions: BufferAttribute | null = null;
@@ -200,10 +219,6 @@ export class Engine {
   private pointer: { view: View; x: number; y: number } | null = null;
   private hoverKey = "";
   private queryHover = 0;
-  /** Perspective: the camera distance to reach. Orthographic: the zoom to reach. */
-  private zoomGoal: number | null = null;
-  /** Orthographic: the pointer (normalized device coordinates) that stays put while zooming. */
-  private zoomAnchor: [number, number] = [0, 0];
   /** Orthographic: the world half-height shown at zoom 1. */
   private half = 1;
   private placed = false;
@@ -211,8 +226,6 @@ export class Engine {
   private reduced = false;
   private readonly staleAlpha = new Tween([1], STALE_MS);
   private readonly hover = new Tween([0], HOVER_MS);
-  /** A camera glide: target x, y, z, distance, polar angle, azimuth, zoom. */
-  private glide: Tween | null = null;
   private layersDirty = true;
   private lastBreath = 0;
   private visible = true;
@@ -228,9 +241,14 @@ export class Engine {
     private readonly options: EngineOptions,
   ) {
     this.flat = options.dim === 2;
-    this.camera = this.flat
-      ? new OrthographicCamera(-1, 1, 1, -1, 0.01, 100)
-      : new PerspectiveCamera(FOV, 1, 0.01, 100);
+    const rig = (): Rig => ({
+      camera: this.flat ? new OrthographicCamera(-1, 1, 1, -1, 0.01, 100) : new PerspectiveCamera(FOV, 1, 0.01, 100),
+      target: new Vector3(),
+      zoomGoal: null,
+      zoomAnchor: [0, 0],
+      glide: null,
+    });
+    this.rigs = [rig(), rig()];
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x000000, 0);
@@ -286,8 +304,9 @@ export class Engine {
 
   private createView(mode: Mode, els: ViewElements): View {
     const scene = new Scene();
-    const controls = new OrbitControls(this.camera, els.root);
-    controls.target = this.target;
+    const rig = this.rigs[0];
+    const controls = new OrbitControls(rig.camera, els.root);
+    controls.target = rig.target;
     controls.enableDamping = true;
     controls.dampingFactor = 0.085;
     controls.rotateSpeed = 0.75;
@@ -306,6 +325,7 @@ export class Engine {
     const view: View = {
       mode,
       els,
+      rig,
       scene,
       controls,
       cloud: null,
@@ -350,8 +370,23 @@ export class Engine {
     // Capture phase: runs before OrbitControls' own wheel handler and stops it, so the wheel
     // zooms smoothly here while a pinch still zooms through OrbitControls.
     this.listen(root, "wheel", (event) => this.onWheel(view, event), { capture: true, passive: false });
-    this.listen(root, "keydown", (event) => this.onKey(event));
+    this.listen(root, "keydown", (event) => this.onKey(view, event));
     return view;
+  }
+
+  /** Point a view, and its controls, at a rig. */
+  private bind(view: View, rig: Rig): void {
+    view.rig = rig;
+    view.controls.object = rig.camera;
+    view.controls.target = rig.target;
+    view.controls.update();
+    view.projected = false;
+    this.dirty = true;
+  }
+
+  /** The distinct rigs in use: one while synced, two otherwise. */
+  private get activeRigs(): Rig[] {
+    return this.synced ? [this.rigs[0]] : [...this.rigs];
   }
 
   // --- data ---------------------------------------------------------------------------------
@@ -379,12 +414,9 @@ export class Engine {
       view.controls.minDistance = r * 0.06;
       view.controls.maxDistance = r * 8;
     }
-    if (this.camera instanceof OrthographicCamera) {
-      this.camera.near = r * 0.1;
-      this.camera.far = r * 20;
-    } else {
-      this.camera.near = r * 0.01;
-      this.camera.far = r * 40;
+    for (const { camera } of this.rigs) {
+      camera.near = r * (this.flat ? 0.1 : 0.01);
+      camera.far = r * (this.flat ? 20 : 40);
     }
     this.fitFrustum();
     if (!this.placed) {
@@ -497,7 +529,10 @@ export class Engine {
         })),
       );
       const shownAlpha = view.sphereAlpha.value(now)[0] ?? 0;
-      const sphere = view.sphere && shownAlpha > 0 ? { center: view.sphere.center, radius: view.radius.value(now)[0] ?? 0 } : null;
+      const sphere =
+        view.sphere && shownAlpha > 0
+          ? { center: view.sphere.center, radius: view.radius.value(now)[0] ?? 0 }
+          : null;
       view.sphereLayer.set(sphere, shownAlpha * stale);
       busy ||= moving;
     }
@@ -513,80 +548,101 @@ export class Engine {
 
   // --- camera -------------------------------------------------------------------------------
 
-  /** 2-D: fit the data's bounding box, with a margin, into the view at zoom 1. */
+  /** Fit every camera to the view's shape; 2-D also fits the data's bounding box at zoom 1. */
   private fitFrustum(): void {
-    const camera = this.camera;
     const rect = this.views[0]?.rect;
     const aspect = rect ? rect.width / rect.height : 1;
-    if (camera instanceof OrthographicCamera) {
-      const b = this.bounds;
-      if (b) {
-        const halfX = (b.max[0] - b.min[0]) / 2;
-        const halfY = (b.max[1] - b.min[1]) / 2;
-        this.half = Math.max(halfY, halfX / aspect, 1e-6) * 1.1;
+    const b = this.bounds;
+    if (this.flat && b) {
+      const halfX = (b.max[0] - b.min[0]) / 2;
+      const halfY = (b.max[1] - b.min[1]) / 2;
+      this.half = Math.max(halfY, halfX / aspect, 1e-6) * 1.1;
+    }
+    for (const { camera } of this.rigs) {
+      if (camera instanceof OrthographicCamera) {
+        camera.left = -this.half * aspect;
+        camera.right = this.half * aspect;
+        camera.top = this.half;
+        camera.bottom = -this.half;
+      } else {
+        camera.aspect = aspect;
       }
-      camera.left = -this.half * aspect;
-      camera.right = this.half * aspect;
-      camera.top = this.half;
-      camera.bottom = -this.half;
-    } else {
-      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
     }
-    camera.updateProjectionMatrix();
   }
 
-  /** The camera as numbers a glide can ease: target x, y, z, distance, polar angle, azimuth, zoom. */
-  private cameraState(): number[] {
-    const offset = new Spherical().setFromVector3(this.camera.position.clone().sub(this.target));
-    const zoom = this.camera instanceof OrthographicCamera ? this.camera.zoom : 1;
-    return [this.target.x, this.target.y, this.target.z, offset.radius, offset.phi, offset.theta, zoom];
+  /** A rig as numbers a glide can ease: target x, y, z, distance, polar angle, azimuth, zoom. */
+  private rigState(rig: Rig): number[] {
+    const offset = new Spherical().setFromVector3(rig.camera.position.clone().sub(rig.target));
+    const zoom = rig.camera instanceof OrthographicCamera ? rig.camera.zoom : 1;
+    return [rig.target.x, rig.target.y, rig.target.z, offset.radius, offset.phi, offset.theta, zoom];
   }
 
-  private applyCameraState(state: number[]): void {
+  private applyRigState(rig: Rig, state: number[]): void {
     const [tx = 0, ty = 0, tz = 0, radius = 1, phi = 0, theta = 0, zoom = 1] = state;
-    this.target.set(tx, ty, tz);
-    this.camera.position.setFromSpherical(new Spherical(radius, phi, theta)).add(this.target);
-    if (this.camera instanceof OrthographicCamera) {
-      this.camera.zoom = zoom;
-      this.camera.updateProjectionMatrix();
+    rig.target.set(tx, ty, tz);
+    rig.camera.position.setFromSpherical(new Spherical(radius, phi, theta)).add(rig.target);
+    if (rig.camera instanceof OrthographicCamera) {
+      rig.camera.zoom = zoom;
+      rig.camera.updateProjectionMatrix();
     }
-    for (const view of this.views) view.controls.update();
+    for (const view of this.views) if (view.rig === rig) view.controls.update();
     this.dirty = true;
   }
 
-  /** Glide (or, with reduced motion, jump) to a camera target, position and zoom. */
-  private glideTo(target: Vector3, position: Vector3, zoom: number): void {
+  /** Glide (or, with reduced motion, jump) a rig to a state; then run `then`. */
+  private glide(rig: Rig, to: number[], then?: () => void): void {
     // Drop any orbit momentum first, so the glide does not fight it.
     for (const view of this.views) {
+      if (view.rig !== rig) continue;
       view.controls.enableDamping = false;
       view.controls.update();
       view.controls.enableDamping = !this.reduced;
     }
-    const from = this.cameraState();
-    const offset = new Spherical().setFromVector3(position.clone().sub(target));
+    const from = this.rigState(rig);
     // Turn the short way round.
-    const turn = offset.theta - (from[5] ?? 0);
-    const theta = (from[5] ?? 0) + Math.atan2(Math.sin(turn), Math.cos(turn));
-    const to = [target.x, target.y, target.z, offset.radius, offset.phi, theta, zoom];
-    this.zoomGoal = null;
+    const turn = (to[5] ?? 0) - (from[5] ?? 0);
+    const target = [...to];
+    target[5] = (from[5] ?? 0) + Math.atan2(Math.sin(turn), Math.cos(turn));
+    rig.zoomGoal = null;
     const now = performance.now();
-    this.glide = new Tween(from, GLIDE_MS, easeInOut);
-    this.glide.set(to, now, this.reduced);
-    this.applyCameraState(this.glide.value(now));
-    if (!this.glide.busy(now)) this.glide = null;
+    const tween = new Tween(from, GLIDE_MS, easeInOut);
+    tween.set(target, now, this.reduced);
+    rig.glide = { tween, then };
+    this.stepGlide(rig, now);
+  }
+
+  private stepGlide(rig: Rig, now: number): void {
+    const glide = rig.glide;
+    if (!glide) return;
+    this.applyRigState(rig, glide.tween.value(now));
+    if (glide.tween.busy(now)) return;
+    rig.glide = null;
+    glide.then?.();
+  }
+
+  /** End a rig's glide at once, at its destination; for input that interrupts it. */
+  private finishGlide(rig: Rig): void {
+    if (rig.glide) this.stepGlide(rig, Number.POSITIVE_INFINITY);
+  }
+
+  private state(target: Vector3, position: Vector3, zoom: number): number[] {
+    const offset = new Spherical().setFromVector3(position.clone().sub(target));
+    return [target.x, target.y, target.z, offset.radius, offset.phi, offset.theta, zoom];
   }
 
   /** Back to the starting view. */
   reset(): void {
     const b = this.bounds;
     if (!b) return;
-    if (this.camera instanceof OrthographicCamera) {
-      const target = new Vector3(b.middle[0], b.middle[1], 0);
-      this.glideTo(target, target.clone().setZ(b.radius * 10), 1);
-    } else {
-      const target = new Vector3(...b.center);
-      this.glideTo(target, target.clone().addScaledVector(HOME_DIRECTION, b.radius * HOME_DISTANCE), 1);
-    }
+    const to = this.flat
+      ? this.state(new Vector3(b.middle[0], b.middle[1], 0), new Vector3(b.middle[0], b.middle[1], b.radius * 10), 1)
+      : this.state(
+          new Vector3(...b.center),
+          new Vector3(...b.center).addScaledVector(HOME_DIRECTION, b.radius * HOME_DISTANCE),
+          1,
+        );
+    for (const rig of this.activeRigs) this.glide(rig, to);
   }
 
   /** Center the view on the query and frame its search region. */
@@ -596,62 +652,93 @@ export class Engine {
     if (!q || !b) return;
     const radius = this.stale ? 0 : (this.views[0]?.encoding?.sphere?.radius ?? 0);
     const target = new Vector3(...q);
-    if (this.camera instanceof OrthographicCamera) {
-      const wanted = Math.max(radius * 2.6, b.radius * 0.03);
-      const zoom = MathUtils.clamp(this.half / wanted, MIN_ZOOM, MAX_ZOOM);
-      this.glideTo(target, target.clone().setZ(this.camera.position.z), zoom);
-    } else {
-      const direction = this.camera.position.clone().sub(this.target).normalize();
-      const distance = Math.max(radius * 3.4, b.radius * 0.15);
-      this.glideTo(target, target.clone().addScaledVector(direction, distance), 1);
+    for (const rig of this.activeRigs) {
+      if (rig.camera instanceof OrthographicCamera) {
+        const wanted = Math.max(radius * 2.6, b.radius * 0.03);
+        const zoom = MathUtils.clamp(this.half / wanted, MIN_ZOOM, MAX_ZOOM);
+        this.glide(rig, this.state(target, target.clone().setZ(rig.camera.position.z), zoom));
+      } else {
+        const direction = rig.camera.position.clone().sub(rig.target).normalize();
+        const distance = Math.max(radius * 3.4, b.radius * 0.15);
+        this.glide(rig, this.state(target, target.clone().addScaledVector(direction, distance), 1));
+      }
     }
+  }
+
+  /**
+   * Sync both views to one camera, or give each its own. Turned on again, the other view's
+   * camera glides to the camera of the view used last, and then both share it.
+   */
+  setSync(on: boolean): void {
+    if (on === this.synced) return;
+    const [shared, second] = this.rigs;
+    const approx = this.views[1];
+    if (!approx) return;
+    if (!on) {
+      this.synced = false;
+      for (const rig of this.rigs) this.finishGlide(rig);
+      this.applyRigState(second, this.rigState(shared));
+      second.camera.projectionMatrix.copy(shared.camera.projectionMatrix);
+      this.fitFrustum();
+      this.bind(approx, second);
+      return;
+    }
+    const leader = this.active?.rig ?? shared;
+    const follower = leader === shared ? second : shared;
+    const join = () => {
+      this.synced = true;
+      this.bind(approx, shared);
+    };
+    this.glide(follower, this.rigState(leader), join);
   }
 
   private onWheel(view: View, event: WheelEvent): void {
     event.preventDefault();
     event.stopImmediatePropagation();
-    this.glide = null;
+    this.active = view;
+    const rig = view.rig;
+    this.finishGlide(rig);
     const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1;
     const factor = Math.exp(event.deltaY * scale * 0.0012);
-    if (this.camera instanceof OrthographicCamera) {
+    if (rig.camera instanceof OrthographicCamera) {
       const [x, y] = this.local(view, event);
-      this.zoomAnchor = this.ndc(view, x, y);
-      const goal = (this.zoomGoal ?? this.camera.zoom) / factor;
-      this.zoomGoal = MathUtils.clamp(goal, MIN_ZOOM, MAX_ZOOM);
+      rig.zoomAnchor = this.ndc(view, x, y);
+      const goal = (rig.zoomGoal ?? rig.camera.zoom) / factor;
+      rig.zoomGoal = MathUtils.clamp(goal, MIN_ZOOM, MAX_ZOOM);
     } else {
-      const distance = this.camera.position.distanceTo(this.target);
-      const goal = (this.zoomGoal ?? distance) * factor;
-      this.zoomGoal = MathUtils.clamp(goal, view.controls.minDistance, view.controls.maxDistance);
+      const distance = rig.camera.position.distanceTo(rig.target);
+      const goal = (rig.zoomGoal ?? distance) * factor;
+      rig.zoomGoal = MathUtils.clamp(goal, view.controls.minDistance, view.controls.maxDistance);
     }
   }
 
-  /** Move a little towards the zoom goal each frame. */
-  private stepZoom(dt: number): void {
-    const goal = this.zoomGoal;
+  /** Move a rig a little towards its zoom goal. */
+  private stepZoom(rig: Rig, dt: number): void {
+    const goal = rig.zoomGoal;
     if (goal === null) return;
     const k = this.reduced ? 1 : 1 - Math.exp(-dt / ZOOM_TIME);
-    if (this.camera instanceof OrthographicCamera) {
-      const camera = this.camera;
+    const camera = rig.camera;
+    if (camera instanceof OrthographicCamera) {
       const next = camera.zoom + (goal - camera.zoom) * k;
       const done = Math.abs(next - goal) < goal * 1e-3;
       // Keep the data point under the pointer where it is.
-      const [ax, ay] = this.zoomAnchor;
+      const [ax, ay] = rig.zoomAnchor;
       const before = [ax * (camera.right / camera.zoom), ay * (camera.top / camera.zoom)];
       camera.zoom = done ? goal : next;
       camera.updateProjectionMatrix();
       const after = [ax * (camera.right / camera.zoom), ay * (camera.top / camera.zoom)];
       const shift = new Vector3((before[0] ?? 0) - (after[0] ?? 0), (before[1] ?? 0) - (after[1] ?? 0), 0);
       camera.position.add(shift);
-      this.target.add(shift);
-      if (done) this.zoomGoal = null;
+      rig.target.add(shift);
+      if (done) rig.zoomGoal = null;
     } else {
-      const offset = this.camera.position.clone().sub(this.target);
+      const offset = camera.position.clone().sub(rig.target);
       const distance = offset.length();
       const next = distance + (goal - distance) * k;
       const done = Math.abs(next - goal) < goal * 1e-3;
       offset.setLength(done ? goal : next);
-      this.camera.position.copy(this.target).add(offset);
-      if (done) this.zoomGoal = null;
+      camera.position.copy(rig.target).add(offset);
+      if (done) rig.zoomGoal = null;
     }
     this.dirty = true;
   }
@@ -670,15 +757,17 @@ export class Engine {
   private queryDistance(view: View, x: number, y: number): number {
     const q = this.queryPosition;
     if (!q) return Infinity;
-    this.camera.updateMatrixWorld();
-    const [qx, qy] = project(q, this.camera, view.rect.width, view.rect.height, new Float32Array(2));
+    const camera = view.rig.camera;
+    camera.updateMatrixWorld();
+    const [qx, qy] = project(q, camera, view.rect.width, view.rect.height, new Float32Array(2));
     return Math.hypot((qx ?? Number.NaN) - x, (qy ?? Number.NaN) - y) || Infinity;
   }
 
   private onDown(view: View, event: PointerEvent): void {
     const [x, y] = this.local(view, event);
     this.pressed = null;
-    this.glide = null;
+    this.active = view;
+    this.finishGlide(view.rig);
     if (event.button === 0 && this.queryDistance(view, x, y) <= QUERY_GRAB_PX) {
       const start = this.queryPosition;
       if (!start) return;
@@ -704,7 +793,7 @@ export class Engine {
         this.drag = { view, start: this.live, from: ndc, vertical: event.shiftKey };
       }
       const d = this.drag ?? drag;
-      const next = dragTo(this.camera, d.start, d.from, ndc, d.vertical);
+      const next = dragTo(view.rig.camera, d.start, d.from, ndc, d.vertical);
       this.live = this.flat ? [next[0], next[1], 0] : next;
       this.dirty = true;
       return;
@@ -727,7 +816,7 @@ export class Engine {
     const [x, y] = this.local(view, event);
     if (this.flat) {
       // 2-D: search from the spot under the pointer, point or not.
-      const hit = rayPlane(this.camera, this.ndc(view, x, y), [0, 0, 0], [0, 0, 1]);
+      const hit = rayPlane(view.rig.camera, this.ndc(view, x, y), [0, 0, 0], [0, 0, 1]);
       if (hit) this.submit(hit);
       return;
     }
@@ -756,7 +845,8 @@ export class Engine {
     this.options.onQuery(q);
   }
 
-  private onKey(event: KeyboardEvent): void {
+  private onKey(view: View, event: KeyboardEvent): void {
+    this.active = view;
     if (event.key === "r" || event.key === "R") {
       this.reset();
       return;
@@ -775,10 +865,11 @@ export class Engine {
     const q = this.queryPosition;
     if (!move || !q || !this.bounds) return;
     event.preventDefault();
-    // Nudge the query in the screen plane: right and up as the camera sees them.
+    // Nudge the query in the screen plane: right and up as this view's camera sees them.
+    const camera = view.rig.camera;
     const step = this.bounds.radius * (event.shiftKey ? 0.1 : 0.02);
-    const right = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
-    const up = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
+    const right = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    const up = new Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
     const next = new Vector3(...q).addScaledVector(right, move[0] * step).addScaledVector(up, move[1] * step);
     this.submit([next.x, next.y, this.flat ? 0 : next.z]);
   }
@@ -805,10 +896,11 @@ export class Engine {
 
   private ensureProjected(view: View): void {
     if (view.projected || !this.positions) return;
-    this.camera.updateMatrixWorld();
+    const camera = view.rig.camera;
+    camera.updateMatrixWorld();
     const { width, height } = view.rect;
-    project(this.positions.array, this.camera, width, height, view.cloudXY);
-    project(view.markPositions, this.camera, width, height, view.markXY);
+    project(this.positions.array, camera, width, height, view.cloudXY);
+    project(view.markPositions, camera, width, height, view.markXY);
     view.projected = true;
   }
 
@@ -820,10 +912,9 @@ export class Engine {
     for (const view of this.views) {
       if (view.controls.update(dt)) this.dirty = true;
     }
-    this.stepZoom(dt);
-    if (this.glide) {
-      this.applyCameraState(this.glide.value(time));
-      if (!this.glide.busy(time)) this.glide = null;
+    for (const rig of this.rigs) {
+      this.stepZoom(rig, dt);
+      this.stepGlide(rig, time);
     }
     if (this.animate(time)) this.dirty = true;
     // The breathing halo needs few frames: it is slow.
@@ -901,24 +992,23 @@ export class Engine {
     }
   }
 
-  /** The world rectangle an orthographic view shows: [minX, maxX, minY, maxY]. */
-  private visibleRect(): [number, number, number, number] {
-    const camera = this.camera as OrthographicCamera;
-    const x = camera.position.x;
-    const y = camera.position.y;
-    const w = camera.right / camera.zoom;
-    const h = camera.top / camera.zoom;
-    return [x - w, x + w, y - h, y + h];
+  /** The world rectangle an orthographic camera shows: [minX, maxX, minY, maxY]. */
+  private visibleRect(camera: Camera): [number, number, number, number] {
+    const c = camera as OrthographicCamera;
+    const w = c.right / c.zoom;
+    const h = c.top / c.zoom;
+    return [c.position.x - w, c.position.x + w, c.position.y - h, c.position.y + h];
   }
 
   private scale(view: View): ViewScale {
     const pixelRatio = this.renderer.getPixelRatio();
-    if (this.camera instanceof OrthographicCamera) {
-      const [, , y0, y1] = this.visibleRect();
+    const camera = view.rig.camera;
+    if (camera instanceof OrthographicCamera) {
+      const [, , y0, y1] = this.visibleRect(camera);
       return { pxPerUnit: view.rect.height / (y1 - y0), pixelRatio, ortho: true, fade: [0, 1] };
     }
     const center = new Vector3(...(this.bounds?.center ?? [0, 0, 0]));
-    const distance = this.camera.position.distanceTo(center);
+    const distance = camera.position.distanceTo(center);
     const r = this.bounds?.radius ?? 1;
     return {
       pxPerUnit: view.rect.height / (2 * Math.tan(MathUtils.degToRad(FOV / 2))),
@@ -934,19 +1024,18 @@ export class Engine {
     const q = this.queryPosition;
     const level = this.floorLevel;
     const dropping = !this.flat && q !== null && (this.drag !== null || this.queryHover > 0);
-    let step = 0;
-    if (this.flat) {
-      const [x0, x1, y0, y1] = this.visibleRect();
-      step = ticks(x0, x1, 6).step;
-      for (const view of this.views) {
-        view.grid.set([(x0 + x1) / 2, (y0 + y1) / 2, 0], 0, Math.hypot(x1 - x0, y1 - y0), step, true);
-      }
-    }
     this.renderer.setScissorTest(false);
     this.renderer.clear();
     this.renderer.setScissorTest(true);
-    this.camera.updateMatrixWorld();
     for (const view of this.views) {
+      const camera = view.rig.camera;
+      camera.updateMatrixWorld();
+      let step = 0;
+      if (this.flat) {
+        const [x0, x1, y0, y1] = this.visibleRect(camera);
+        step = ticks(x0, x1, 6).step;
+        view.grid.set([(x0 + x1) / 2, (y0 + y1) / 2, 0], 0, Math.hypot(x1 - x0, y1 - y0), step, true);
+      }
       const scale = this.scale(view);
       view.cloud?.setScale(scale);
       view.marks.setScale(scale);
@@ -962,38 +1051,36 @@ export class Engine {
       const bottom = this.size.height - y - height;
       this.renderer.setViewport(x, bottom, width, height);
       this.renderer.setScissor(x, bottom, width, height);
-      this.renderer.render(view.scene, this.camera);
+      this.renderer.render(view.scene, camera);
+      this.updateAxes(view);
+      if (this.flat) this.updateTicks(view, step);
     }
-    this.updateAxes();
-    if (this.flat) this.updateTicks(step);
   }
 
-  /** The XYZ indicator: each data axis as the camera sees it, drawn from the corner. */
-  private updateAxes(): void {
-    const inverse = new Quaternion().copy(this.camera.quaternion).invert();
+  /** The XYZ indicator: each data axis as the view's camera sees it, drawn from the corner. */
+  private updateAxes(view: View): void {
+    const inverse = new Quaternion().copy(view.rig.camera.quaternion).invert();
     const axes: [string, Vector3][] = [
       ["x", new Vector3(1, 0, 0)],
       ["y", new Vector3(0, 1, 0)],
       ["z", new Vector3(0, 0, 1)],
     ];
-    for (const view of this.views) {
-      for (const [name, axis] of axes) {
-        const group = view.els.axes.querySelector(`[data-axis="${name}"]`);
-        const line = group?.querySelector("line");
-        const label = group?.querySelector("text");
-        if (!group || !line || !label) continue;
-        if (this.flat && name === "z") {
-          group.setAttribute("visibility", "hidden");
-          continue;
-        }
-        const v = axis.clone().applyQuaternion(inverse);
-        const length = 18;
-        line.setAttribute("x2", String(28 + v.x * length));
-        line.setAttribute("y2", String(28 - v.y * length));
-        label.setAttribute("x", String(28 + v.x * (length + 7)));
-        label.setAttribute("y", String(28 - v.y * (length + 7) + 3.5));
-        group.setAttribute("opacity", String(Math.min(1, 0.55 + 0.45 * Math.max(0, v.z + 0.4))));
+    for (const [name, axis] of axes) {
+      const group = view.els.axes.querySelector(`[data-axis="${name}"]`);
+      const line = group?.querySelector("line");
+      const label = group?.querySelector("text");
+      if (!group || !line || !label) continue;
+      if (this.flat && name === "z") {
+        group.setAttribute("visibility", "hidden");
+        continue;
       }
+      const v = axis.clone().applyQuaternion(inverse);
+      const length = 18;
+      line.setAttribute("x2", String(28 + v.x * length));
+      line.setAttribute("y2", String(28 - v.y * length));
+      label.setAttribute("x", String(28 + v.x * (length + 7)));
+      label.setAttribute("y", String(28 - v.y * (length + 7) + 3.5));
+      group.setAttribute("opacity", String(Math.min(1, 0.55 + 0.45 * Math.max(0, v.z + 0.4))));
     }
   }
 
@@ -1001,34 +1088,32 @@ export class Engine {
    * 2-D axis labels along the bottom and left edges. Both axes share one scale, so the y labels
    * use the x step, which is also the grid's step.
    */
-  private updateTicks(step: number): void {
-    const [x0, x1, y0, y1] = this.visibleRect();
+  private updateTicks(view: View, step: number): void {
+    const [x0, x1, y0, y1] = this.visibleRect(view.rig.camera);
     const xs = ticks(x0, x1, 6);
-    const ys = { values: [] as number[], decimals: xs.decimals };
+    const ys: number[] = [];
     for (let i = Math.ceil(y0 / step - 1e-9); i <= Math.floor(y1 / step + 1e-9); i++) {
-      ys.values.push(Number((i * step).toFixed(xs.decimals)));
+      ys.push(Number((i * step).toFixed(xs.decimals)));
     }
-    for (const view of this.views) {
-      const { width, height } = view.rect;
-      const xPlaced = xs.values
-        .map((v) => ({ v, px: ((v - x0) / (x1 - x0)) * width }))
-        .filter(({ px }) => px > CORNER_PX && px < width - 24);
-      spans(view.els.ticks, "tick-x", xPlaced.length).forEach((span, i) => {
-        const t = xPlaced[i];
-        if (!t) return;
-        span.textContent = t.v.toFixed(xs.decimals);
-        span.style.transform = `translate(${t.px}px, ${height - 22}px) translateX(-50%)`;
-      });
-      const yPlaced = ys.values
-        .map((v) => ({ v, px: ((y1 - v) / (y1 - y0)) * height }))
-        .filter(({ px }) => px > 64 && px < height - CORNER_PX);
-      spans(view.els.ticks, "tick-y", yPlaced.length).forEach((span, i) => {
-        const t = yPlaced[i];
-        if (!t) return;
-        span.textContent = t.v.toFixed(ys.decimals);
-        span.style.transform = `translate(12px, ${t.px}px) translateY(-50%)`;
-      });
-    }
+    const { width, height } = view.rect;
+    const xPlaced = xs.values
+      .map((v) => ({ v, px: ((v - x0) / (x1 - x0)) * width }))
+      .filter(({ px }) => px > CORNER_PX && px < width - 24);
+    spans(view.els.ticks, "tick-x", xPlaced.length).forEach((span, i) => {
+      const t = xPlaced[i];
+      if (!t) return;
+      span.textContent = t.v.toFixed(xs.decimals);
+      span.style.transform = `translate(${t.px}px, ${height - 22}px) translateX(-50%)`;
+    });
+    const yPlaced = ys
+      .map((v) => ({ v, px: ((y1 - v) / (y1 - y0)) * height }))
+      .filter(({ px }) => px > 64 && px < height - CORNER_PX);
+    spans(view.els.ticks, "tick-y", yPlaced.length).forEach((span, i) => {
+      const t = yPlaced[i];
+      if (!t) return;
+      span.textContent = t.v.toFixed(xs.decimals);
+      span.style.transform = `translate(12px, ${t.px}px) translateY(-50%)`;
+    });
   }
 
   dispose(): void {

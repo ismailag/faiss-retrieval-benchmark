@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PointsResponse, SearchResponse } from "../../api";
 import { palette } from "../../theme";
 import type { Mode, Toggle } from "./encoding";
@@ -20,7 +20,12 @@ export interface VectorSpaceProps {
   /** The approximate index's FAISS class and parameters, for the right view's title. */
   approx: { index: string; detail: string };
   hidden: ReadonlySet<Toggle>;
+  /** Both views share one camera. */
+  sync: boolean;
+  onSync: (sync: boolean) => void;
   onQuery: (query: number[]) => void;
+  /** Drawn under the views: the legend. */
+  footer?: ReactNode;
 }
 
 const TITLES: Record<Mode, string> = { exact: "Exact search", approx: "Approximate search" };
@@ -47,6 +52,28 @@ function Axes({ refTo }: { refTo: (element: SVGSVGElement | null) => void }) {
   );
 }
 
+const ICON = { width: 15, height: 15, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.4 };
+
+const LinkIcon = () => (
+  <svg {...ICON} aria-hidden="true">
+    <path d="M6.6 9.4l2.8-2.8M7.2 4.6l1.1-1.1a2.6 2.6 0 013.7 3.7l-1.1 1.1M8.8 11.4l-1.1 1.1a2.6 2.6 0 01-3.7-3.7l1.1-1.1" strokeLinecap="round" />
+  </svg>
+);
+
+const FocusIcon = () => (
+  <svg {...ICON} aria-hidden="true">
+    <circle cx={8} cy={8} r={2} />
+    <path d="M8 1.5v2.5M8 12v2.5M1.5 8H4M12 8h2.5" strokeLinecap="round" />
+  </svg>
+);
+
+const ResetIcon = () => (
+  <svg {...ICON} aria-hidden="true">
+    <path d="M3 8a5 5 0 109-3" strokeLinecap="round" />
+    <path d="M12.5 2v3.2H9.3" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 export default function VectorSpace({
   dim,
   points,
@@ -55,7 +82,10 @@ export default function VectorSpace({
   query,
   approx,
   hidden,
+  sync,
+  onSync,
   onQuery,
+  footer,
 }: VectorSpaceProps) {
   const stage = useRef<HTMLDivElement | null>(null);
   const parts = useRef<Record<Mode, Partial<ViewElements>>>({ exact: {}, approx: {} });
@@ -97,6 +127,7 @@ export default function VectorSpace({
     () => engine.current?.setResult(result, pending, query, hidden),
     [result, pending, query, hidden],
   );
+  useEffect(() => engine.current?.setSync(sync), [sync]);
 
   if (failure) {
     return (
@@ -113,10 +144,23 @@ export default function VectorSpace({
       <header className="space-head">
         <h2>Vector space</h2>
         <div className="space-tools">
-          <button type="button" onClick={() => engine.current?.focus()}>
+          <button
+            type="button"
+            className="space-sync"
+            aria-pressed={sync}
+            title={sync ? "Both views share one camera" : "Each view has its own camera"}
+            onClick={() => onSync(!sync)}
+          >
+            <LinkIcon />
+            Sync cameras
+          </button>
+          <span className="space-tools-gap" aria-hidden="true" />
+          <button type="button" onClick={() => engine.current?.focus()} title="Center on the query (F)">
+            <FocusIcon />
             Focus query
           </button>
-          <button type="button" onClick={() => engine.current?.reset()}>
+          <button type="button" onClick={() => engine.current?.reset()} title="Back to the starting view (R)">
+            <ResetIcon />
             Reset view
           </button>
         </div>
@@ -146,6 +190,11 @@ export default function VectorSpace({
               <div className="space-index">
                 <span>{mode === "exact" ? "IndexFlatL2" : approx.index}</span>
                 <small>{mode === "exact" ? "every point compared" : approx.detail}</small>
+                {mode === "approx" && result && (
+                  <small className="space-recall" data-pending={pending || undefined}>
+                    recall@{result.k} {result.recall.toFixed(2)}
+                  </small>
+                )}
               </div>
             </div>
             <div
@@ -163,11 +212,14 @@ export default function VectorSpace({
           </div>
         ))}
       </div>
-      <p className="space-hint">
-        {dim === 3
-          ? "Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and down) · click a point to search from it"
-          : "Drag to pan · scroll to zoom · drag the query to move it · click anywhere to search from there"}
-      </p>
+      <footer className="space-foot">
+        {footer}
+        <p className="space-hint">
+          {dim === 3
+            ? "Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and down) · click a point to search from it"
+            : "Drag to pan · scroll to zoom · drag the query to move it · click anywhere to search from there"}
+        </p>
+      </footer>
     </section>
   );
 }
