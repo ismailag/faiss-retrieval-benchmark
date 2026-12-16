@@ -59,7 +59,7 @@ interface Center {
 
 const PLUS = "path://M-1,-9H1V-1H9V1H1V9H-1V1H-9V-1H-1Z";
 
-function ordinal(n: number): string {
+export function ordinal(n: number): string {
   const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
   return `${n}${suffix}`;
 }
