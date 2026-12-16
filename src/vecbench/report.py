@@ -518,13 +518,15 @@ def _dataset(result: BenchmarkResult) -> str:
     parts = [
         f"{ds.description}, {ds.n_base:,} vectors {TIMES} {ds.dim}-d, {ds.n_queries:,} queries"
     ]
-    if ds.stored_n_base is not None and (ds.n_base, ds.n_queries) != (
-        ds.stored_n_base,
-        ds.stored_n_queries,
-    ):
+    if ds.stored_n_base is not None and ds.n_base < ds.stored_n_base:
         parts.append(
-            f"a seeded random sample of the {ds.stored_n_base:,} base vectors and "
-            f"{ds.stored_n_queries:,} queries stored"
+            f"the {ds.n_base:,} base vectors are a seeded random sample of the "
+            f"{ds.stored_n_base:,} stored"
+        )
+    if ds.stored_n_queries is not None and ds.n_queries < ds.stored_n_queries:
+        parts.append(
+            f"the {ds.n_queries:,} queries are a seeded random sample of the "
+            f"{ds.stored_n_queries:,} stored"
         )
     if ds.url:
         parts.append(f"source {ds.url}")

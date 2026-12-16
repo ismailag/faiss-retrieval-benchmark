@@ -122,8 +122,11 @@ function Loaded({ result }: { result: BenchmarkResult }) {
             {d.description}: {d.n_base.toLocaleString("en-US")} vectors × {d.dim}-d,{" "}
             {d.n_queries.toLocaleString("en-US")} queries, k={result.config.k}
             {d.stored_n_base != null &&
-              (d.n_base !== d.stored_n_base || d.n_queries !== d.stored_n_queries) &&
-              ` (a seeded random sample of the ${d.stored_n_base.toLocaleString("en-US")} base vectors and ${d.stored_n_queries?.toLocaleString("en-US")} queries stored)`}
+              d.n_base < d.stored_n_base &&
+              `; the base vectors are a seeded random sample of the ${d.stored_n_base.toLocaleString("en-US")} stored`}
+            {d.stored_n_queries != null &&
+              d.n_queries < d.stored_n_queries &&
+              `; the queries are a seeded random sample of the ${d.stored_n_queries.toLocaleString("en-US")} stored`}
           </dd>
           {(d.url || d.license || d.sha256) && (
             <>

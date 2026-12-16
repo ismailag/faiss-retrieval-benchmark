@@ -241,7 +241,8 @@ def test_report_names_source_license_hash_and_sample_of_a_stored_dataset(
 
     block = block_of(readme.read_text())
     assert "**Setup:** glove-100-angular (ann-benchmarks), 300 vectors" in block
-    assert "a seeded random sample of the 1,000 base vectors and 100 queries stored" in block
+    assert "the 300 base vectors are a seeded random sample of the 1,000 stored" in block
+    assert "the 20 queries are a seeded random sample of the 100 stored" in block
     assert "source http://ann-benchmarks.com/glove-100-angular.hdf5; license PDDL-1.0" in block
     assert f"stored data SHA-256 `{'ab' * 6}`" in block
 
@@ -287,3 +288,17 @@ def test_report_names_the_missing_markers_of_its_preset(
 
     with pytest.raises(ValueError, match="<!-- results:test:start -->"):
         render_report(result, charts_dir=tmp_path / "charts", readme=readme)
+
+
+def test_report_names_only_the_sampled_part_of_a_stored_dataset(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    data = result.model_dump()
+    data["dataset"] |= {"sha256": "ab" * 32, "stored_n_base": 300, "stored_n_queries": 100}
+    queries_sampled = BenchmarkResult.model_validate(data)
+
+    render_report(queries_sampled, charts_dir=tmp_path / "docs" / "charts", readme=readme)
+
+    block = block_of(readme.read_text())
+    assert "the 20 queries are a seeded random sample of the 100 stored" in block
+    assert "base vectors are a seeded random sample" not in block
