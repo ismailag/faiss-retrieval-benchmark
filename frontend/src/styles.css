@@ -270,18 +270,6 @@ button {
   border-color: var(--line-strong);
 }
 
-.panels {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.plot {
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  cursor: crosshair;
-}
-
 /* --- vector space ---------------------------------------------------------------------- */
 
 .space {
@@ -440,6 +428,23 @@ button {
   pointer-events: none;
   overflow: visible;
   font: 8.5px var(--mono);
+}
+
+.space-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.space-ticks span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font: 10px var(--mono);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .space-hint {
@@ -612,7 +617,6 @@ dl.setup dd {
 @media (max-width: 1000px) {
   .playground,
   .dashboard,
-  .panels,
   .space-stage {
     grid-template-columns: 1fr;
   }

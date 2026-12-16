@@ -10,6 +10,7 @@ import { Engine, type ViewElements } from "./engine";
  */
 
 export interface VectorSpaceProps {
+  dim: 2 | 3;
   points: PointsResponse;
   result: SearchResponse | undefined;
   /** The query the playground asked for; the result may still belong to an earlier one. */
@@ -44,7 +45,7 @@ function Axes({ refTo }: { refTo: (element: SVGSVGElement | null) => void }) {
   );
 }
 
-export default function VectorSpace({ points, result, query, approx, hidden, onQuery }: VectorSpaceProps) {
+export default function VectorSpace({ dim, points, result, query, approx, hidden, onQuery }: VectorSpaceProps) {
   const stage = useRef<HTMLDivElement | null>(null);
   const parts = useRef<Record<Mode, Partial<ViewElements>>>({ exact: {}, approx: {} });
   const engine = useRef<Engine | null>(null);
@@ -56,14 +57,15 @@ export default function VectorSpace({ points, result, query, approx, hidden, onQ
     const element = stage.current;
     const views = {} as Record<Mode, ViewElements>;
     for (const mode of ["exact", "approx"] as const) {
-      const { root, tip, axes } = parts.current[mode];
-      if (!root || !tip || !axes) return;
-      views[mode] = { root, tip, axes };
+      const { root, tip, axes, ticks } = parts.current[mode];
+      if (!root || !tip || !axes || !ticks) return;
+      views[mode] = { root, tip, axes, ticks };
     }
     if (!element) return;
     let created: Engine;
     try {
       created = new Engine(element, views, {
+        dim,
         onQuery: (q) => report.current(q),
         onLost: () => setFailure("lost"),
       });
@@ -76,7 +78,8 @@ export default function VectorSpace({ points, result, query, approx, hidden, onQ
       created.dispose();
       engine.current = null;
     };
-  }, []);
+    // The playground mounts a new vector space when the dimension changes.
+  }, [dim]);
 
   useEffect(() => engine.current?.setPoints(points), [points]);
   useEffect(() => engine.current?.setResult(result, query, hidden), [result, query, hidden]);
@@ -96,6 +99,9 @@ export default function VectorSpace({ points, result, query, approx, hidden, onQ
       <header className="space-head">
         <h2>Vector space</h2>
         <div className="space-tools">
+          <button type="button" onClick={() => engine.current?.focus()}>
+            Focus query
+          </button>
           <button type="button" onClick={() => engine.current?.reset()}>
             Reset view
           </button>
@@ -111,9 +117,16 @@ export default function VectorSpace({ points, result, query, approx, hidden, onQ
             }}
             tabIndex={0}
             role="application"
-            aria-roledescription="3-D scatter plot"
-            aria-label={`${TITLES[mode]}. Drag to rotate, scroll to zoom. Arrow keys move the query, R resets the view.`}
+            aria-roledescription={`${dim}-D scatter plot`}
+            aria-label={`${TITLES[mode]}. ${dim === 3 ? "Drag to rotate" : "Drag to pan"}, scroll to zoom. Arrow keys move the query, F focuses on it, R resets the view.`}
           >
+            <div
+              className="space-ticks"
+              aria-hidden="true"
+              ref={(element) => {
+                parts.current[mode].ticks = element ?? undefined;
+              }}
+            />
             <div className="space-view-head">
               <h3>{TITLES[mode]}</h3>
               <div className="space-index">
@@ -137,8 +150,9 @@ export default function VectorSpace({ points, result, query, approx, hidden, onQ
         ))}
       </div>
       <p className="space-hint">
-        Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and
-        down) · click a point to search from it
+        {dim === 3
+          ? "Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and down) · click a point to search from it"
+          : "Drag to pan · scroll to zoom · drag the query to move it · click anywhere to search from there"}
       </p>
     </section>
   );

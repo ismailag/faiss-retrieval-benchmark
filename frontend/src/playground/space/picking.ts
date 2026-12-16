@@ -119,3 +119,17 @@ export function niceStep(rough: number): number {
   const mantissa = [1, 2, 5, 10].find((m) => scaled(m) >= rough * (1 - 1e-12)) ?? 10;
   return scaled(mantissa);
 }
+
+/**
+ * About `count` axis ticks inside [min, max] at a 1, 2 or 5 step, and the decimals that keep
+ * every label distinct.
+ */
+export function ticks(min: number, max: number, count: number): { values: number[]; step: number; decimals: number } {
+  const step = niceStep((max - min) / Math.max(1, count));
+  const first = Math.ceil(min / step - 1e-9);
+  const last = Math.floor(max / step + 1e-9);
+  const decimals = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  const values: number[] = [];
+  for (let i = first; i <= last; i++) values.push(Number((i * step).toFixed(decimals)));
+  return { values, step, decimals };
+}

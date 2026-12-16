@@ -3,6 +3,7 @@ import {
   type Blending,
   BufferAttribute,
   BufferGeometry,
+  CircleGeometry,
   DoubleSide,
   FrontSide,
   LineSegments,
@@ -253,33 +254,33 @@ export class LineLayer {
   }
 }
 
-/** The glass sphere around the searched query, with a faint equator for depth. */
+/**
+ * The search region around the searched query. 3-D: a glass sphere with a faint equator for
+ * depth. 2-D (`flat`): a faint disc with a crisp edge at the radius.
+ */
 export class SphereLayer {
   readonly shell: Mesh;
   private readonly equator: LineLayer;
   private readonly material: ShaderMaterial;
 
-  constructor() {
-    this.material = material(glsl.sphereVertex, glsl.sphereFragment, {
-      uColor: { value: rgb(palette.sphere) },
-      uAlpha: { value: 1 },
-    });
+  constructor(flat: boolean) {
+    const uniforms = { uColor: { value: rgb(palette.sphere) }, uAlpha: { value: 1 } };
+    this.material = flat
+      ? material(glsl.discVertex, glsl.discFragment, uniforms)
+      : material(glsl.sphereVertex, glsl.sphereFragment, uniforms);
     this.material.side = FrontSide;
-    this.shell = new Mesh(new SphereGeometry(1, 96, 64), this.material);
+    this.shell = new Mesh(flat ? new CircleGeometry(1, 160) : new SphereGeometry(1, 96, 64), this.material);
     this.shell.renderOrder = 2;
     this.shell.frustumCulled = false;
     this.equator = new LineLayer(3);
     const segments = 160;
+    const edge = flat ? 0.75 : 0.3;
     this.equator.set(
       Array.from({ length: segments }, (_, i) => {
         const a = (i / segments) * Math.PI * 2;
         const b = ((i + 1) / segments) * Math.PI * 2;
-        return {
-          from: [Math.cos(a), 0, Math.sin(a)] as Vec3,
-          to: [Math.cos(b), 0, Math.sin(b)] as Vec3,
-          color: palette.sphere,
-          alpha: [0.3, 0.3] as [number, number],
-        };
+        const at = (t: number): Vec3 => (flat ? [Math.cos(t), Math.sin(t), 0] : [Math.cos(t), 0, Math.sin(t)]);
+        return { from: at(a), to: at(b), color: palette.sphere, alpha: [edge, edge] as [number, number] };
       }),
     );
   }

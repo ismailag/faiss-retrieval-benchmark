@@ -1,4 +1,15 @@
-import { BufferAttribute, MathUtils, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer } from "three";
+import {
+  BufferAttribute,
+  MOUSE,
+  MathUtils,
+  OrthographicCamera,
+  PerspectiveCamera,
+  Quaternion,
+  Scene,
+  TOUCH,
+  Vector3,
+  WebGLRenderer,
+} from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { PointsResponse, SearchResponse } from "../../api";
 import { palette } from "../../theme";
@@ -22,13 +33,14 @@ import {
   SphereLayer,
   type ViewScale,
 } from "./layers";
-import { dragTo, niceStep, pick, project } from "./picking";
+import { dragTo, niceStep, pick, project, rayPlane, ticks } from "./picking";
 
 /**
  * The vector space: one WebGL renderer and one canvas behind two views (exact, approximate),
  * each drawn in its own scissor rectangle. Both views share one camera and one set of point
- * positions on the GPU. React owns the DOM around it; this class owns the scene, the input and
- * the frame loop, and reports a new query through `onQuery`.
+ * positions on the GPU. 3-D uses a perspective camera that orbits; 2-D a top-down orthographic
+ * camera that pans. React owns the DOM around it; this class owns the scene, the input and the
+ * frame loop, and reports a new query through `onQuery`.
  */
 
 const DRAG_TOLERANCE_PX = 4;
@@ -41,11 +53,20 @@ const FOV = 40;
 const HOME_DIRECTION = new Vector3(0.62, 0.42, 1).normalize();
 const HOME_DISTANCE = 2.2;
 const ZOOM_TIME = 0.09;
+/** 2-D zoom range, relative to the whole dataset in view. */
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 400;
+/** Tick labels stay out of this corner, where the axis indicator sits. */
+const CORNER_PX = 72;
 
 interface Bounds {
+  /** Mean of the points: the orbit center in 3-D. */
   center: Vec3;
+  /** Middle of the bounding box: the framing center in 2-D. */
+  middle: Vec3;
   radius: number;
   min: Vec3;
+  max: Vec3;
 }
 
 export interface ViewElements {
@@ -53,9 +74,12 @@ export interface ViewElements {
   root: HTMLElement;
   tip: HTMLElement;
   axes: SVGSVGElement;
+  /** 2-D axis labels are placed in here. */
+  ticks: HTMLElement;
 }
 
 export interface EngineOptions {
+  dim: 2 | 3;
   onQuery: (query: number[]) => void;
   /** The GPU context was lost; the view cannot draw any more. */
   onLost: () => void;
@@ -91,31 +115,53 @@ interface Drag {
 
 function computeBounds(points: number[][]): Bounds {
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const sum = [0, 0, 0];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const sum: [number, number, number] = [0, 0, 0];
   for (const p of points) {
     const v = vec3(p);
     for (let i = 0; i < 3; i++) {
       min[i] = Math.min(min[i] ?? Infinity, v[i] ?? 0);
+      max[i] = Math.max(max[i] ?? -Infinity, v[i] ?? 0);
       sum[i] = (sum[i] ?? 0) + (v[i] ?? 0);
     }
   }
   const n = Math.max(1, points.length);
-  const center: Vec3 = [(sum[0] ?? 0) / n, (sum[1] ?? 0) / n, (sum[2] ?? 0) / n];
+  const center: Vec3 = [sum[0] / n, sum[1] / n, sum[2] / n];
+  const middle: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
   let radius = 0;
   for (const p of points) {
     const v = vec3(p);
     radius = Math.max(radius, Math.hypot(v[0] - center[0], v[1] - center[1], v[2] - center[2]));
   }
-  return { center, radius: radius || 1, min };
+  return { center, middle, radius: radius || 1, min, max };
 }
 
 function sameQuery(a: readonly number[], b: readonly number[]): boolean {
-  return a.length === b.length && a.every((v, i) => Math.abs(v - (b[i] ?? Number.NaN)) <= 1e-9 * Math.max(1, Math.abs(v)));
+  return (
+    a.length === b.length &&
+    a.every((v, i) => Math.abs(v - (b[i] ?? Number.NaN)) <= 1e-9 * Math.max(1, Math.abs(v)))
+  );
+}
+
+/** Reuse or add `count` spans in `parent`, and hide the rest. */
+function spans(parent: HTMLElement, className: string, count: number): HTMLElement[] {
+  const all = [...parent.querySelectorAll<HTMLElement>(`span.${className}`)];
+  while (all.length < count) {
+    const span = document.createElement("span");
+    span.className = className;
+    parent.append(span);
+    all.push(span);
+  }
+  all.forEach((span, i) => {
+    span.hidden = i >= count;
+  });
+  return all.slice(0, count);
 }
 
 export class Engine {
   private readonly renderer: WebGLRenderer;
-  private readonly camera = new PerspectiveCamera(FOV, 1, 0.01, 100);
+  private readonly camera: PerspectiveCamera | OrthographicCamera;
+  private readonly flat: boolean;
   private readonly target = new Vector3();
   private readonly views: View[];
   private readonly cleanup: (() => void)[] = [];
@@ -131,7 +177,12 @@ export class Engine {
   private pointer: { view: View; x: number; y: number } | null = null;
   private hoverKey = "";
   private queryHover = 0;
+  /** Perspective: the camera distance to reach. Orthographic: the zoom to reach. */
   private zoomGoal: number | null = null;
+  /** Orthographic: the pointer (normalized device coordinates) that stays put while zooming. */
+  private zoomAnchor: [number, number] = [0, 0];
+  /** Orthographic: the world half-height shown at zoom 1. */
+  private half = 1;
   private placed = false;
   private visible = true;
   private dirty = true;
@@ -145,6 +196,10 @@ export class Engine {
     elements: Record<Mode, ViewElements>,
     private readonly options: EngineOptions,
   ) {
+    this.flat = options.dim === 2;
+    this.camera = this.flat
+      ? new OrthographicCamera(-1, 1, 1, -1, 0.01, 100)
+      : new PerspectiveCamera(FOV, 1, 0.01, 100);
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x000000, 0);
@@ -194,10 +249,16 @@ export class Engine {
     controls.target = this.target;
     controls.enableDamping = true;
     controls.dampingFactor = 0.085;
-    controls.enableZoom = false;
     controls.rotateSpeed = 0.75;
     controls.panSpeed = 0.9;
     controls.screenSpacePanning = true;
+    if (this.flat) {
+      controls.enableRotate = false;
+      controls.mouseButtons = { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
+      controls.touches = { ONE: TOUCH.PAN, TWO: TOUCH.DOLLY_PAN };
+      controls.minZoom = MIN_ZOOM;
+      controls.maxZoom = MAX_ZOOM;
+    }
     controls.addEventListener("change", () => {
       this.dirty = true;
     });
@@ -210,10 +271,10 @@ export class Engine {
       marks: new MarkLayer(5),
       hover: new MarkLayer(7),
       links: new LineLayer(4),
-      sphere: new SphereLayer(),
+      sphere: new SphereLayer(this.flat),
       query: new QueryLayer(),
       drop: new LineLayer(6),
-      grid: new GridLayer(false),
+      grid: new GridLayer(this.flat),
       encoding: null,
       markPositions: new Float32Array(0),
       rect: { x: 0, y: 0, width: 1, height: 1 },
@@ -240,7 +301,9 @@ export class Engine {
       if (this.pointer?.view === view) this.pointer = null;
       this.hoverDirty = true;
     });
-    this.listen(root, "wheel", (event) => this.onWheel(event), { passive: false });
+    // Capture phase: runs before OrbitControls' own wheel handler and stops it, so the wheel
+    // zooms smoothly here while a pinch still zooms through OrbitControls.
+    this.listen(root, "wheel", (event) => this.onWheel(view, event), { capture: true, passive: false });
     this.listen(root, "keydown", (event) => this.onKey(event));
     return view;
   }
@@ -257,7 +320,6 @@ export class Engine {
     const bounds = computeBounds(points.points);
     this.bounds = bounds;
     const r = bounds.radius;
-    const level = bounds.min[1] - r * 0.08;
     for (const view of this.views) {
       if (view.cloud) {
         view.scene.remove(view.cloud.object);
@@ -267,15 +329,18 @@ export class Engine {
       view.scene.add(view.cloud.object);
       view.cloudXY = new Float32Array(n * 2);
       view.projected = false;
-      view.grid.set(bounds.center, level, r * 2.1, niceStep(r / 3), false);
-    }
-    this.camera.near = r * 0.01;
-    this.camera.far = r * 40;
-    this.camera.updateProjectionMatrix();
-    for (const view of this.views) {
+      if (!this.flat) view.grid.set(bounds.center, this.floorLevel, r * 2.1, niceStep(r / 3), false);
       view.controls.minDistance = r * 0.06;
       view.controls.maxDistance = r * 8;
     }
+    if (this.camera instanceof OrthographicCamera) {
+      this.camera.near = r * 0.1;
+      this.camera.far = r * 20;
+    } else {
+      this.camera.near = r * 0.01;
+      this.camera.far = r * 40;
+    }
+    this.fitFrustum();
     if (!this.placed) {
       this.placed = true;
       this.reset();
@@ -288,6 +353,12 @@ export class Engine {
     this.requested = query;
     this.hidden = hidden;
     this.applyResult();
+  }
+
+  /** The floor grid's height in 3-D: a little under the lowest point. */
+  private get floorLevel(): number {
+    const b = this.bounds;
+    return b ? b.min[1] - b.radius * 0.08 : 0;
   }
 
   /** True while the drawn result does not belong to the query on screen. */
@@ -337,39 +408,116 @@ export class Engine {
 
   // --- camera -------------------------------------------------------------------------------
 
-  /** Back to the starting angle and distance. */
+  /** 2-D: fit the data's bounding box, with a margin, into the view at zoom 1. */
+  private fitFrustum(): void {
+    const camera = this.camera;
+    const rect = this.views[0]?.rect;
+    const aspect = rect ? rect.width / rect.height : 1;
+    if (camera instanceof OrthographicCamera) {
+      const b = this.bounds;
+      if (b) {
+        const halfX = (b.max[0] - b.min[0]) / 2;
+        const halfY = (b.max[1] - b.min[1]) / 2;
+        this.half = Math.max(halfY, halfX / aspect, 1e-6) * 1.1;
+      }
+      camera.left = -this.half * aspect;
+      camera.right = this.half * aspect;
+      camera.top = this.half;
+      camera.bottom = -this.half;
+    } else {
+      camera.aspect = aspect;
+    }
+    camera.updateProjectionMatrix();
+  }
+
+  /** Back to the starting view. */
   reset(): void {
     const b = this.bounds;
     if (!b) return;
-    this.target.set(...b.center);
-    this.camera.position
-      .copy(this.target)
-      .addScaledVector(HOME_DIRECTION, b.radius * HOME_DISTANCE);
+    if (this.camera instanceof OrthographicCamera) {
+      this.target.set(b.middle[0], b.middle[1], 0);
+      this.camera.position.set(b.middle[0], b.middle[1], b.radius * 10);
+      this.camera.zoom = 1;
+      this.camera.updateProjectionMatrix();
+    } else {
+      this.target.set(...b.center);
+      this.camera.position.copy(this.target).addScaledVector(HOME_DIRECTION, b.radius * HOME_DISTANCE);
+    }
     this.camera.lookAt(this.target);
     this.zoomGoal = null;
     for (const view of this.views) view.controls.update();
     this.dirty = true;
   }
 
-  private onWheel(event: WheelEvent): void {
-    event.preventDefault();
-    const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1;
-    const distance = this.camera.position.distanceTo(this.target);
-    const control = this.views[0]?.controls;
-    const goal = (this.zoomGoal ?? distance) * Math.exp(event.deltaY * scale * 0.0012);
-    this.zoomGoal = MathUtils.clamp(goal, control?.minDistance ?? 0, control?.maxDistance ?? Infinity);
+  /** Center the view on the query and frame its search region. */
+  focus(): void {
+    const q = this.queryPosition;
+    const b = this.bounds;
+    if (!q || !b) return;
+    const radius = this.stale ? 0 : (this.views[0]?.encoding?.sphere?.radius ?? 0);
+    if (this.camera instanceof OrthographicCamera) {
+      const shift = new Vector3(q[0], q[1], 0).sub(this.target);
+      this.target.add(shift);
+      this.camera.position.add(shift);
+      const wanted = Math.max(radius * 2.6, b.radius * 0.03);
+      this.camera.zoom = MathUtils.clamp(this.half / wanted, MIN_ZOOM, MAX_ZOOM);
+      this.camera.updateProjectionMatrix();
+    } else {
+      const direction = this.camera.position.clone().sub(this.target).normalize();
+      const distance = Math.max(radius * 3.4, b.radius * 0.15);
+      this.target.set(...q);
+      this.camera.position.copy(this.target).addScaledVector(direction, distance);
+    }
+    this.zoomGoal = null;
+    for (const view of this.views) view.controls.update();
+    this.dirty = true;
   }
 
-  /** Move the camera along its view line towards the zoom goal, a little each frame. */
+  private onWheel(view: View, event: WheelEvent): void {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1;
+    const factor = Math.exp(event.deltaY * scale * 0.0012);
+    if (this.camera instanceof OrthographicCamera) {
+      const [x, y] = this.local(view, event);
+      this.zoomAnchor = this.ndc(view, x, y);
+      const goal = (this.zoomGoal ?? this.camera.zoom) / factor;
+      this.zoomGoal = MathUtils.clamp(goal, MIN_ZOOM, MAX_ZOOM);
+    } else {
+      const distance = this.camera.position.distanceTo(this.target);
+      const goal = (this.zoomGoal ?? distance) * factor;
+      this.zoomGoal = MathUtils.clamp(goal, view.controls.minDistance, view.controls.maxDistance);
+    }
+  }
+
+  /** Move a little towards the zoom goal each frame. */
   private stepZoom(dt: number): void {
-    if (this.zoomGoal === null) return;
-    const offset = this.camera.position.clone().sub(this.target);
-    const distance = offset.length();
-    const next = distance + (this.zoomGoal - distance) * (1 - Math.exp(-dt / ZOOM_TIME));
-    const done = Math.abs(next - this.zoomGoal) < this.zoomGoal * 1e-3;
-    offset.setLength(done ? this.zoomGoal : next);
-    this.camera.position.copy(this.target).add(offset);
-    if (done) this.zoomGoal = null;
+    const goal = this.zoomGoal;
+    if (goal === null) return;
+    const k = 1 - Math.exp(-dt / ZOOM_TIME);
+    if (this.camera instanceof OrthographicCamera) {
+      const camera = this.camera;
+      const next = camera.zoom + (goal - camera.zoom) * k;
+      const done = Math.abs(next - goal) < goal * 1e-3;
+      // Keep the data point under the pointer where it is.
+      const [ax, ay] = this.zoomAnchor;
+      const before = [ax * (camera.right / camera.zoom), ay * (camera.top / camera.zoom)];
+      camera.zoom = done ? goal : next;
+      camera.updateProjectionMatrix();
+      const after = [ax * (camera.right / camera.zoom), ay * (camera.top / camera.zoom)];
+      const shift = new Vector3((before[0] ?? 0) - (after[0] ?? 0), (before[1] ?? 0) - (after[1] ?? 0), 0);
+      camera.position.add(shift);
+      this.target.add(shift);
+      if (done) this.zoomGoal = null;
+    } else {
+      const offset = this.camera.position.clone().sub(this.target);
+      const distance = offset.length();
+      const next = distance + (goal - distance) * k;
+      const done = Math.abs(next - goal) < goal * 1e-3;
+      offset.setLength(done ? goal : next);
+      this.camera.position.copy(this.target).add(offset);
+      if (done) this.zoomGoal = null;
+    }
     this.dirty = true;
   }
 
@@ -420,7 +568,8 @@ export class Engine {
         this.drag = { view, start: this.live, from: ndc, vertical: event.shiftKey };
       }
       const d = this.drag ?? drag;
-      this.live = dragTo(this.camera, d.start, d.from, ndc, d.vertical);
+      const next = dragTo(this.camera, d.start, d.from, ndc, d.vertical);
+      this.live = this.flat ? [next[0], next[1], 0] : next;
       this.dirty = true;
       return;
     }
@@ -437,13 +586,19 @@ export class Engine {
     const pressed = this.pressed;
     this.pressed = null;
     if (!pressed || event.button !== 0) return;
-    // A drag rotates the view; only a click without movement picks a point.
+    // A drag rotates or pans the view; only a click without movement searches.
     if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > DRAG_TOLERANCE_PX) return;
     const [x, y] = this.local(view, event);
+    if (this.flat) {
+      // 2-D: search from the spot under the pointer, point or not.
+      const hit = rayPlane(this.camera, this.ndc(view, x, y), [0, 0, 0], [0, 0, 1]);
+      if (hit) this.submit(hit);
+      return;
+    }
     this.ensureProjected(view);
     const hit = pick(new Float32Array(0), view.cloudXY, x, y, PICK_RADIUS_PX);
     const point = hit ? this.points?.points[hit.index] : undefined;
-    if (point) this.submit(point);
+    if (point) this.submit(vec3(point));
   }
 
   private endDrag(commit: boolean): void {
@@ -453,13 +608,13 @@ export class Engine {
     for (const v of this.views) v.controls.enabled = true;
     const live = this.live;
     this.live = null;
-    if (commit && live) this.submit([...live]);
+    if (commit && live) this.submit(live);
     else this.applyResult();
   }
 
   /** Ask for a search from `query`; draw the query there at once, before React answers. */
-  private submit(query: readonly number[]): void {
-    const q = [query[0] ?? 0, query[1] ?? 0, query[2] ?? 0];
+  private submit(query: Vec3): void {
+    const q = this.flat ? [query[0], query[1]] : [...query];
     this.requested = q;
     this.applyResult();
     this.options.onQuery(q);
@@ -468,6 +623,10 @@ export class Engine {
   private onKey(event: KeyboardEvent): void {
     if (event.key === "r" || event.key === "R") {
       this.reset();
+      return;
+    }
+    if (event.key === "f" || event.key === "F") {
+      this.focus();
       return;
     }
     const arrows: Record<string, [number, number]> = {
@@ -485,7 +644,7 @@ export class Engine {
     const right = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
     const up = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
     const next = new Vector3(...q).addScaledVector(right, move[0] * step).addScaledVector(up, move[1] * step);
-    this.submit([next.x, next.y, next.z]);
+    this.submit([next.x, next.y, this.flat ? 0 : next.z]);
   }
 
   // --- frame --------------------------------------------------------------------------------
@@ -496,14 +655,15 @@ export class Engine {
     this.renderer.setSize(this.size.width, this.size.height, false);
     for (const view of this.views) {
       const r = view.els.root.getBoundingClientRect();
-      view.rect = { x: r.left - box.left, y: r.top - box.top, width: Math.max(1, r.width), height: Math.max(1, r.height) };
+      view.rect = {
+        x: r.left - box.left,
+        y: r.top - box.top,
+        width: Math.max(1, r.width),
+        height: Math.max(1, r.height),
+      };
       view.projected = false;
     }
-    const first = this.views[0]?.rect;
-    if (first) {
-      this.camera.aspect = first.width / first.height;
-      this.camera.updateProjectionMatrix();
-    }
+    this.fitFrustum();
     this.dirty = true;
   }
 
@@ -550,8 +710,8 @@ export class Engine {
         const q = this.queryPosition;
         key = "query";
         lines = [
-          `query (${(q ?? []).map((v) => v.toFixed(3)).join(", ")})`,
-          "drag to move · Shift: up and down",
+          `query (${(q ?? []).slice(0, this.flat ? 2 : 3).map((v) => v.toFixed(3)).join(", ")})`,
+          this.flat ? "drag to move · Shift: only up and down" : "drag to move · Shift: up and down",
         ];
       } else {
         this.ensureProjected(view);
@@ -560,7 +720,9 @@ export class Engine {
         if (mark && this.result) {
           const cell = mark.category === "cell" || mark.category === "cellScanned";
           key = `${view.mode}:${mark.key}`;
-          lines = cell ? describeCell(this.result, mark.id) : describePoint(view.mode, this.points, this.result, mark.id);
+          lines = cell
+            ? describeCell(this.result, mark.id)
+            : describePoint(view.mode, this.points, this.result, mark.id);
           at = mark.position;
         } else if (hit?.kind === "point") {
           key = `${view.mode}:point:${hit.index}`;
@@ -579,7 +741,8 @@ export class Engine {
         const top = Math.min(p.y + 14, view.rect.height - tip.offsetHeight - 8);
         tip.style.transform = `translate(${Math.max(8, left)}px, ${Math.max(8, top)}px)`;
       }
-      view.els.root.style.cursor = p?.view === view ? (overQuery ? "move" : at ? "pointer" : "") : "";
+      const cursor = overQuery ? "move" : at ? "pointer" : this.flat ? "crosshair" : "";
+      view.els.root.style.cursor = p?.view === view ? cursor : "";
     }
     if (key !== this.hoverKey || (overQuery ? 1 : 0) !== this.queryHover) {
       this.hoverKey = key;
@@ -591,12 +754,28 @@ export class Engine {
     }
   }
 
+  /** The world rectangle an orthographic view shows: [minX, maxX, minY, maxY]. */
+  private visibleRect(): [number, number, number, number] {
+    const camera = this.camera as OrthographicCamera;
+    const x = camera.position.x;
+    const y = camera.position.y;
+    const w = camera.right / camera.zoom;
+    const h = camera.top / camera.zoom;
+    return [x - w, x + w, y - h, y + h];
+  }
+
   private scale(view: View): ViewScale {
-    const distance = this.camera.position.distanceTo(new Vector3(...(this.bounds?.center ?? [0, 0, 0])));
+    const pixelRatio = this.renderer.getPixelRatio();
+    if (this.camera instanceof OrthographicCamera) {
+      const [, , y0, y1] = this.visibleRect();
+      return { pxPerUnit: view.rect.height / (y1 - y0), pixelRatio, ortho: true, fade: [0, 1] };
+    }
+    const center = new Vector3(...(this.bounds?.center ?? [0, 0, 0]));
+    const distance = this.camera.position.distanceTo(center);
     const r = this.bounds?.radius ?? 1;
     return {
       pxPerUnit: view.rect.height / (2 * Math.tan(MathUtils.degToRad(FOV / 2))),
-      pixelRatio: this.renderer.getPixelRatio(),
+      pixelRatio,
       ortho: false,
       fade: [distance - r * 0.6, distance + r * 1.1],
     };
@@ -604,8 +783,16 @@ export class Engine {
 
   private render(): void {
     const q = this.queryPosition;
-    const level = (this.bounds?.min[1] ?? 0) - (this.bounds?.radius ?? 1) * 0.08;
-    const dropping = q !== null && (this.drag !== null || this.queryHover > 0);
+    const level = this.floorLevel;
+    const dropping = !this.flat && q !== null && (this.drag !== null || this.queryHover > 0);
+    let step = 0;
+    if (this.flat) {
+      const [x0, x1, y0, y1] = this.visibleRect();
+      step = ticks(x0, x1, 6).step;
+      for (const view of this.views) {
+        view.grid.set([(x0 + x1) / 2, (y0 + y1) / 2, 0], 0, Math.hypot(x1 - x0, y1 - y0), step, true);
+      }
+    }
     this.renderer.setScissorTest(false);
     this.renderer.clear();
     this.renderer.setScissorTest(true);
@@ -629,6 +816,7 @@ export class Engine {
       this.renderer.render(view.scene, this.camera);
     }
     this.updateAxes();
+    if (this.flat) this.updateTicks(step);
   }
 
   /** The XYZ indicator: each data axis as the camera sees it, drawn from the corner. */
@@ -641,18 +829,56 @@ export class Engine {
     ];
     for (const view of this.views) {
       for (const [name, axis] of axes) {
-        const v = axis.clone().applyQuaternion(inverse);
         const group = view.els.axes.querySelector(`[data-axis="${name}"]`);
         const line = group?.querySelector("line");
         const label = group?.querySelector("text");
         if (!group || !line || !label) continue;
+        if (this.flat && name === "z") {
+          group.setAttribute("visibility", "hidden");
+          continue;
+        }
+        const v = axis.clone().applyQuaternion(inverse);
         const length = 18;
         line.setAttribute("x2", String(28 + v.x * length));
         line.setAttribute("y2", String(28 - v.y * length));
         label.setAttribute("x", String(28 + v.x * (length + 7)));
         label.setAttribute("y", String(28 - v.y * (length + 7) + 3.5));
-        group.setAttribute("opacity", String(0.55 + 0.45 * Math.max(0, v.z + 0.4)));
+        group.setAttribute("opacity", String(Math.min(1, 0.55 + 0.45 * Math.max(0, v.z + 0.4))));
       }
+    }
+  }
+
+  /**
+   * 2-D axis labels along the bottom and left edges. Both axes share one scale, so the y labels
+   * use the x step, which is also the grid's step.
+   */
+  private updateTicks(step: number): void {
+    const [x0, x1, y0, y1] = this.visibleRect();
+    const xs = ticks(x0, x1, 6);
+    const ys = { values: [] as number[], decimals: xs.decimals };
+    for (let i = Math.ceil(y0 / step - 1e-9); i <= Math.floor(y1 / step + 1e-9); i++) {
+      ys.values.push(Number((i * step).toFixed(xs.decimals)));
+    }
+    for (const view of this.views) {
+      const { width, height } = view.rect;
+      const xPlaced = xs.values
+        .map((v) => ({ v, px: ((v - x0) / (x1 - x0)) * width }))
+        .filter(({ px }) => px > CORNER_PX && px < width - 24);
+      spans(view.els.ticks, "tick-x", xPlaced.length).forEach((span, i) => {
+        const t = xPlaced[i];
+        if (!t) return;
+        span.textContent = t.v.toFixed(xs.decimals);
+        span.style.transform = `translate(${t.px}px, ${height - 22}px) translateX(-50%)`;
+      });
+      const yPlaced = ys.values
+        .map((v) => ({ v, px: ((y1 - v) / (y1 - y0)) * height }))
+        .filter(({ px }) => px > 64 && px < height - CORNER_PX);
+      spans(view.els.ticks, "tick-y", yPlaced.length).forEach((span, i) => {
+        const t = yPlaced[i];
+        if (!t) return;
+        span.textContent = t.v.toFixed(ys.decimals);
+        span.style.transform = `translate(12px, ${t.px}px) translateY(-50%)`;
+      });
     }
   }
 

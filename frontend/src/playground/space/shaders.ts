@@ -167,6 +167,26 @@ void main() {
 }
 `;
 
+/** The 2-D search circle: a faint disc that brightens towards its edge. */
+export const discVertex = /* glsl */ `
+varying vec2 vPosition;
+void main() {
+  vPosition = position.xy;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+export const discFragment = /* glsl */ `
+uniform vec3 uColor;
+uniform float uAlpha;
+varying vec2 vPosition;
+void main() {
+  float r = length(vPosition);
+  float rim = smoothstep(0.5, 1.0, r);
+  gl_FragColor = vec4(uColor, (0.03 + 0.15 * pow(rim, 2.6)) * uAlpha);
+}
+`;
+
 /** Lines with a color and an alpha per vertex. */
 export const lineVertex = /* glsl */ `
 attribute vec3 aColor;

@@ -1,6 +1,6 @@
 import { OrthographicCamera, PerspectiveCamera } from "three";
 import { describe, expect, it } from "vitest";
-import { dragTo, nearestIndex, niceStep, pick, project, rayPlane } from "./picking";
+import { dragTo, nearestIndex, niceStep, pick, project, rayPlane, ticks } from "./picking";
 
 function perspective(position: [number, number, number]): PerspectiveCamera {
   const camera = new PerspectiveCamera(40, 1, 0.1, 100);
@@ -95,5 +95,29 @@ describe("niceStep", () => {
     expect([0.7, 1, 1.2, 2.5, 4, 6, 0.013, 0.0049, 1234].map(niceStep)).toEqual([
       1, 1, 2, 5, 5, 10, 0.02, 0.005, 2000,
     ]);
+  });
+});
+
+describe("ticks", () => {
+  const cases: [number, number][] = [
+    [0, 1],
+    [-0.37, 1.23],
+    [-3, 3.5],
+    [0.12345, 0.12349],
+    [120, 9800],
+  ];
+
+  it.each(cases)("uses 1, 2 or 5 steps with distinct labels inside [%d, %d]", (min, max) => {
+    const { values, step, decimals } = ticks(min, max, 6);
+    const mantissa = step / 10 ** Math.floor(Math.log10(step));
+    expect([1, 2, 5]).toContainEqual(Math.round(mantissa));
+    expect(values.length).toBeGreaterThanOrEqual(3);
+    expect(values.length).toBeLessThanOrEqual(13);
+    for (const v of values) {
+      expect(v).toBeGreaterThanOrEqual(min - step * 1e-9);
+      expect(v).toBeLessThanOrEqual(max + step * 1e-9);
+    }
+    const labels = values.map((v) => v.toFixed(decimals));
+    expect(new Set(labels).size).toBe(labels.length);
   });
 });
