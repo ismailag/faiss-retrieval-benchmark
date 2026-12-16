@@ -3,6 +3,10 @@
 Public datasets come from a fixed list with a pinned size and SHA-256. The file is checked
 before it is parsed, so the parser only ever sees the bytes that were pinned, even though the
 download is plain HTTP. Every import writes through ``vecbench.store``.
+
+Amazon S3 Vectors and Qdrant are data sources only: their vectors are read once, sorted by key
+so that the same content always gives the same stored dataset, and a seeded sample is held out
+as queries. Their client libraries are optional extras, imported only by their importer.
 """
 
 import hashlib
@@ -32,6 +36,10 @@ _CHUNK = 1 << 20
 _REPORT_EVERY = 50 << 20
 
 Progress = Callable[[str], None]
+
+
+class SourceError(Exception):
+    """A source could not be read: a missing client library, credentials, access or data."""
 
 
 @dataclass(frozen=True)
@@ -243,4 +251,99 @@ def import_file(path: Path, *, root: Path, name: str, n_queries: int, seed: int)
     raise ValueError(
         f"unsupported file type {path.suffix!r}: use .npy (one 2-D array of vectors) or "
         ".hdf5 (the ann-benchmarks layout)"
+    )
+
+
+S3VECTORS_PAGE = 1000
+"""ListVectors page size: the largest the API accepts."""
+_NO_AWS_CREDENTIALS = (
+    "no AWS credentials found. boto3 looks for them in the environment "
+    "(AWS_ACCESS_KEY_ID, AWS_PROFILE), in ~/.aws/credentials and ~/.aws/config (profiles, SSO) "
+    "and in instance or container roles"
+)
+
+
+def _note_metric(metric: str, origin: str, progress: Progress) -> None:
+    if metric.lower() != "cosine":
+        progress(
+            f"note: {origin} uses {metric} distance; the benchmark measures cosine similarity "
+            "on the normalized vectors"
+        )
+
+
+def import_s3vectors(
+    *,
+    bucket: str,
+    index: str,
+    region: str | None,
+    root: Path,
+    name: str,
+    n_queries: int,
+    seed: int,
+    progress: Progress = lambda _: None,
+    client: Any = None,
+) -> Manifest:
+    """Import every vector of an Amazon S3 Vectors index as the stored dataset ``name``.
+
+    Reads the index with GetIndex and ListVectors (``returnData``), so the credentials need
+    ``s3vectors:GetIndex``, ``s3vectors:ListVectors`` and ``s3vectors:GetVectors``. boto3
+    finds them the usual way; they are never stored or printed. ``client`` replaces the boto3
+    client, for tests.
+    """
+    origin = f"s3vectors://{bucket}/{index}"
+    try:
+        from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
+    except ImportError as error:
+        raise SourceError(
+            "the s3vectors extra is not installed: run `uv sync --extra s3vectors`"
+        ) from error
+    if client is None:
+        import boto3
+
+        client = boto3.client("s3vectors", region_name=region)
+    try:
+        info = client.get_index(vectorBucketName=bucket, indexName=index)["index"]
+        dim, metric = int(info["dimension"]), str(info["distanceMetric"])
+        if info.get("dataType", "float32") != "float32":
+            raise SourceError(f"{origin} stores {info['dataType']} vectors, not float32")
+        _note_metric(metric, origin, progress)
+        keys: list[str] = []
+        pages: list[NDArray[np.float32]] = []
+        paginator = client.get_paginator("list_vectors")
+        for page in paginator.paginate(
+            vectorBucketName=bucket,
+            indexName=index,
+            returnData=True,
+            returnMetadata=False,
+            PaginationConfig={"PageSize": S3VECTORS_PAGE},
+        ):
+            rows = []
+            for vector in page["vectors"]:
+                values = vector.get("data", {}).get("float32")
+                if values is None or len(values) != dim:
+                    count = 0 if values is None else len(values)
+                    raise SourceError(
+                        f"vector {vector['key']!r} has {count} values; the index has {dim}"
+                    )
+                keys.append(vector["key"])
+                rows.append(values)
+            if rows:
+                pages.append(np.asarray(rows, dtype=np.float32))
+            progress(f"read {len(keys):,} vectors from {origin}")
+    except NoCredentialsError as error:
+        raise SourceError(_NO_AWS_CREDENTIALS) from error
+    except (BotoCoreError, ClientError) as error:
+        raise SourceError(f"cannot read {origin}: {error}") from error
+    if not keys:
+        raise SourceError(f"{origin} holds no vectors")
+    vectors = np.concatenate(pages)[np.argsort(np.array(keys), kind="stable")]
+    base, queries = held_out_split(vectors, n_queries, seed=seed)
+    return write_dataset(
+        root,
+        name,
+        base,
+        queries,
+        source=Source(kind="s3vectors", origin=origin, public=False),
+        query_split="held_out",
+        split_seed=seed,
     )

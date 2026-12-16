@@ -24,7 +24,13 @@ from vecbench.bench import (
     write_result,
 )
 from vecbench.report import render_report
-from vecbench.sources import ANN_BENCHMARKS, import_ann_benchmarks, import_file
+from vecbench.sources import (
+    ANN_BENCHMARKS,
+    SourceError,
+    import_ann_benchmarks,
+    import_file,
+    import_s3vectors,
+)
 from vecbench.store import Manifest, StoredDatasetError, read_manifest
 
 DEFAULT_RESULTS_DIR = Path("results")
@@ -178,6 +184,38 @@ def _import_file(args: argparse.Namespace) -> int:
     return _imported(manifest)
 
 
+def _import_s3vectors(args: argparse.Namespace) -> int:
+    try:
+        manifest = import_s3vectors(
+            bucket=args.bucket,
+            index=args.index,
+            region=args.region,
+            root=args.data_dir,
+            name=args.name,
+            n_queries=args.n_queries,
+            seed=args.seed,
+            progress=_progress,
+        )
+    except (OSError, ValueError, SourceError) as error:
+        print(f"cannot import from S3 Vectors: {error}", file=sys.stderr)
+        return 2
+    return _imported(manifest)
+
+
+def _add_stored_dataset_args(parser: argparse.ArgumentParser, *, held_out: str) -> None:
+    """The arguments of every import that writes a stored dataset with held-out queries."""
+    parser.add_argument("--name", required=True, help="name of the stored dataset")
+    parser.add_argument(
+        "--n-queries", type=int, default=1_000, help=f"{held_out}vectors to hold out as queries"
+    )
+    parser.add_argument(
+        "--seed", type=int, default=0, help=f"{held_out}seed of the held-out sample"
+    )
+    parser.add_argument(
+        "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
+    )
+
+
 def _render_published(readme: Path) -> int:
     """Redraw the charts and README block of every published result from its file."""
     for publication in PUBLICATIONS:
@@ -301,15 +339,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     ann.set_defaults(handler=_import_ann_benchmarks)
     local = sources.add_parser("file", help="import vectors from a local .npy or .hdf5 file")
     local.add_argument("path", type=Path, help="a .npy file (2-D array) or an ann-benchmarks .hdf5")
-    local.add_argument("--name", required=True, help="name of the stored dataset")
-    local.add_argument(
-        "--n-queries", type=int, default=1_000, help=".npy only: vectors to hold out as queries"
-    )
-    local.add_argument("--seed", type=int, default=0, help=".npy only: seed of the held-out sample")
-    local.add_argument(
-        "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
-    )
+    _add_stored_dataset_args(local, held_out=".npy only: ")
     local.set_defaults(handler=_import_file)
+    s3 = sources.add_parser(
+        "s3vectors", help="import every vector of an Amazon S3 Vectors index (extra: s3vectors)"
+    )
+    s3.add_argument("--bucket", required=True, help="vector bucket name")
+    s3.add_argument("--index", required=True, help="vector index name")
+    s3.add_argument("--region", help="AWS region (default: from your AWS configuration)")
+    _add_stored_dataset_args(s3, held_out="")
+    s3.set_defaults(handler=_import_s3vectors)
 
     openapi = commands.add_parser("openapi", help="print the API's OpenAPI schema as JSON")
     openapi.add_argument("--out", type=Path, help="write to this file instead of stdout")

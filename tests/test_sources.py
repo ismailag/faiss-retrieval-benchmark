@@ -1,19 +1,25 @@
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
+import boto3
 import h5py
 import numpy as np
 import pytest
+from botocore.stub import Stubber
 
 from vecbench.sources import (
     ANN_BENCHMARKS,
     AnnBenchmarksFile,
+    SourceError,
     held_out_split,
     import_ann_benchmarks,
     import_file,
+    import_s3vectors,
     read_ann_benchmarks,
 )
-from vecbench.store import load_dataset
+from vecbench.store import Source, load_dataset
 
 AnnFileWriter = Callable[..., AnnBenchmarksFile]
 """The ``ann_file`` fixture (tests/conftest.py)."""
@@ -224,3 +230,148 @@ def test_import_file_rejects_other_file_types(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match=r"unsupported file type '\.csv'"):
         import_file(path, root=tmp_path / "data", name="x", n_queries=1, seed=0)
+
+
+# --- Amazon S3 Vectors -----------------------------------------------------------------------
+
+S3_INDEX = {"vectorBucketName": "my-bucket", "indexName": "my-index"}
+S3_LIST = {**S3_INDEX, "returnData": True, "returnMetadata": False, "maxResults": 1000}
+
+
+def _s3_client() -> Any:
+    # Test credentials: boto3 never searches the real credential chain or the metadata service.
+    return boto3.session.Session().client(
+        "s3vectors",
+        region_name="us-east-1",
+        aws_access_key_id="testing",
+        aws_secret_access_key="testing",
+    )
+
+
+def _index(dim: int = 4, metric: str = "cosine") -> dict[str, Any]:
+    return {
+        "index": {
+            **S3_INDEX,
+            "indexArn": "arn:aws:s3vectors:us-east-1:000000000000:bucket/my-bucket/index/my-index",
+            "creationTime": datetime(2026, 1, 1, tzinfo=UTC),
+            "dataType": "float32",
+            "dimension": dim,
+            "distanceMetric": metric,
+        }
+    }
+
+
+def _page(rows: np.ndarray, keys: list[str], token: str | None = None) -> dict[str, Any]:
+    vectors = [
+        {"key": key, "data": {"float32": [float(v) for v in row]}}
+        for key, row in zip(keys, rows, strict=True)
+    ]
+    return {"vectors": vectors, **({"nextToken": token} if token else {})}
+
+
+def _import_s3(client: Any, root: Path, **changes: Any) -> Any:
+    args: dict[str, Any] = {
+        "bucket": "my-bucket",
+        "index": "my-index",
+        "region": "us-east-1",
+        "root": root,
+        "name": "s3",
+        "n_queries": 5,
+        "seed": 2,
+        "client": client,
+    }
+    return import_s3vectors(**(args | changes))
+
+
+def test_s3vectors_reads_every_page_and_orders_vectors_by_key(tmp_path: Path) -> None:
+    rows = _rows(30)
+    keys = [f"v{i:03d}" for i in range(30)]
+    arrival = np.random.default_rng(0).permutation(30)
+    first, second = arrival[:20], arrival[20:]
+    client = _s3_client()
+    stub = Stubber(client)
+    stub.add_response("get_index", _index(), S3_INDEX)
+    stub.add_response("list_vectors", _page(rows[first], [keys[i] for i in first], "t1"), S3_LIST)
+    stub.add_response(
+        "list_vectors",
+        _page(rows[second], [keys[i] for i in second]),
+        {**S3_LIST, "nextToken": "t1"},
+    )
+
+    with stub:
+        manifest = _import_s3(client, tmp_path)
+
+    stub.assert_no_pending_responses()
+    expected_base, expected_queries = held_out_split(rows, 5, seed=2)
+    stored = load_dataset(tmp_path, "s3")
+    assert np.array_equal(stored.base, expected_base)
+    assert np.array_equal(stored.queries, expected_queries)
+    assert (manifest.query_split, manifest.split_seed) == ("held_out", 2)
+    assert manifest.source == Source(
+        kind="s3vectors", origin="s3vectors://my-bucket/my-index", public=False
+    )
+
+
+def test_s3vectors_rejects_a_vector_of_another_dimension(tmp_path: Path) -> None:
+    client = _s3_client()
+    stub = Stubber(client)
+    stub.add_response("get_index", _index(dim=5), S3_INDEX)
+    stub.add_response("list_vectors", _page(_rows(3), ["a", "b", "c"]), S3_LIST)
+
+    with stub, pytest.raises(SourceError, match="vector 'a' has 4 values; the index has 5"):
+        _import_s3(client, tmp_path)
+
+    assert not (tmp_path / "s3").exists()
+
+
+def test_s3vectors_rejects_an_empty_index(tmp_path: Path) -> None:
+    client = _s3_client()
+    stub = Stubber(client)
+    stub.add_response("get_index", _index(), S3_INDEX)
+    stub.add_response("list_vectors", {"vectors": []}, S3_LIST)
+
+    with stub, pytest.raises(SourceError, match="holds no vectors"):
+        _import_s3(client, tmp_path)
+
+
+def test_s3vectors_reports_a_denied_request(tmp_path: Path) -> None:
+    client = _s3_client()
+    stub = Stubber(client)
+    stub.add_client_error(
+        "get_index",
+        service_error_code="AccessDeniedException",
+        service_message="not allowed",
+        http_status_code=403,
+        expected_params=S3_INDEX,
+    )
+
+    with stub, pytest.raises(SourceError, match="AccessDeniedException"):
+        _import_s3(client, tmp_path)
+
+
+def test_s3vectors_without_credentials_names_where_boto3_looks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")  # no request to the metadata service
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "no-config"))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "no-credentials"))
+    monkeypatch.setenv("BOTO_CONFIG", str(tmp_path / "no-boto-config"))
+    client = boto3.session.Session().client("s3vectors", region_name="us-east-1")
+
+    with pytest.raises(SourceError, match="no AWS credentials found"):
+        _import_s3(client, tmp_path)
+
+
+def test_s3vectors_notes_an_index_that_is_not_cosine(tmp_path: Path) -> None:
+    client = _s3_client()
+    stub = Stubber(client)
+    stub.add_response("get_index", _index(metric="euclidean"), S3_INDEX)
+    stub.add_response("list_vectors", _page(_rows(10), [f"k{i}" for i in range(10)]), S3_LIST)
+    notes: list[str] = []
+
+    with stub:
+        _import_s3(client, tmp_path, progress=notes.append)
+
+    assert any("euclidean" in note and "cosine" in note for note in notes)

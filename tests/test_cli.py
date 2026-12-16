@@ -1,16 +1,20 @@
 import json
+import sys
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import boto3
 import numpy as np
 import pytest
+from botocore.stub import Stubber
 
 from vecbench.bench import PRESETS, BenchmarkResult, Publication, load_result, run_benchmark
 from vecbench.cli import main
 from vecbench.datasets import make_dataset
 from vecbench.report import block_markers
-from vecbench.sources import ANN_BENCHMARKS, AnnBenchmarksFile
+from vecbench.sources import ANN_BENCHMARKS, AnnBenchmarksFile, import_s3vectors
 from vecbench.store import Manifest, Source, load_dataset, write_dataset
 
 AnnFileWriter = Callable[..., AnnBenchmarksFile]
@@ -358,3 +362,72 @@ def test_data_import_file_reports_a_bad_file(
 
     assert code == 2
     assert "unsupported file type" in capsys.readouterr().err
+
+
+def test_data_import_s3vectors_through_the_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    index = {"vectorBucketName": "my-bucket", "indexName": "my-index"}
+    rows = np.random.default_rng(1).standard_normal((30, 4))
+    client = boto3.session.Session().client(
+        "s3vectors", region_name="eu-west-1", aws_access_key_id="t", aws_secret_access_key="t"
+    )
+    stub = Stubber(client)
+    arn = "arn:aws:s3vectors:eu-west-1:000000000000:bucket/my-bucket/index/my-index"
+    stub.add_response(
+        "get_index",
+        {
+            "index": {
+                **index,
+                "indexArn": arn,
+                "creationTime": datetime(2026, 1, 1, tzinfo=UTC),
+                "dataType": "float32",
+                "dimension": 4,
+                "distanceMetric": "cosine",
+            }
+        },
+        index,
+    )
+    vectors = [
+        {"key": f"k{i:02d}", "data": {"float32": list(map(float, r))}} for i, r in enumerate(rows)
+    ]
+    stub.add_response(
+        "list_vectors",
+        {"vectors": vectors},
+        {**index, "returnData": True, "returnMetadata": False, "maxResults": 1000},
+    )
+    monkeypatch.setattr(
+        "vecbench.cli.import_s3vectors", lambda **kwargs: import_s3vectors(**kwargs, client=client)
+    )
+
+    with stub:
+        code = main(
+            [
+                *("data", "import", "s3vectors", "--bucket", "my-bucket", "--index", "my-index"),
+                *("--region", "eu-west-1", "--name", "from-s3", "--n-queries", "5"),
+                *("--data-dir", str(tmp_path)),
+            ]
+        )
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "imported from-s3: 25 base vectors, 5 queries, 4-d (queries held out with seed 0)" in out
+    assert (
+        load_dataset(tmp_path, "from-s3").manifest.source.origin == "s3vectors://my-bucket/my-index"
+    )
+
+
+def test_data_import_s3vectors_without_the_extra_says_how_to_install_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setitem(sys.modules, "botocore.exceptions", None)
+
+    code = main(
+        [
+            *("data", "import", "s3vectors", "--bucket", "my-bucket", "--index", "my-index"),
+            *("--name", "x", "--data-dir", str(tmp_path)),
+        ]
+    )
+
+    assert code == 2
+    assert "uv sync --extra s3vectors" in capsys.readouterr().err
