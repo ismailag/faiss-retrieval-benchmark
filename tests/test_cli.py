@@ -9,12 +9,13 @@ import boto3
 import numpy as np
 import pytest
 from botocore.stub import Stubber
+from qdrant_client import QdrantClient, models
 
 from vecbench.bench import PRESETS, BenchmarkResult, Publication, load_result, run_benchmark
 from vecbench.cli import main
 from vecbench.datasets import make_dataset
 from vecbench.report import block_markers
-from vecbench.sources import ANN_BENCHMARKS, AnnBenchmarksFile, import_s3vectors
+from vecbench.sources import ANN_BENCHMARKS, AnnBenchmarksFile, import_qdrant, import_s3vectors
 from vecbench.store import Manifest, Source, load_dataset, write_dataset
 
 AnnFileWriter = Callable[..., AnnBenchmarksFile]
@@ -431,3 +432,67 @@ def test_data_import_s3vectors_without_the_extra_says_how_to_install_it(
 
     assert code == 2
     assert "uv sync --extra s3vectors" in capsys.readouterr().err
+
+
+def test_data_import_qdrant_through_the_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        "docs", vectors_config=models.VectorParams(size=3, distance=models.Distance.DOT)
+    )
+    rows = np.random.default_rng(2).standard_normal((20, 3))
+    client.upsert(
+        "docs",
+        points=[models.PointStruct(id=i, vector=list(map(float, r))) for i, r in enumerate(rows)],
+    )
+    monkeypatch.setattr(
+        "vecbench.cli.import_qdrant", lambda **kwargs: import_qdrant(**kwargs, client=client)
+    )
+
+    code = main(
+        [
+            *("data", "import", "qdrant", "--collection", "docs", "--name", "from-qdrant"),
+            *("--n-queries", "4", "--data-dir", str(tmp_path)),
+        ]
+    )
+
+    assert code == 0
+    captured = capsys.readouterr()
+    assert "imported from-qdrant: 16 base vectors, 4 queries, 3-d" in captured.out
+    assert "uses Dot distance" in captured.err
+    origin = load_dataset(tmp_path, "from-qdrant").manifest.source.origin
+    assert origin == "http://localhost:6333/collections/docs"
+
+
+def test_data_import_qdrant_takes_no_api_key_on_the_command_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["data", "import", "qdrant", "--collection", "docs", "--name", "x", "--api-key", "k"])
+
+    assert exit_info.value.code == 2
+    assert "unrecognized arguments: --api-key k" in capsys.readouterr().err
+
+
+def test_data_import_qdrant_without_the_extra_says_how_to_install_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setitem(sys.modules, "qdrant_client.http.exceptions", None)
+
+    code = main(
+        [
+            "data",
+            "import",
+            "qdrant",
+            "--collection",
+            "docs",
+            "--name",
+            "x",
+            "--data-dir",
+            str(tmp_path),
+        ]
+    )
+
+    assert code == 2
+    assert "uv sync --extra qdrant" in capsys.readouterr().err

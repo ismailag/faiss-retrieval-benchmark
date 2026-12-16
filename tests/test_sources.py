@@ -8,6 +8,7 @@ import h5py
 import numpy as np
 import pytest
 from botocore.stub import Stubber
+from qdrant_client import QdrantClient, models
 
 from vecbench.sources import (
     ANN_BENCHMARKS,
@@ -16,6 +17,7 @@ from vecbench.sources import (
     held_out_split,
     import_ann_benchmarks,
     import_file,
+    import_qdrant,
     import_s3vectors,
     read_ann_benchmarks,
 )
@@ -375,3 +377,160 @@ def test_s3vectors_notes_an_index_that_is_not_cosine(tmp_path: Path) -> None:
         _import_s3(client, tmp_path, progress=notes.append)
 
     assert any("euclidean" in note and "cosine" in note for note in notes)
+
+
+# --- Qdrant ----------------------------------------------------------------------------------
+
+QDRANT_URL = "http://qdrant.example:6333"
+
+
+def _qdrant(rows: np.ndarray, ids: list[int | str], *, named: dict[str, int] | None = None) -> Any:
+    """An in-memory Qdrant client with collection "docs". DOT distance stores the vectors as
+    given; COSINE would store them normalized."""
+    client = QdrantClient(":memory:")
+    if named is None:
+        config: Any = models.VectorParams(size=rows.shape[1], distance=models.Distance.DOT)
+        vectors: list[Any] = [list(map(float, row)) for row in rows]
+    else:
+        config = {
+            name: models.VectorParams(size=size, distance=models.Distance.DOT)
+            for name, size in named.items()
+        }
+        vectors = [
+            {name: list(map(float, row[:size])) for name, size in named.items()} for row in rows
+        ]
+    client.create_collection("docs", vectors_config=config)
+    client.upsert(
+        "docs",
+        points=[models.PointStruct(id=i, vector=v) for i, v in zip(ids, vectors, strict=True)],
+    )
+    return client
+
+
+def _import_q(client: Any, root: Path, **changes: Any) -> Any:
+    args: dict[str, Any] = {
+        "url": QDRANT_URL,
+        "collection": "docs",
+        "vector_name": None,
+        "root": root,
+        "name": "q",
+        "n_queries": 4,
+        "seed": 1,
+        "client": client,
+        "page_size": 7,
+    }
+    return import_qdrant(**(args | changes))
+
+
+def test_qdrant_reads_every_page_and_orders_points_by_id(tmp_path: Path) -> None:
+    rows = _rows(30)
+    shuffled = np.random.default_rng(0).permutation(30)
+    client = _qdrant(rows[shuffled], [int(i) for i in shuffled])
+
+    manifest = _import_q(client, tmp_path)
+
+    expected_base, expected_queries = held_out_split(rows, 4, seed=1)
+    stored = load_dataset(tmp_path, "q")
+    assert np.array_equal(stored.base, expected_base)
+    assert np.array_equal(stored.queries, expected_queries)
+    assert (manifest.source.kind, manifest.source.public) == ("qdrant", False)
+    assert manifest.source.origin == f"{QDRANT_URL}/collections/docs"
+
+
+def test_qdrant_orders_numeric_ids_before_uuids(tmp_path: Path) -> None:
+    rows = _rows(12)
+    uuids = [f"00000000-0000-0000-0000-00000000000{i}" for i in range(6)]
+    # Rows 0-5 get the UUIDs in reverse order, rows 6-11 get the integer ids 5, 3, 1, 4, 2, 0.
+    client = _qdrant(rows, [*uuids[::-1], 5, 3, 1, 4, 2, 0])
+
+    _import_q(client, tmp_path, n_queries=2)
+
+    # Integer ids 0-5 first (rows 11, 8, 10, 7, 9, 6), then the UUIDs in order (rows 5 to 0).
+    by_id = rows[[11, 8, 10, 7, 9, 6, 5, 4, 3, 2, 1, 0]]
+    base, queries = held_out_split(by_id, 2, seed=1)
+    stored = load_dataset(tmp_path, "q")
+    assert np.array_equal(stored.base, base)
+    assert np.array_equal(stored.queries, queries)
+
+
+def test_qdrant_named_vectors_need_a_vector_name(tmp_path: Path) -> None:
+    client = _qdrant(_rows(10), list(range(10)), named={"text": 4, "title": 2})
+
+    with pytest.raises(SourceError, match=r"named vectors \(text, title\); choose one"):
+        _import_q(client, tmp_path)
+
+
+def test_qdrant_reads_the_named_vector(tmp_path: Path) -> None:
+    rows = _rows(10)
+    client = _qdrant(rows, list(range(10)), named={"text": 4, "title": 2})
+
+    manifest = _import_q(client, tmp_path, vector_name="title", n_queries=2)
+
+    assert manifest.dim == 2
+    assert manifest.source.origin == f"{QDRANT_URL}/collections/docs#title"
+    base, _ = held_out_split(rows[:, :2], 2, seed=1)
+    assert np.array_equal(load_dataset(tmp_path, "q").base, base)
+
+
+@pytest.mark.parametrize(
+    ("named", "vector_name", "message"),
+    [
+        ({"text": 4}, "body", "no vector named 'body'"),
+        (None, "text", "one unnamed vector; leave out --vector-name"),
+    ],
+)
+def test_qdrant_rejects_a_wrong_vector_name(
+    tmp_path: Path, named: dict[str, int] | None, vector_name: str, message: str
+) -> None:
+    client = _qdrant(_rows(10), list(range(10)), named=named)
+
+    with pytest.raises(SourceError, match=message):
+        _import_q(client, tmp_path, vector_name=vector_name)
+
+
+def test_qdrant_rejects_multivectors(tmp_path: Path) -> None:
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        "docs",
+        vectors_config=models.VectorParams(
+            size=2,
+            distance=models.Distance.COSINE,
+            multivector_config=models.MultiVectorConfig(
+                comparator=models.MultiVectorComparator.MAX_SIM
+            ),
+        ),
+    )
+
+    with pytest.raises(SourceError, match="multivectors"):
+        _import_q(client, tmp_path)
+
+
+def test_qdrant_rejects_an_empty_or_missing_collection(tmp_path: Path) -> None:
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        "docs", vectors_config=models.VectorParams(size=2, distance=models.Distance.DOT)
+    )
+
+    with pytest.raises(SourceError, match="holds no points"):
+        _import_q(client, tmp_path)
+    with pytest.raises(SourceError, match="cannot read"):
+        _import_q(client, tmp_path, collection="absent")
+
+
+def test_qdrant_takes_the_api_key_from_the_environment_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created: dict[str, Any] = {}
+
+    def fake_client(**kwargs: Any) -> Any:
+        created.update(kwargs)
+        return _qdrant(_rows(10), list(range(10)))
+
+    monkeypatch.setattr("qdrant_client.QdrantClient", fake_client)
+    monkeypatch.setenv("QDRANT_API_KEY", "s3cret-key")
+
+    manifest = _import_q(None, tmp_path)
+
+    assert created["url"] == QDRANT_URL
+    assert created["api_key"] == "s3cret-key"
+    assert "s3cret-key" not in manifest.model_dump_json()

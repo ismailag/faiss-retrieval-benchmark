@@ -29,6 +29,7 @@ from vecbench.sources import (
     SourceError,
     import_ann_benchmarks,
     import_file,
+    import_qdrant,
     import_s3vectors,
 )
 from vecbench.store import Manifest, StoredDatasetError, read_manifest
@@ -202,6 +203,24 @@ def _import_s3vectors(args: argparse.Namespace) -> int:
     return _imported(manifest)
 
 
+def _import_qdrant(args: argparse.Namespace) -> int:
+    try:
+        manifest = import_qdrant(
+            url=args.url,
+            collection=args.collection,
+            vector_name=args.vector_name,
+            root=args.data_dir,
+            name=args.name,
+            n_queries=args.n_queries,
+            seed=args.seed,
+            progress=_progress,
+        )
+    except (OSError, ValueError, SourceError) as error:
+        print(f"cannot import from Qdrant: {error}", file=sys.stderr)
+        return 2
+    return _imported(manifest)
+
+
 def _add_stored_dataset_args(parser: argparse.ArgumentParser, *, held_out: str) -> None:
     """The arguments of every import that writes a stored dataset with held-out queries."""
     parser.add_argument("--name", required=True, help="name of the stored dataset")
@@ -349,6 +368,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     s3.add_argument("--region", help="AWS region (default: from your AWS configuration)")
     _add_stored_dataset_args(s3, held_out="")
     s3.set_defaults(handler=_import_s3vectors)
+    qdrant = sources.add_parser(
+        "qdrant",
+        help="import every point of a Qdrant collection (extra: qdrant; API key from "
+        "QDRANT_API_KEY)",
+    )
+    qdrant.add_argument("--collection", required=True, help="collection name")
+    qdrant.add_argument("--url", default="http://localhost:6333", help="Qdrant server URL")
+    qdrant.add_argument(
+        "--vector-name", help="the named vector to read, if the collection has several"
+    )
+    _add_stored_dataset_args(qdrant, held_out="")
+    qdrant.set_defaults(handler=_import_qdrant)
 
     openapi = commands.add_parser("openapi", help="print the API's OpenAPI schema as JSON")
     openapi.add_argument("--out", type=Path, help="write to this file instead of stdout")

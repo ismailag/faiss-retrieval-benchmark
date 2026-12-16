@@ -347,3 +347,116 @@ def import_s3vectors(
         query_split="held_out",
         split_seed=seed,
     )
+
+
+QDRANT_PAGE = 1000
+"""Points per scroll request."""
+
+
+def _dense_params(config: Any, vector_name: str | None, collection: str) -> Any:
+    """The parameters of the one dense vector the import reads."""
+    if isinstance(config, dict):
+        names = ", ".join(sorted(config))
+        if vector_name is None:
+            raise SourceError(
+                f"collection {collection!r} has named vectors ({names}); choose one with "
+                "--vector-name"
+            )
+        params = config.get(vector_name)
+        if params is None:
+            raise SourceError(
+                f"collection {collection!r} has no vector named {vector_name!r}; it has {names}"
+            )
+    else:
+        if vector_name is not None:
+            raise SourceError(
+                f"collection {collection!r} has one unnamed vector; leave out --vector-name"
+            )
+        params = config
+    if params is None:
+        raise SourceError(f"collection {collection!r} has no dense vectors")
+    if params.multivector_config is not None:
+        raise SourceError(f"collection {collection!r} stores multivectors, which are not supported")
+    return params
+
+
+def import_qdrant(
+    *,
+    url: str,
+    collection: str,
+    vector_name: str | None,
+    root: Path,
+    name: str,
+    n_queries: int,
+    seed: int,
+    progress: Progress = lambda _: None,
+    client: Any = None,
+    page_size: int = QDRANT_PAGE,
+) -> Manifest:
+    """Import every point of a Qdrant collection as the stored dataset ``name``.
+
+    Scrolls through the collection and reads one dense vector per point: the unnamed vector,
+    or ``vector_name``. Points are sorted by id (integers first, then UUIDs). The API key, if
+    the server needs one, comes from the ``QDRANT_API_KEY`` environment variable only, so it
+    never appears in a command line or shell history, and it is never stored. Qdrant stores
+    cosine vectors normalized, so that is what the import reads for them. ``client`` replaces
+    the Qdrant client, for tests.
+    """
+    origin = f"{url}/collections/{collection}" + (f"#{vector_name}" if vector_name else "")
+    try:
+        from qdrant_client.http.exceptions import ApiException
+    except ImportError as error:
+        raise SourceError(
+            "the qdrant extra is not installed: run `uv sync --extra qdrant`"
+        ) from error
+    if client is None:
+        import qdrant_client
+
+        client = qdrant_client.QdrantClient(
+            url=url, api_key=os.environ.get("QDRANT_API_KEY"), timeout=60
+        )
+    try:
+        info = client.get_collection(collection)
+        params = _dense_params(info.config.params.vectors, vector_name, collection)
+        dim = int(params.size)
+        _note_metric(str(params.distance.value), origin, progress)
+        ids: list[int | str] = []
+        pages: list[NDArray[np.float32]] = []
+        offset: Any = None
+        while True:
+            points, offset = client.scroll(
+                collection,
+                limit=page_size,
+                offset=offset,
+                with_vectors=[vector_name] if vector_name else True,
+                with_payload=False,
+            )
+            rows = []
+            for point in points:
+                vector = point.vector.get(vector_name) if vector_name else point.vector
+                if not isinstance(vector, list) or len(vector) != dim:
+                    raise SourceError(f"point {point.id!r} has no dense vector of {dim} values")
+                ids.append(point.id)
+                rows.append(vector)
+            if rows:
+                pages.append(np.asarray(rows, dtype=np.float32))
+            progress(f"read {len(ids):,} points from {origin}")
+            if offset is None:
+                break
+    # The in-memory client raises ValueError for a missing collection, the server ApiException.
+    except (ApiException, ValueError) as error:
+        raise SourceError(f"cannot read {origin}: {error}") from error
+    if not ids:
+        raise SourceError(f"{origin} holds no points")
+    order = sorted(range(len(ids)), key=lambda i: (isinstance(ids[i], str), ids[i]))
+    vectors = np.concatenate(pages)[order]
+    base, queries = held_out_split(vectors, n_queries, seed=seed)
+    return write_dataset(
+        root,
+        name,
+        base,
+        queries,
+        source=Source(kind="qdrant", origin=origin, public=False),
+        query_split="held_out",
+        split_seed=seed,
+    )
