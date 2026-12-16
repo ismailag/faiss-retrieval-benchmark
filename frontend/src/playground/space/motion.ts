@@ -93,8 +93,13 @@ export class Fader<T extends { key: string }> {
     const next = new Map(items.map((item) => [item.key, item]));
     for (const [key, entry] of this.entries) {
       const item = next.get(key);
-      if (item) entry.item = item;
-      else Object.assign(entry, { from: 1, to: 0, start: now });
+      if (item) {
+        entry.item = item;
+        // Not busy, so an entry that was leaving has left; it fades in again from 0.
+        if (entry.to === 0) Object.assign(entry, { from: 0, to: 1, start: now });
+      } else if (entry.to !== 0) {
+        Object.assign(entry, { from: 1, to: 0, start: now });
+      }
     }
     for (const [key, item] of next) {
       if (!this.entries.has(key)) this.entries.set(key, { item, from: 0, to: 1, start: now });

@@ -79,6 +79,17 @@ describe("Fader", () => {
     expect(shown.find((s) => s.item.key === "b")).toMatchObject({ alpha: 1, item: { value: 20 } });
   });
 
+  it("fades an item in again when it comes back after it left", () => {
+    // The caller stops asking for frames once nothing moves, so the finished fade-out is
+    // never collected by frame() before the item returns.
+    const fader = new Fader<Item>(200);
+    fader.set([{ key: "a", value: 1 }], 0, true);
+    fader.set([], 1000, false);
+    fader.set([{ key: "a", value: 1 }], 2000, false);
+    expect(fader.frame(2000)[0]?.alpha).toBe(0);
+    expect(fader.frame(2200)).toEqual([{ item: { key: "a", value: 1 }, alpha: 1, progress: 1 }]);
+  });
+
   it("applies the new set at once when asked to snap", () => {
     const fader = new Fader<Item>(200);
     fader.set([{ key: "a", value: 1 }], 0, true);
