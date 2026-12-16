@@ -8,7 +8,9 @@ import pytest
 from vecbench.sources import (
     ANN_BENCHMARKS,
     AnnBenchmarksFile,
+    held_out_split,
     import_ann_benchmarks,
+    import_file,
     read_ann_benchmarks,
 )
 from vecbench.store import load_dataset
@@ -140,3 +142,85 @@ def test_import_rejects_published_neighbors_that_disagree(
         )
 
     assert not (tmp_path / "data").exists()
+
+
+# --- local files and held-out queries --------------------------------------------------------
+
+
+def _rows(n: int, dim: int = 4) -> np.ndarray:
+    return np.random.default_rng(3).standard_normal((n, dim)).astype(np.float32)
+
+
+def test_held_out_split_is_disjoint_seeded_and_keeps_the_base_order() -> None:
+    vectors = _rows(50)
+
+    base, queries = held_out_split(vectors, 10, seed=1)
+    again_base, again_queries = held_out_split(vectors, 10, seed=1)
+    other_base, _ = held_out_split(vectors, 10, seed=2)
+
+    assert (base.shape, queries.shape) == ((40, 4), (10, 4))
+    rows = [row.tobytes() for row in vectors]
+    base_rows, query_rows = [r.tobytes() for r in base], [r.tobytes() for r in queries]
+    assert set(base_rows).isdisjoint(query_rows)
+    assert sorted(base_rows + query_rows) == sorted(rows)
+    assert base_rows == [r for r in rows if r in set(base_rows)]  # original order
+    assert np.array_equal(base, again_base)
+    assert np.array_equal(queries, again_queries)
+    assert not np.array_equal(base, other_base)
+
+
+@pytest.mark.parametrize("n_queries", [0, 50, 51])
+def test_held_out_split_needs_rows_on_both_sides(n_queries: int) -> None:
+    with pytest.raises(ValueError, match="n_queries must be between 1 and 49"):
+        held_out_split(_rows(50), n_queries, seed=0)
+
+
+def test_held_out_split_needs_a_matrix() -> None:
+    with pytest.raises(ValueError, match="2-D"):
+        held_out_split(np.ones(50, dtype=np.float32), 5, seed=0)
+
+
+def test_import_a_npy_file_holds_out_queries(tmp_path: Path) -> None:
+    path = tmp_path / "vectors.npy"
+    np.save(path, _rows(60))
+
+    manifest = import_file(path, root=tmp_path / "data", name="mine", n_queries=12, seed=5)
+
+    assert (manifest.n_base, manifest.n_queries, manifest.dim) == (48, 12, 4)
+    assert (manifest.query_split, manifest.split_seed) == ("held_out", 5)
+    assert (manifest.source.kind, manifest.source.public) == ("file", False)
+    assert manifest.ground_truth_agreement is None
+    expected_base, expected_queries = held_out_split(_rows(60), 12, seed=5)
+    stored = load_dataset(tmp_path / "data", "mine")
+    assert np.array_equal(stored.base, expected_base)
+    assert np.array_equal(stored.queries, expected_queries)
+
+
+def test_import_an_hdf5_file_uses_its_own_split(tmp_path: Path, ann_file: AnnFileWriter) -> None:
+    ann_file(tmp_path / "tiny.hdf5")
+
+    manifest = import_file(
+        tmp_path / "tiny.hdf5", root=tmp_path / "data", name="tiny", n_queries=3, seed=0
+    )
+
+    assert (manifest.n_base, manifest.n_queries) == (80, 6)
+    assert (manifest.query_split, manifest.split_seed) == ("source", None)
+    assert manifest.ground_truth_agreement == 1.0
+
+
+def test_import_file_refuses_a_pickled_npy(tmp_path: Path) -> None:
+    path = tmp_path / "objects.npy"
+    np.save(path, np.empty(10, dtype=object), allow_pickle=True)
+
+    with pytest.raises(ValueError, match="allow_pickle"):
+        import_file(path, root=tmp_path / "data", name="x", n_queries=2, seed=0)
+
+    assert not (tmp_path / "data").exists()
+
+
+def test_import_file_rejects_other_file_types(tmp_path: Path) -> None:
+    path = tmp_path / "vectors.csv"
+    path.write_text("1,2\n")
+
+    with pytest.raises(ValueError, match=r"unsupported file type '\.csv'"):
+        import_file(path, root=tmp_path / "data", name="x", n_queries=1, seed=0)

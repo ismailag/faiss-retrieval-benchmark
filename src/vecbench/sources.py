@@ -11,6 +11,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import h5py
 import numpy as np
@@ -144,13 +145,44 @@ def _download(spec: AnnBenchmarksFile, dest: Path, progress: Progress) -> None:
 
 
 def _ground_truth_agreement(data: AnnBenchmarksData) -> float:
-    """Mean overlap of FAISS exact top-k with the published top-k on the first queries."""
+    """Mean overlap of FAISS exact top-k with the published top-k on the first queries.
+
+    Raises ``ValueError`` below ``MIN_GROUND_TRUTH_AGREEMENT``: the file's vectors and its
+    neighbors do not belong together, or the distance is not the one it names.
+    """
     n = min(GROUND_TRUTH_QUERIES, len(data.test))
     k = min(GROUND_TRUTH_K, data.neighbors.shape[1], len(data.train))
     base = prepare(data.train, Metric.COSINE)
     queries = prepare(data.test[:n], Metric.COSINE)
     ours = make_searcher(build_index(base, Metric.COSINE).index, k=k)(queries).ids
-    return recall_at_k(ours, data.neighbors[:n, :k], k=k)
+    agreement = recall_at_k(ours, data.neighbors[:n, :k], k=k)
+    if agreement < MIN_GROUND_TRUTH_AGREEMENT:
+        raise ValueError(
+            f"FAISS exact top-{k} and the published neighbors agree on {agreement:.3f} of the "
+            f"results; expected at least {MIN_GROUND_TRUTH_AGREEMENT}"
+        )
+    return agreement
+
+
+def held_out_split(
+    vectors: NDArray[Any], n_queries: int, *, seed: int
+) -> tuple[NDArray[Any], NDArray[Any]]:
+    """Move ``n_queries`` rows, drawn at random with ``seed``, out of ``vectors`` into queries.
+
+    For sources without a query set. The base keeps the source's order, and no query is also a
+    base vector, so exact search never finds the query itself.
+    """
+    if vectors.ndim != 2:
+        raise ValueError(f"vectors must be a 2-D array, got {vectors.ndim}-D")
+    n = len(vectors)
+    if not 1 <= n_queries < n:
+        raise ValueError(
+            f"n_queries must be between 1 and {n - 1} (the source holds {n} vectors), "
+            f"got {n_queries}"
+        )
+    held_out = np.zeros(n, dtype=bool)
+    held_out[np.random.default_rng(seed).choice(n, size=n_queries, replace=False)] = True
+    return vectors[~held_out], vectors[held_out]
 
 
 def import_ann_benchmarks(
@@ -177,15 +209,38 @@ def import_ann_benchmarks(
     data = read_ann_benchmarks(file)
     progress("comparing FAISS exact search with the published neighbors")
     agreement = _ground_truth_agreement(data)
-    if agreement < MIN_GROUND_TRUTH_AGREEMENT:
-        raise ValueError(
-            f"FAISS exact top-{GROUND_TRUTH_K} and the published neighbors agree on "
-            f"{agreement:.3f} of the results; expected at least {MIN_GROUND_TRUTH_AGREEMENT}"
-        )
     progress(f"writing the stored dataset {spec.name!r}")
     source = Source(
         kind="ann-benchmarks", origin=spec.name, public=True, url=spec.url, license=spec.license
     )
     return write_dataset(
         root, spec.name, data.train, data.test, source=source, ground_truth_agreement=agreement
+    )
+
+
+def import_file(path: Path, *, root: Path, name: str, n_queries: int, seed: int) -> Manifest:
+    """Import a local file as the stored dataset ``name`` under ``root``.
+
+    ``.npy``: one 2-D array of vectors, loaded without pickle support; ``n_queries`` rows are
+    held out as queries (``held_out_split``). ``.hdf5`` or ``.h5``: the ann-benchmarks layout,
+    with its own query split and the same check against its published neighbors as a public
+    download. The path stays in the local manifest only; results never name it.
+    """
+    source = Source(kind="file", origin=str(path), public=False)
+    suffix = path.suffix.lower()
+    if suffix == ".npy":
+        vectors = np.load(path, allow_pickle=False)
+        base, queries = held_out_split(vectors, n_queries, seed=seed)
+        return write_dataset(
+            root, name, base, queries, source=source, query_split="held_out", split_seed=seed
+        )
+    if suffix in (".hdf5", ".h5"):
+        data = read_ann_benchmarks(path)
+        agreement = _ground_truth_agreement(data)
+        return write_dataset(
+            root, name, data.train, data.test, source=source, ground_truth_agreement=agreement
+        )
+    raise ValueError(
+        f"unsupported file type {path.suffix!r}: use .npy (one 2-D array of vectors) or "
+        ".hdf5 (the ann-benchmarks layout)"
     )

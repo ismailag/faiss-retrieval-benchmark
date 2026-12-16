@@ -323,3 +323,38 @@ def test_report_without_arguments_needs_the_published_results(
 
     assert main(["report"]) == 2
     assert "vecbench bench --published" in capsys.readouterr().err
+
+
+def test_data_import_file_holds_out_queries_and_benchmarks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    vectors = make_dataset(n_base=2_700, n_queries=0, dim=6, n_clusters=4, spread=0.5, seed=8)
+    np.save(tmp_path / "vectors.npy", vectors.base)
+    data = tmp_path / "data"
+
+    code = main(
+        [
+            *("data", "import", "file", str(tmp_path / "vectors.npy"), "--name", "mine"),
+            *("--n-queries", "100", "--seed", "3", "--data-dir", str(data)),
+        ]
+    )
+
+    assert code == 0
+    assert "imported mine: 2,600 base vectors, 100 queries, 6-d" in capsys.readouterr().out
+    manifest = load_dataset(data, "mine").manifest
+    assert (manifest.query_split, manifest.split_seed) == ("held_out", 3)
+    out = tmp_path / "mine.json"
+    bench = ["bench", "--preset", "smoke", "--dataset", "mine", "--data-dir", str(data)]
+    assert main([*bench, "--out", str(out)]) == 0
+    assert str(tmp_path) not in out.read_text()
+
+
+def test_data_import_file_reports_a_bad_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "vectors.csv").write_text("1,2\n")
+
+    code = main(["data", "import", "file", str(tmp_path / "vectors.csv"), "--name", "x"])
+
+    assert code == 2
+    assert "unsupported file type" in capsys.readouterr().err

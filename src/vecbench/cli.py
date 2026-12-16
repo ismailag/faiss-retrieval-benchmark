@@ -24,8 +24,8 @@ from vecbench.bench import (
     write_result,
 )
 from vecbench.report import render_report
-from vecbench.sources import ANN_BENCHMARKS, import_ann_benchmarks
-from vecbench.store import StoredDatasetError, read_manifest
+from vecbench.sources import ANN_BENCHMARKS, import_ann_benchmarks, import_file
+from vecbench.store import Manifest, StoredDatasetError, read_manifest
 
 DEFAULT_RESULTS_DIR = Path("results")
 DEFAULT_CHARTS = Path("docs/charts")
@@ -154,6 +154,30 @@ def _import_ann_benchmarks(args: argparse.Namespace) -> int:
     return 0
 
 
+def _imported(manifest: Manifest) -> int:
+    split = (
+        f"queries held out with seed {manifest.split_seed}"
+        if manifest.query_split == "held_out"
+        else "the source's own queries"
+    )
+    print(
+        f"imported {manifest.name}: {manifest.n_base:,} base vectors, {manifest.n_queries:,} "
+        f"queries, {manifest.dim}-d ({split}); SHA-256 {manifest.sha256}"
+    )
+    return 0
+
+
+def _import_file(args: argparse.Namespace) -> int:
+    try:
+        manifest = import_file(
+            args.path, root=args.data_dir, name=args.name, n_queries=args.n_queries, seed=args.seed
+        )
+    except (OSError, ValueError) as error:
+        print(f"cannot import {args.path}: {error}", file=sys.stderr)
+        return 2
+    return _imported(manifest)
+
+
 def _render_published(readme: Path) -> int:
     """Redraw the charts and README block of every published result from its file."""
     for publication in PUBLICATIONS:
@@ -275,6 +299,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
     )
     ann.set_defaults(handler=_import_ann_benchmarks)
+    local = sources.add_parser("file", help="import vectors from a local .npy or .hdf5 file")
+    local.add_argument("path", type=Path, help="a .npy file (2-D array) or an ann-benchmarks .hdf5")
+    local.add_argument("--name", required=True, help="name of the stored dataset")
+    local.add_argument(
+        "--n-queries", type=int, default=1_000, help=".npy only: vectors to hold out as queries"
+    )
+    local.add_argument("--seed", type=int, default=0, help=".npy only: seed of the held-out sample")
+    local.add_argument(
+        "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
+    )
+    local.set_defaults(handler=_import_file)
 
     openapi = commands.add_parser("openapi", help="print the API's OpenAPI schema as JSON")
     openapi.add_argument("--out", type=Path, help="write to this file instead of stdout")
