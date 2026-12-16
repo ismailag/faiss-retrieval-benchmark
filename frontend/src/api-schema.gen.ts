@@ -180,6 +180,11 @@ export interface components {
             defaults: {
                 [key: string]: number;
             };
+            /**
+             * Dimensions
+             * @description The values dataset.dim accepts.
+             */
+            dimensions: number[];
             /** Limits */
             limits: {
                 [key: string]: components["schemas"]["LimitOut"];
@@ -227,6 +232,12 @@ export interface components {
         };
         /** DatasetParams */
         DatasetParams: {
+            /**
+             * Dim
+             * @description Coordinates per point and query.
+             * @default 2
+             */
+            dim: number;
             /** N Clusters */
             n_clusters: number;
             /** N Points */
@@ -347,12 +358,9 @@ export interface components {
             cell_of_point: number[];
             /**
              * Centroids
-             * @description Cell centers, by cell id.
+             * @description Cell centers, by cell id, with one coordinate per dimension.
              */
-            centroids: [
-                number,
-                number
-            ][];
+            centroids: number[][];
             /**
              * Points Compared
              * @description Distances computed: every cell center plus every point in the scanned cells.
@@ -418,11 +426,11 @@ export interface components {
         PointsResponse: {
             /** Cluster Ids */
             cluster_ids: number[];
-            /** Points */
-            points: [
-                number,
-                number
-            ][];
+            /**
+             * Points
+             * @description One coordinate per dimension per point.
+             */
+            points: number[][];
         };
         /** RunStep */
         RunStep: {
@@ -454,11 +462,11 @@ export interface components {
             ivf?: components["schemas"]["IvfSearchParams"] | null;
             /** K */
             k: number;
-            /** Query */
-            query: [
-                number,
-                number
-            ];
+            /**
+             * Query
+             * @description One coordinate per dimension of the dataset.
+             */
+            query: number[];
         };
         /** SearchResponse */
         SearchResponse: {
@@ -497,10 +505,7 @@ export interface components {
              */
             missed_ids: number[];
             /** Query */
-            query: [
-                number,
-                number
-            ];
+            query: number[];
             /**
              * Recall
              * @description Matched / k; an empty slot counts as a miss.
@@ -679,6 +684,8 @@ export interface operations {
     points_api_playground_points_get: {
         parameters: {
             query: {
+                /** @description Coordinates per point and query. */
+                dim?: number;
                 seed: number;
                 n_points: number;
                 n_clusters: number;

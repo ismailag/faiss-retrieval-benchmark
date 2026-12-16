@@ -3,7 +3,7 @@ import { type ConfigResponse, type DatasetParams, type SearchRequest, api } from
 import { usePalette } from "../theme";
 import { useRequest } from "../useRequest";
 import { Controls, type Params, paramsFrom } from "./Controls";
-import { NeighborPlot, type View, squareExtent, viewAround } from "./NeighborPlot";
+import { NeighborPlot, type View, squareExtent, toPoint, viewAround } from "./NeighborPlot";
 import { MetricsBar, NeighborTable } from "./Results";
 
 /** The approximate index part of a search request: HNSW or IVF, never both. */
@@ -25,6 +25,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
   const [query, setQuery] = useState<[number, number]>([0.25, -0.1]);
 
   const dataset: DatasetParams = {
+    dim: 2,
     seed: params.seed,
     n_points: params.n_points,
     n_clusters: params.n_clusters,
@@ -49,7 +50,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
       : undefined;
 
   const extent = useMemo(
-    () => (points.data ? squareExtent(points.data.points) : { min: -1, max: 1 }),
+    () => (points.data ? squareExtent(points.data.points.map(toPoint)) : { min: -1, max: 1 }),
     [points.data],
   );
   const pick = useCallback((q: [number, number]) => setQuery(q), []);
@@ -65,7 +66,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
     if (!result) return;
     const radius = result.exact.distances[result.exact.distances.length - 1] ?? 0;
     const minimum = (extent.max - extent.min) * 0.01;
-    changeView(viewAround(result.query, Math.max(radius * 2.5, minimum)));
+    changeView(viewAround(toPoint(result.query), Math.max(radius * 2.5, minimum)));
   };
   const error = points.error ?? search.error;
 

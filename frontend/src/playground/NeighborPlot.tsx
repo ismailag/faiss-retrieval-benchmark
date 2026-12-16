@@ -6,6 +6,11 @@ import { useChart } from "../useChart";
 
 type Point = [number, number];
 
+/** The first two coordinates of an API point, which can carry more. */
+export function toPoint(p: number[]): Point {
+  return [p[0] ?? Number.NaN, p[1] ?? Number.NaN];
+}
+
 export interface Extent {
   min: number;
   max: number;
@@ -93,7 +98,8 @@ export function NeighborPlot({
   fullExtent.current = extent;
 
   const option = useMemo((): EChartsCoreOption => {
-    const at = (id: number): Point => points.points[id] ?? [Number.NaN, Number.NaN];
+    const xy = points.points.map(toPoint);
+    const at = (id: number): Point => xy[id] ?? [Number.NaN, Number.NaN];
     const markers = (
       ids: number[],
       list: { ids: number[]; distances: number[] },
@@ -143,7 +149,7 @@ export function NeighborPlot({
     const searchedCells = cells?.searched_cells ?? [];
     const centers: Center[] =
       cells?.centroids.map((value, cell) => ({
-        value,
+        value: toPoint(value),
         cell,
         scanned: searchedCells.indexOf(cell) + 1,
       })) ?? [];
@@ -160,10 +166,10 @@ export function NeighborPlot({
       ? [
           pointSeries(
             "points",
-            points.points.filter((p, i) => !inScannedCell(p, i)),
+            xy.filter((p, i) => !inScannedCell(p, i)),
             palette.point,
           ),
-          pointSeries("scanned cells", points.points.filter(inScannedCell), palette.ink2),
+          pointSeries("scanned cells", xy.filter(inScannedCell), palette.ink2),
           // Hollow squares: every cell center. Filled on top: the centers of the scanned cells.
           centerSeries("cell center", centers, "transparent"),
           centerSeries(
@@ -172,13 +178,13 @@ export function NeighborPlot({
             palette.ink,
           ),
         ]
-      : [pointSeries("points", points.points, palette.point)];
+      : [pointSeries("points", xy, palette.point)];
     if (result) {
       const radius = result.exact.distances[result.exact.distances.length - 1] ?? 0;
       series.push({
         name: `distance of the k-th true neighbor`,
         type: "line",
-        data: circle(result.query, radius),
+        data: circle(toPoint(result.query), radius),
         showSymbol: false,
         silent: true,
         lineStyle: { color: palette.ink2, width: 1 },
@@ -226,7 +232,7 @@ export function NeighborPlot({
         name: "query",
         type: "scatter",
         symbol: PLUS,
-        data: [result.query],
+        data: [toPoint(result.query)],
         symbolSize: 16,
         silent: true,
         itemStyle: { color: palette.ink },

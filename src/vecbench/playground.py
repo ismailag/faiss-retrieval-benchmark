@@ -63,6 +63,7 @@ LIMITS: dict[str, Bounds] = {
 # 3-D (90%); M 16 and efConstruction 100 reach 0.997 in both. IVF with 32 cells: nprobe 1 gives
 # 0.81 in 2-D and 0.77 in 3-D, nprobe 2 gives 0.97 and 0.95, nprobe 4 gives 1.00 and 0.99.
 DEFAULTS: dict[str, float] = {
+    "dim": 2,
     "seed": 7,
     "n_points": 3_000,
     "n_clusters": 12,
