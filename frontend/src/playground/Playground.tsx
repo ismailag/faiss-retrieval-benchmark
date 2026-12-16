@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useMemo, useState } from "react";
 import { type ConfigResponse, type DatasetParams, type SearchRequest, api } from "../api";
-import { usePalette } from "../theme";
+import { palette } from "../theme";
 import { useRequest } from "../useRequest";
 import { Controls, type Dimension, type Params, paramsFrom } from "./Controls";
 import { NeighborPlot, type View, squareExtent, toPoint, viewAround } from "./NeighborPlot";
@@ -39,7 +39,6 @@ function approxNote(params: Params): string {
 }
 
 export function Playground({ config }: { config: ConfigResponse }) {
-  const palette = usePalette();
   const [params, setParams] = useState<Params>(() => paramsFrom(config.defaults));
   // One query per dimension, so switching back keeps the last query of that view.
   const [queries, setQueries] = useState(START_QUERY);

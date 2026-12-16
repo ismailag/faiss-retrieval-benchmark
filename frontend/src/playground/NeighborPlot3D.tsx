@@ -271,8 +271,8 @@ function Panel3D({ mode, points, result, palette, view, bounds, onPick }: PanelP
     // Points. IVF: the points of the scanned cells are drawn darker.
     const cells = mode === "approx" ? result?.ivf : undefined;
     const scannedCells = new Set(cells?.searched_cells ?? []);
-    const dark = new Color(palette.ink);
-    const faint = new Color(palette.ink2);
+    const dark = new Color(palette.vectorScanned);
+    const faint = new Color(palette.vector);
     const positions = new Float32Array(points.points.length * 3);
     const colors = new Float32Array(points.points.length * 3);
     points.points.forEach((p, i) => {
@@ -331,30 +331,30 @@ function Panel3D({ mode, points, result, palette, view, bounds, onPick }: PanelP
       const kth = result.exact.distances[result.exact.distances.length - 1] ?? 0;
       const shell = new Mesh(
         new SphereGeometry(kth, 32, 16),
-        new MeshBasicMaterial({ color: palette.ink2, wireframe: true, transparent: true, opacity: 0.2 }),
+        new MeshBasicMaterial({ color: palette.sphere, wireframe: true, transparent: true, opacity: 0.2 }),
       );
       shell.position.copy(query);
       group.add(shell);
 
       if (mode === "exact") {
-        marked(result.exact.ids, result.exact, "exact neighbor", sphere(1.2, palette.series[0], true));
+        marked(result.exact.ids, result.exact, "true neighbor", sphere(1, palette.correct, false));
       } else {
-        marked(result.matched_ids, result.approx, "correct", sphere(1, palette.good, false));
+        marked(result.matched_ids, result.approx, "correct", sphere(1, palette.correct, false));
         marked(
           result.incorrect_ids,
           result.approx,
-          "incorrect: not a true neighbor",
+          "approx-only: not a true neighbor",
           () =>
             new Mesh(
               new OctahedronGeometry(markerSize * 1.3),
-              new MeshBasicMaterial({ color: palette.critical }),
+              new MeshBasicMaterial({ color: palette.approxOnly }),
             ),
         );
         marked(
           result.missed_ids,
           result.exact,
           "missed: true neighbor not returned",
-          sphere(1.4, palette.warning, true),
+          sphere(1.4, palette.missed, true),
         );
       }
 
@@ -364,7 +364,7 @@ function Panel3D({ mode, points, result, palette, view, bounds, onPick }: PanelP
           const scanned = cells.searched_cells.indexOf(cell) + 1;
           const box = new Mesh(
             new BoxGeometry(markerSize, markerSize, markerSize),
-            new MeshBasicMaterial({ color: palette.ink, wireframe: scanned === 0 }),
+            new MeshBasicMaterial({ color: palette.centroid, wireframe: scanned === 0 }),
           );
           box.position.copy(vector(center));
           box.userData.tip =
@@ -387,7 +387,7 @@ function Panel3D({ mode, points, result, palette, view, bounds, onPick }: PanelP
             new Vector3(0, 0, -arm),
             new Vector3(0, 0, arm),
           ]),
-          new LineBasicMaterial({ color: palette.ink }),
+          new LineBasicMaterial({ color: palette.query }),
         ),
       );
       cross.position.copy(query);

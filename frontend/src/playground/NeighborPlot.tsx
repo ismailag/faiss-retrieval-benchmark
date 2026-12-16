@@ -143,7 +143,7 @@ export function NeighborPlot({
       large: true,
       largeThreshold: 2000,
       silent: true,
-      itemStyle: { color },
+      itemStyle: { color, opacity: 0.55 },
       z: 1,
     });
     const searchedCells = cells?.searched_cells ?? [];
@@ -159,7 +159,7 @@ export function NeighborPlot({
       symbol: "rect",
       symbolSize: 8,
       data,
-      itemStyle: { color: fill, borderColor: palette.ink, borderWidth: 1.5 },
+      itemStyle: { color: fill, borderColor: palette.centroid, borderWidth: 1.5 },
       z: 2,
     });
     const series: object[] = cells
@@ -167,18 +167,18 @@ export function NeighborPlot({
           pointSeries(
             "points",
             xy.filter((p, i) => !inScannedCell(p, i)),
-            palette.point,
+            palette.vector,
           ),
-          pointSeries("scanned cells", xy.filter(inScannedCell), palette.ink2),
+          pointSeries("scanned cells", xy.filter(inScannedCell), palette.vectorScanned),
           // Hollow squares: every cell center. Filled on top: the centers of the scanned cells.
           centerSeries("cell center", centers, "transparent"),
           centerSeries(
             "scanned cell center",
             centers.filter((c) => c.scanned > 0),
-            palette.ink,
+            palette.centroid,
           ),
         ]
-      : [pointSeries("points", xy, palette.point)];
+      : [pointSeries("points", xy, palette.vector)];
     if (result) {
       const radius = result.exact.distances[result.exact.distances.length - 1] ?? 0;
       series.push({
@@ -187,16 +187,16 @@ export function NeighborPlot({
         data: circle(toPoint(result.query), radius),
         showSymbol: false,
         silent: true,
-        lineStyle: { color: palette.ink2, width: 1 },
+        lineStyle: { color: palette.sphere, width: 1, opacity: 0.8 },
         z: 2,
       });
       if (mode === "exact") {
         series.push({
-          name: "exact neighbor",
+          name: "true neighbor",
           type: "scatter",
-          data: markers(result.exact.ids, result.exact, "exact neighbor"),
-          symbolSize: 11,
-          itemStyle: ring(palette.series[0]),
+          data: markers(result.exact.ids, result.exact, "true neighbor"),
+          symbolSize: 9,
+          itemStyle: { color: palette.correct, borderColor: palette.surface, borderWidth: 1.5 },
           z: 3,
         });
       } else {
@@ -206,16 +206,16 @@ export function NeighborPlot({
             type: "scatter",
             data: markers(result.matched_ids, result.approx, "correct"),
             symbolSize: 9,
-            itemStyle: { color: palette.good, borderColor: palette.surface, borderWidth: 1.5 },
+            itemStyle: { color: palette.correct, borderColor: palette.surface, borderWidth: 1.5 },
             z: 4,
           },
           {
-            name: "incorrect",
+            name: "approx-only",
             type: "scatter",
             symbol: "diamond",
-            data: markers(result.incorrect_ids, result.approx, "incorrect: not a true neighbor"),
+            data: markers(result.incorrect_ids, result.approx, "approx-only: not a true neighbor"),
             symbolSize: 11,
-            itemStyle: { color: palette.critical, borderColor: palette.surface, borderWidth: 1.5 },
+            itemStyle: { color: palette.approxOnly, borderColor: palette.surface, borderWidth: 1.5 },
             z: 4,
           },
           {
@@ -223,7 +223,7 @@ export function NeighborPlot({
             type: "scatter",
             data: markers(result.missed_ids, result.exact, "missed: true neighbor not returned"),
             symbolSize: 12,
-            itemStyle: ring(palette.warning),
+            itemStyle: ring(palette.missed),
             z: 3,
           },
         );
@@ -235,15 +235,15 @@ export function NeighborPlot({
         data: [toPoint(result.query)],
         symbolSize: 16,
         silent: true,
-        itemStyle: { color: palette.ink },
+        itemStyle: { color: palette.query },
         z: 5,
       });
     }
 
     const legendNames =
       mode === "exact"
-        ? ["exact neighbor", "query"]
-        : ["correct", "incorrect", "missed", "query", ...(cells ? ["scanned cells", "cell center"] : [])];
+        ? ["true neighbor", "query"]
+        : ["correct", "approx-only", "missed", "query", ...(cells ? ["scanned cells", "cell center"] : [])];
     return {
       animation: false,
       backgroundColor: "transparent",

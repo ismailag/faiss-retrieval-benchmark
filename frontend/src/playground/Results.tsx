@@ -31,7 +31,7 @@ export function MetricsBar({ result, loading }: { result: SearchResponse; loadin
       </div>
       <div className="metric">
         <div className="label">
-          <span className="status incorrect">incorrect</span>
+          <span className="status approx-only">approx-only</span>
         </div>
         <div className="value">{result.incorrect_ids.length}</div>
       </div>
@@ -70,7 +70,7 @@ export function MetricsBar({ result, loading }: { result: SearchResponse; loadin
       </div>
       <p className="note" style={{ flexBasis: "100%", margin: 0 }}>
         Latency: one query on the server, median and min–max of {repeats} alternating repeats.
-        Not a benchmark: tiny 2-D searches are dominated by call overhead. Measured numbers are in
+        Not a benchmark: tiny 2-D and 3-D searches are dominated by call overhead. Measured numbers are in
         the Benchmarks tab.
         {cells &&
           ` IVF distances: every cell center (${cells.centroids.length}) plus every point in the ${cells.searched_cells.length} scanned cells.`}
@@ -123,7 +123,7 @@ export function NeighborTable({ result }: { result: SearchResponse }) {
                   ) : matched.has(approxId) ? (
                     <span className="status correct">correct</span>
                   ) : (
-                    <span className="status incorrect">incorrect</span>
+                    <span className="status approx-only">approx-only</span>
                   )}
                 </td>
               </tr>

@@ -1,30 +1,12 @@
+/* Colors are CSS custom properties written by applyTheme() in theme.ts, the one place that
+   defines them. This file only adds type, spacing and shape. */
 :root {
   color-scheme: dark;
-  --page: #0b0b0b;
-  --surface: #191919;
-  --surface-2: #222222;
-  --border: rgba(255, 255, 255, 0.1);
-  --ink: #efefef;
-  --ink-2: #9c9c9c;
-  --accent: #338ced;
-  --good: #0aac23;
-  --warning: #fbb315;
-  --critical: #dc3c3d;
-  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, monospace;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --page: #f9f9f9;
-    --surface: #ffffff;
-    --surface-2: #f2f2f2;
-    --border: rgba(11, 11, 11, 0.1);
-    --ink: #191919;
-    --ink-2: #666666;
-    --accent: #257de0;
-  }
+  --font: "Inter", "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, monospace;
+  --radius: 10px;
+  --radius-small: 6px;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 * {
@@ -33,15 +15,42 @@
 
 body {
   margin: 0;
-  background: var(--page);
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 600px at 15% -10%, rgba(100, 139, 255, 0.07), transparent 60%),
+    radial-gradient(900px 500px at 95% 10%, rgba(101, 223, 245, 0.04), transparent 60%),
+    var(--page);
   color: var(--ink);
-  font: 14px/1.45 var(--font);
+  font: 14px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
 }
 
 code,
 .mono {
   font-family: var(--mono);
-  font-size: 0.92em;
+  font-size: 0.9em;
+}
+
+:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  .tab,
+  .segmented button {
+    transition:
+      background-color 180ms var(--ease),
+      color 180ms var(--ease),
+      border-color 180ms var(--ease);
+  }
 }
 
 /* --- frame ----------------------------------------------------------------------------- */
@@ -49,27 +58,27 @@ code,
 .topbar {
   display: flex;
   align-items: center;
-  gap: 24px;
-  padding: 10px 20px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  gap: 28px;
+  padding: 14px 28px;
+  border-bottom: 1px solid var(--line);
 }
 
 .brand {
   font-family: var(--mono);
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .brand small {
-  color: var(--ink-2);
+  color: var(--ink-3);
+  font-family: var(--font);
   font-weight: 400;
-  margin-left: 8px;
+  margin-left: 10px;
 }
 
 .tabs {
   display: flex;
-  gap: 4px;
+  gap: 2px;
 }
 
 .tab {
@@ -77,8 +86,7 @@ code,
   background: none;
   color: var(--ink-2);
   padding: 6px 12px;
-  border-radius: 6px;
-  font: inherit;
+  border-radius: var(--radius-small);
   cursor: pointer;
 }
 
@@ -88,48 +96,51 @@ code,
 
 .tab[aria-selected="true"] {
   color: var(--ink);
-  border-color: var(--border);
-  background: var(--surface-2);
+  border-color: var(--line);
+  background: var(--surface);
 }
 
 .tab .tag {
   margin-left: 8px;
   font-family: var(--mono);
   font-size: 11px;
-  color: var(--ink-2);
+  color: var(--ink-3);
 }
 
 .status-pill {
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 12px;
-  color: var(--ink-2);
+  font-size: 11px;
+  color: var(--ink-3);
 }
 
 .banner {
-  margin: 16px 20px 0;
+  margin: 16px 28px 0;
   padding: 10px 14px;
-  border: 1px solid var(--critical);
-  border-radius: 8px;
-  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--missed) 55%, transparent);
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--missed) 8%, var(--surface));
 }
 
 .page {
-  padding: 16px 20px 32px;
+  padding: 20px 28px 40px;
+  max-width: 1720px;
+  margin: 0 auto;
 }
 
 .card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 14px 16px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px 18px;
 }
 
 .card h2,
 .card h3 {
   margin: 0 0 4px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: 0.01em;
 }
 
 .note {
@@ -166,20 +177,22 @@ code,
 .controls legend {
   font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--ink-2);
+  letter-spacing: 0.1em;
+  color: var(--ink-3);
   margin-bottom: 4px;
 }
 
 .control label {
   display: flex;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: 12px;
+  color: var(--ink-2);
 }
 
 .control output {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
+  color: var(--ink);
 }
 
 .control input[type="range"] {
@@ -189,39 +202,42 @@ code,
 
 .control input[type="number"] {
   width: 100%;
-  padding: 4px 6px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
+  padding: 4px 8px;
+  border-radius: var(--radius-small);
+  border: 1px solid var(--line-strong);
   background: var(--surface-2);
   color: var(--ink);
-  font: 13px var(--mono);
+  font: 12px var(--mono);
 }
 
 .metrics {
   display: flex;
   flex-wrap: wrap;
-  gap: 24px;
+  gap: 28px;
   align-items: flex-end;
 }
 
 .metric .label {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--ink-2);
 }
 
 .metric .value {
-  font-size: 22px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .metric .range {
-  font-size: 12px;
-  color: var(--ink-2);
+  font-size: 11px;
+  color: var(--ink-3);
   font-family: var(--mono);
 }
 
 .metric.hero .value {
-  font-size: 34px;
+  font-size: 32px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
 }
 
 .toolbar {
@@ -232,12 +248,11 @@ code,
 }
 
 .toolbar button {
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border: 1px solid var(--line);
+  background: transparent;
   color: var(--ink);
   padding: 5px 12px;
-  border-radius: 6px;
-  font: inherit;
+  border-radius: var(--radius-small);
   cursor: pointer;
 }
 
@@ -246,13 +261,13 @@ code,
 }
 
 .toolbar button:disabled {
-  color: var(--ink-2);
+  color: var(--ink-3);
   cursor: default;
 }
+
 .toolbar button[aria-selected="true"] {
   background: var(--surface-2);
-  border-color: var(--ink-2);
-  font-weight: 600;
+  border-color: var(--line-strong);
 }
 
 .panels {
@@ -273,22 +288,25 @@ code,
   aspect-ratio: 1 / 1;
   cursor: grab;
 }
+
 .plot3d:active {
   cursor: grabbing;
 }
+
 .plot3d canvas {
   display: block;
   width: 100%;
   height: 100%;
 }
+
 .tip3d {
   position: absolute;
   z-index: 2;
   pointer-events: none;
   white-space: pre-line;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
   color: var(--ink);
   font-size: 12px;
   padding: 4px 8px;
@@ -305,21 +323,31 @@ code,
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 12px;
 }
 
 th,
 td {
   text-align: right;
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--border);
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
+td {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
 th {
-  color: var(--ink-2);
+  color: var(--ink-3);
   font-weight: 500;
+  font-size: 11px;
+}
+
+tbody tr:hover {
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
 }
 
 th:first-child,
@@ -328,10 +356,16 @@ td.text {
   text-align: left;
 }
 
+td.text {
+  font-family: var(--font);
+  font-size: 12px;
+}
+
 .scroll {
   overflow-x: auto;
 }
 
+/* Status chips: the same shapes as the playground marks, never color alone. */
 .status {
   display: inline-flex;
   align-items: center;
@@ -340,28 +374,31 @@ td.text {
 
 .status::before {
   content: "";
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   display: inline-block;
+  flex: none;
 }
 
 .status.correct::before {
-  background: var(--good);
+  background: var(--correct);
   border-radius: 50%;
 }
 
-.status.incorrect::before {
-  background: var(--critical);
+.status.approx-only::before {
+  width: 7px;
+  height: 7px;
+  background: var(--approx-only);
   transform: rotate(45deg);
 }
 
 .status.missed::before {
-  border: 2px solid var(--warning);
+  border: 1.5px solid var(--missed);
   border-radius: 50%;
 }
 
 .status.empty::before {
-  border: 1px dashed var(--ink-2);
+  border: 1px dashed var(--ink-3);
 }
 
 /* --- dashboard ------------------------------------------------------------------------- */
@@ -387,8 +424,8 @@ td.text {
 
 .segmented {
   display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
   overflow: hidden;
 }
 
@@ -397,8 +434,12 @@ td.text {
   background: none;
   color: var(--ink-2);
   padding: 3px 10px;
-  font: 12px var(--mono);
+  font: 11px var(--mono);
   cursor: pointer;
+}
+
+.segmented button:hover {
+  color: var(--ink);
 }
 
 .segmented button[aria-pressed="true"] {
@@ -417,16 +458,17 @@ dl.setup {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 4px 16px;
-  margin: 8px 0 0;
-  font-size: 13px;
+  margin: 10px 0 0;
+  font-size: 12px;
 }
 
 dl.setup dt {
-  color: var(--ink-2);
+  color: var(--ink-3);
 }
 
 dl.setup dd {
   margin: 0;
+  color: var(--ink-2);
 }
 
 @media (max-width: 1000px) {

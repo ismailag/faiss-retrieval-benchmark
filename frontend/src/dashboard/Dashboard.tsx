@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { type BenchmarkResult, type Measured, type SearchCase, api } from "../api";
-import { usePalette } from "../theme";
+import { palette } from "../theme";
 import { useRequest } from "../useRequest";
 import { BarsChart, TradeoffChart, plain, setting } from "./charts";
 
@@ -100,7 +100,6 @@ function Published({ name }: { name: string }) {
 }
 
 function Loaded({ result }: { result: BenchmarkResult }) {
-  const palette = usePalette();
   const [latency, setLatency] = useState<LatencyKey>("p50");
   const env = result.environment;
   const d = result.dataset;

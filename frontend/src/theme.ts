@@ -1,59 +1,80 @@
-import { useEffect, useState } from "react";
-
 /**
- * Chart colors. Same validated palette as the README charts (src/vecbench/report.py):
- * series hues pass the all-pairs color-vision checks in both modes; status colors are fixed
- * and always shown with a shape and a text label, never alone.
+ * Every color of the web app, in one place: navy surfaces, text inks, the benchmark chart
+ * series and the playground's semantic colors. `applyTheme` writes them as CSS custom
+ * properties (`surface2` becomes `--surface-2`), so styles.css, the ECharts options and the
+ * WebGL shaders all read these values and none repeats a hex code.
+ *
+ * Chart series: the validated hues of the README charts (src/vecbench/report.py, dark mode);
+ * they pass the palette checks on the navy card surface as well. Semantic colors are always
+ * shown with a shape and a text label, never alone: correct = filled circle, missed = hollow
+ * ring, approx-only = diamond.
  */
 export interface Palette {
+  /** Page background. */
+  page: string;
+  /** Cards and the vector-space panels. */
   surface: string;
+  /** Raised controls, hovered rows, pressed toggles. */
+  surface2: string;
+  /** Thin borders and separators. */
+  line: string;
+  /** Borders that must stay visible (inputs, focused controls). */
+  lineStrong: string;
   ink: string;
   ink2: string;
+  ink3: string;
+  /** Interactive accents: sliders, focus rings, active toggles. */
+  accent: string;
+  /** Chart grid lines and axes. */
   grid: string;
   axis: string;
-  point: string;
   series: readonly [string, string, string];
-  good: string;
-  warning: string;
-  critical: string;
+  /** The query point. */
+  query: string;
+  /** Dataset vectors. */
+  vector: string;
+  /** Vectors in an IVF cell that the search scanned. */
+  vectorScanned: string;
+  /** In both result lists (and every true neighbor in the exact view). */
+  correct: string;
+  /** A true neighbor that the approximate search did not return. */
+  missed: string;
+  /** Returned by the approximate search, but not a true neighbor. */
+  approxOnly: string;
+  /** The search sphere (3-D) or circle (2-D). */
+  sphere: string;
+  /** IVF cell centers. */
+  centroid: string;
 }
 
-const DARK: Palette = {
-  surface: "#191919",
-  ink: "#efefef",
-  ink2: "#9c9c9c",
-  grid: "#303030",
-  axis: "#474747",
-  point: "rgba(156, 156, 156, 0.35)",
+export const palette: Palette = {
+  page: "#050d1b",
+  surface: "#0a1528",
+  surface2: "#12203a",
+  line: "rgba(148, 172, 224, 0.12)",
+  lineStrong: "rgba(148, 172, 224, 0.24)",
+  ink: "#e6ecf7",
+  ink2: "#8e9dba",
+  ink3: "#5d6d8e",
+  accent: "#65dff5",
+  grid: "#16243d",
+  axis: "#2a3a58",
   series: ["#338ced", "#e76624", "#00a888"],
-  good: "#0aac23",
-  warning: "#fbb315",
-  critical: "#dc3c3d",
+  query: "#fff4dc",
+  vector: "#648bff",
+  vectorScanned: "#a9bcff",
+  correct: "#5debb2",
+  missed: "#ff6868",
+  approxOnly: "#ffcf60",
+  sphere: "#65dff5",
+  centroid: "#c7d2ec",
 };
 
-const LIGHT: Palette = {
-  surface: "#ffffff",
-  ink: "#191919",
-  ink2: "#666666",
-  grid: "#e7e7e7",
-  axis: "#c2c2c2",
-  point: "rgba(102, 102, 102, 0.3)",
-  series: ["#257de0", "#f47230", "#00b894"],
-  good: "#0aac23",
-  warning: "#fbb315",
-  critical: "#dc3c3d",
-};
-
-const LIGHT_QUERY = "(prefers-color-scheme: light)";
-
-/** The palette for the viewer's color scheme, updated when the OS setting changes. */
-export function usePalette(): Palette {
-  const [light, setLight] = useState(() => window.matchMedia(LIGHT_QUERY).matches);
-  useEffect(() => {
-    const media = window.matchMedia(LIGHT_QUERY);
-    const update = () => setLight(media.matches);
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-  return light ? LIGHT : DARK;
+/** Write every color as a CSS custom property on the root element. */
+export function applyTheme(root: HTMLElement): void {
+  for (const [name, value] of Object.entries(palette)) {
+    if (typeof value !== "string") continue;
+    const property = name.replace(/[A-Z0-9]/g, (c) => `-${c.toLowerCase()}`);
+    root.style.setProperty(`--${property}`, value);
+  }
 }
