@@ -6,6 +6,7 @@ import {
   PerspectiveCamera,
   Quaternion,
   Scene,
+  Spherical,
   TOUCH,
   Vector3,
   WebGLRenderer,
@@ -21,6 +22,7 @@ import {
   describeCell,
   describePoint,
   encode,
+  isStale,
   vec3,
 } from "./encoding";
 import {
@@ -33,6 +35,7 @@ import {
   SphereLayer,
   type ViewScale,
 } from "./layers";
+import { Fader, Tween, easeInOut } from "./motion";
 import { dragTo, niceStep, pick, project, rayPlane, ticks } from "./picking";
 
 /**
@@ -58,6 +61,15 @@ const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 400;
 /** Tick labels stay out of this corner, where the axis indicator sits. */
 const CORNER_PX = 72;
+/** Transition lengths, in milliseconds. */
+const FADE_MS = 260;
+const RADIUS_MS = 300;
+const STALE_MS = 160;
+const HOVER_MS = 150;
+const GLIDE_MS = 380;
+/** The query's halo breathes once in this many milliseconds, drawn at about 30 frames a second. */
+const BREATH_MS = 2800;
+const BREATH_FRAME_MS = 33;
 
 interface Bounds {
   /** Mean of the points: the orbit center in 3-D. */
@@ -94,16 +106,33 @@ interface View {
   marks: MarkLayer;
   hover: MarkLayer;
   links: LineLayer;
-  sphere: SphereLayer;
+  sphereLayer: SphereLayer;
   query: QueryLayer;
   drop: LineLayer;
   grid: GridLayer;
   encoding: Encoding | null;
+  markFader: Fader<MarkEntry>;
+  linkFader: Fader<LinkEntry>;
+  radius: Tween;
+  sphereAlpha: Tween;
+  /** The last search region drawn; kept while it fades out. */
+  sphere: { center: Vec3; radius: number } | null;
   markPositions: Float32Array;
   rect: { x: number; y: number; width: number; height: number };
   cloudXY: Float32Array;
   markXY: Float32Array;
   projected: boolean;
+}
+
+interface MarkEntry extends MarkItem {
+  key: string;
+}
+
+interface LinkEntry {
+  key: string;
+  from: Vec3;
+  to: Vec3;
+  color: string;
 }
 
 interface Drag {
@@ -136,13 +165,6 @@ function computeBounds(points: number[][]): Bounds {
   return { center, middle, radius: radius || 1, min, max };
 }
 
-function sameQuery(a: readonly number[], b: readonly number[]): boolean {
-  return (
-    a.length === b.length &&
-    a.every((v, i) => Math.abs(v - (b[i] ?? Number.NaN)) <= 1e-9 * Math.max(1, Math.abs(v)))
-  );
-}
-
 /** Reuse or add `count` spans in `parent`, and hide the rest. */
 function spans(parent: HTMLElement, className: string, count: number): HTMLElement[] {
   const all = [...parent.querySelectorAll<HTMLElement>(`span.${className}`)];
@@ -169,6 +191,7 @@ export class Engine {
   private points: PointsResponse | null = null;
   private positions: BufferAttribute | null = null;
   private result: SearchResponse | undefined;
+  private pending = false;
   private requested: number[] = [];
   private hidden: ReadonlySet<Toggle> = new Set();
   private live: Vec3 | null = null;
@@ -184,6 +207,14 @@ export class Engine {
   /** Orthographic: the world half-height shown at zoom 1. */
   private half = 1;
   private placed = false;
+  /** The reader asked the system for reduced motion: every transition snaps. */
+  private reduced = false;
+  private readonly staleAlpha = new Tween([1], STALE_MS);
+  private readonly hover = new Tween([0], HOVER_MS);
+  /** A camera glide: target x, y, z, distance, polar angle, azimuth, zoom. */
+  private glide: Tween | null = null;
+  private layersDirty = true;
+  private lastBreath = 0;
   private visible = true;
   private dirty = true;
   private hoverDirty = false;
@@ -216,6 +247,16 @@ export class Engine {
     this.cleanup.push(() => canvas.removeEventListener("webglcontextlost", lost));
 
     this.views = (["exact", "approx"] as const).map((mode) => this.createView(mode, elements[mode]));
+
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onMotion = () => {
+      this.reduced = motion.matches;
+      for (const view of this.views) view.controls.enableDamping = !this.reduced;
+      this.dirty = true;
+    };
+    onMotion();
+    motion.addEventListener("change", onMotion);
+    this.cleanup.push(() => motion.removeEventListener("change", onMotion));
 
     const resize = new ResizeObserver(() => this.measure());
     resize.observe(stage);
@@ -271,11 +312,16 @@ export class Engine {
       marks: new MarkLayer(5),
       hover: new MarkLayer(7),
       links: new LineLayer(4),
-      sphere: new SphereLayer(this.flat),
+      sphereLayer: new SphereLayer(this.flat),
       query: new QueryLayer(),
       drop: new LineLayer(6),
       grid: new GridLayer(this.flat),
       encoding: null,
+      markFader: new Fader<MarkEntry>(FADE_MS),
+      linkFader: new Fader<LinkEntry>(FADE_MS),
+      radius: new Tween([0], RADIUS_MS),
+      sphereAlpha: new Tween([0], FADE_MS),
+      sphere: null,
       markPositions: new Float32Array(0),
       rect: { x: 0, y: 0, width: 1, height: 1 },
       cloudXY: new Float32Array(0),
@@ -284,7 +330,7 @@ export class Engine {
     };
     scene.add(
       view.grid.object,
-      ...view.sphere.objects,
+      ...view.sphereLayer.objects,
       view.links.object,
       view.marks.object,
       view.drop.object,
@@ -348,8 +394,14 @@ export class Engine {
     this.applyResult();
   }
 
-  setResult(result: SearchResponse | undefined, query: number[], hidden: ReadonlySet<Toggle>): void {
+  setResult(
+    result: SearchResponse | undefined,
+    pending: boolean,
+    query: number[],
+    hidden: ReadonlySet<Toggle>,
+  ): void {
     this.result = result;
+    this.pending = pending;
     this.requested = query;
     this.hidden = hidden;
     this.applyResult();
@@ -361,43 +413,96 @@ export class Engine {
     return b ? b.min[1] - b.radius * 0.08 : 0;
   }
 
-  /** True while the drawn result does not belong to the query on screen. */
   private get stale(): boolean {
-    return !this.result || this.drag !== null || !sameQuery(this.result.query, this.requested);
+    return isStale({
+      result: this.result,
+      pending: this.pending,
+      dragging: this.drag !== null,
+      query: this.requested,
+    });
   }
 
   private applyResult(): void {
     const points = this.points;
-    const alpha = this.stale ? STALE_ALPHA : 1;
+    const now = performance.now();
+    // During a drag the result cannot change; anything that does (the stale dimming) snaps.
+    const snap = this.reduced || this.drag !== null;
+    this.staleAlpha.set([this.stale ? STALE_ALPHA : 1], now, this.reduced);
     for (const view of this.views) {
       const encoding = points && this.result ? encode(view.mode, points, this.result, this.hidden) : null;
       view.encoding = encoding;
       view.cloud?.setScanned(encoding?.scanned ?? null);
-      const marks: MarkItem[] = (encoding?.marks ?? []).map((m) => ({
+      const marks: MarkEntry[] = (encoding?.marks ?? []).map((m) => ({
+        key: m.key,
         position: m.position,
         color: m.color,
         shape: m.shape,
         // Unscanned cell centers stay in the background: there are many of them.
-        alpha: m.category === "cell" ? alpha * 0.6 : alpha,
+        alpha: m.category === "cell" ? 0.6 : 1,
         size: m.category.startsWith("cell") ? CELL_SIZE : MARK_SIZE,
       }));
-      view.marks.set(marks);
+      view.markFader.set(marks, now, snap);
       view.markPositions = Float32Array.from(marks.flatMap((m) => [...m.position]));
       view.markXY = new Float32Array(marks.length * 2);
       const colorOf = new Map(encoding?.marks.map((m) => [m.id, m.color]) ?? []);
-      view.links.set(
+      view.linkFader.set(
         (encoding?.links ?? []).map((link) => ({
+          key: link.key,
           from: link.from,
           to: link.to,
           color: colorOf.get(link.id) ?? palette.correct,
-          alpha: [0.1 * alpha, 0.55 * alpha] as [number, number],
         })),
+        now,
+        snap,
       );
-      view.sphere.set(encoding?.sphere ?? null, alpha);
+      // The center never moves through space; only the radius eases between two results.
+      const sphere = encoding?.sphere ?? null;
+      if (sphere) {
+        view.radius.set([sphere.radius], now, snap || view.sphere === null);
+        view.sphere = sphere;
+      }
+      view.sphereAlpha.set([sphere ? 1 : 0], now, snap);
       view.projected = false;
     }
+    this.layersDirty = true;
     this.hoverDirty = true;
     this.dirty = true;
+  }
+
+  /** Advance the transitions and rewrite the layers they change; true while any runs. */
+  private animate(now: number): boolean {
+    const stale = this.staleAlpha.value(now)[0] ?? 1;
+    let busy = this.staleAlpha.busy(now) || this.hover.busy(now);
+    for (const view of this.views) {
+      const moving =
+        view.markFader.busy(now) ||
+        view.linkFader.busy(now) ||
+        view.radius.busy(now) ||
+        view.sphereAlpha.busy(now);
+      if (!moving && !busy && !this.layersDirty) continue;
+      view.marks.set(
+        view.markFader.frame(now).map(({ item, alpha }) => ({ ...item, alpha: item.alpha * alpha * stale })),
+      );
+      view.links.set(
+        view.linkFader.frame(now).map(({ item, alpha, progress }) => ({
+          from: item.from,
+          // A new line grows out of the query towards its neighbor.
+          to: [
+            item.from[0] + (item.to[0] - item.from[0]) * progress,
+            item.from[1] + (item.to[1] - item.from[1]) * progress,
+            item.from[2] + (item.to[2] - item.from[2]) * progress,
+          ],
+          color: item.color,
+          alpha: [0.1 * alpha * stale, 0.55 * alpha * stale],
+        })),
+      );
+      const shownAlpha = view.sphereAlpha.value(now)[0] ?? 0;
+      const sphere = view.sphere && shownAlpha > 0 ? { center: view.sphere.center, radius: view.radius.value(now)[0] ?? 0 } : null;
+      view.sphereLayer.set(sphere, shownAlpha * stale);
+      busy ||= moving;
+    }
+    this.layersDirty = false;
+    return busy;
   }
 
   /** The query as drawn: the dragged position, or the requested one. */
@@ -430,23 +535,58 @@ export class Engine {
     camera.updateProjectionMatrix();
   }
 
+  /** The camera as numbers a glide can ease: target x, y, z, distance, polar angle, azimuth, zoom. */
+  private cameraState(): number[] {
+    const offset = new Spherical().setFromVector3(this.camera.position.clone().sub(this.target));
+    const zoom = this.camera instanceof OrthographicCamera ? this.camera.zoom : 1;
+    return [this.target.x, this.target.y, this.target.z, offset.radius, offset.phi, offset.theta, zoom];
+  }
+
+  private applyCameraState(state: number[]): void {
+    const [tx = 0, ty = 0, tz = 0, radius = 1, phi = 0, theta = 0, zoom = 1] = state;
+    this.target.set(tx, ty, tz);
+    this.camera.position.setFromSpherical(new Spherical(radius, phi, theta)).add(this.target);
+    if (this.camera instanceof OrthographicCamera) {
+      this.camera.zoom = zoom;
+      this.camera.updateProjectionMatrix();
+    }
+    for (const view of this.views) view.controls.update();
+    this.dirty = true;
+  }
+
+  /** Glide (or, with reduced motion, jump) to a camera target, position and zoom. */
+  private glideTo(target: Vector3, position: Vector3, zoom: number): void {
+    // Drop any orbit momentum first, so the glide does not fight it.
+    for (const view of this.views) {
+      view.controls.enableDamping = false;
+      view.controls.update();
+      view.controls.enableDamping = !this.reduced;
+    }
+    const from = this.cameraState();
+    const offset = new Spherical().setFromVector3(position.clone().sub(target));
+    // Turn the short way round.
+    const turn = offset.theta - (from[5] ?? 0);
+    const theta = (from[5] ?? 0) + Math.atan2(Math.sin(turn), Math.cos(turn));
+    const to = [target.x, target.y, target.z, offset.radius, offset.phi, theta, zoom];
+    this.zoomGoal = null;
+    const now = performance.now();
+    this.glide = new Tween(from, GLIDE_MS, easeInOut);
+    this.glide.set(to, now, this.reduced);
+    this.applyCameraState(this.glide.value(now));
+    if (!this.glide.busy(now)) this.glide = null;
+  }
+
   /** Back to the starting view. */
   reset(): void {
     const b = this.bounds;
     if (!b) return;
     if (this.camera instanceof OrthographicCamera) {
-      this.target.set(b.middle[0], b.middle[1], 0);
-      this.camera.position.set(b.middle[0], b.middle[1], b.radius * 10);
-      this.camera.zoom = 1;
-      this.camera.updateProjectionMatrix();
+      const target = new Vector3(b.middle[0], b.middle[1], 0);
+      this.glideTo(target, target.clone().setZ(b.radius * 10), 1);
     } else {
-      this.target.set(...b.center);
-      this.camera.position.copy(this.target).addScaledVector(HOME_DIRECTION, b.radius * HOME_DISTANCE);
+      const target = new Vector3(...b.center);
+      this.glideTo(target, target.clone().addScaledVector(HOME_DIRECTION, b.radius * HOME_DISTANCE), 1);
     }
-    this.camera.lookAt(this.target);
-    this.zoomGoal = null;
-    for (const view of this.views) view.controls.update();
-    this.dirty = true;
   }
 
   /** Center the view on the query and frame its search region. */
@@ -455,27 +595,22 @@ export class Engine {
     const b = this.bounds;
     if (!q || !b) return;
     const radius = this.stale ? 0 : (this.views[0]?.encoding?.sphere?.radius ?? 0);
+    const target = new Vector3(...q);
     if (this.camera instanceof OrthographicCamera) {
-      const shift = new Vector3(q[0], q[1], 0).sub(this.target);
-      this.target.add(shift);
-      this.camera.position.add(shift);
       const wanted = Math.max(radius * 2.6, b.radius * 0.03);
-      this.camera.zoom = MathUtils.clamp(this.half / wanted, MIN_ZOOM, MAX_ZOOM);
-      this.camera.updateProjectionMatrix();
+      const zoom = MathUtils.clamp(this.half / wanted, MIN_ZOOM, MAX_ZOOM);
+      this.glideTo(target, target.clone().setZ(this.camera.position.z), zoom);
     } else {
       const direction = this.camera.position.clone().sub(this.target).normalize();
       const distance = Math.max(radius * 3.4, b.radius * 0.15);
-      this.target.set(...q);
-      this.camera.position.copy(this.target).addScaledVector(direction, distance);
+      this.glideTo(target, target.clone().addScaledVector(direction, distance), 1);
     }
-    this.zoomGoal = null;
-    for (const view of this.views) view.controls.update();
-    this.dirty = true;
   }
 
   private onWheel(view: View, event: WheelEvent): void {
     event.preventDefault();
     event.stopImmediatePropagation();
+    this.glide = null;
     const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1;
     const factor = Math.exp(event.deltaY * scale * 0.0012);
     if (this.camera instanceof OrthographicCamera) {
@@ -494,7 +629,7 @@ export class Engine {
   private stepZoom(dt: number): void {
     const goal = this.zoomGoal;
     if (goal === null) return;
-    const k = 1 - Math.exp(-dt / ZOOM_TIME);
+    const k = this.reduced ? 1 : 1 - Math.exp(-dt / ZOOM_TIME);
     if (this.camera instanceof OrthographicCamera) {
       const camera = this.camera;
       const next = camera.zoom + (goal - camera.zoom) * k;
@@ -543,6 +678,7 @@ export class Engine {
   private onDown(view: View, event: PointerEvent): void {
     const [x, y] = this.local(view, event);
     this.pressed = null;
+    this.glide = null;
     if (event.button === 0 && this.queryDistance(view, x, y) <= QUERY_GRAB_PX) {
       const start = this.queryPosition;
       if (!start) return;
@@ -685,6 +821,16 @@ export class Engine {
       if (view.controls.update(dt)) this.dirty = true;
     }
     this.stepZoom(dt);
+    if (this.glide) {
+      this.applyCameraState(this.glide.value(time));
+      if (!this.glide.busy(time)) this.glide = null;
+    }
+    if (this.animate(time)) this.dirty = true;
+    // The breathing halo needs few frames: it is slow.
+    if (!this.reduced && this.queryPosition && time - this.lastBreath >= BREATH_FRAME_MS) {
+      this.lastBreath = time;
+      this.dirty = true;
+    }
     if (this.dirty) {
       for (const view of this.views) view.projected = false;
       this.hoverDirty = true;
@@ -747,6 +893,7 @@ export class Engine {
     if (key !== this.hoverKey || (overQuery ? 1 : 0) !== this.queryHover) {
       this.hoverKey = key;
       this.queryHover = overQuery ? 1 : 0;
+      this.hover.set([this.queryHover], performance.now(), this.reduced);
       for (const view of this.views) {
         view.hover.set(at ? [{ position: at, color: palette.query, shape: "hover", alpha: 0.85, size: 22 }] : []);
       }
@@ -782,6 +929,8 @@ export class Engine {
   }
 
   private render(): void {
+    const now = performance.now();
+    const pulse = this.reduced ? 0 : 0.5 + 0.5 * Math.sin((now / BREATH_MS) * Math.PI * 2);
     const q = this.queryPosition;
     const level = this.floorLevel;
     const dropping = !this.flat && q !== null && (this.drag !== null || this.queryHover > 0);
@@ -803,7 +952,7 @@ export class Engine {
       view.marks.setScale(scale);
       view.hover.setScale(scale);
       view.query.setScale(scale);
-      view.query.set(q, this.queryHover, 0);
+      view.query.set(q, this.hover.value(now)[0] ?? 0, pulse);
       view.drop.set(
         dropping && q
           ? [{ from: q, to: [q[0], level, q[2]], color: palette.query, alpha: [0.55, 0.08] }]
@@ -891,7 +1040,7 @@ export class Engine {
       view.marks.dispose();
       view.hover.dispose();
       view.links.dispose();
-      view.sphere.dispose();
+      view.sphereLayer.dispose();
       view.query.dispose();
       view.drop.dispose();
       view.grid.dispose();

@@ -13,6 +13,8 @@ export interface VectorSpaceProps {
   dim: 2 | 3;
   points: PointsResponse;
   result: SearchResponse | undefined;
+  /** The drawn result belongs to an earlier request (other query or parameters); it dims. */
+  pending: boolean;
   /** The query the playground asked for; the result may still belong to an earlier one. */
   query: number[];
   /** The approximate index's FAISS class and parameters, for the right view's title. */
@@ -45,7 +47,16 @@ function Axes({ refTo }: { refTo: (element: SVGSVGElement | null) => void }) {
   );
 }
 
-export default function VectorSpace({ dim, points, result, query, approx, hidden, onQuery }: VectorSpaceProps) {
+export default function VectorSpace({
+  dim,
+  points,
+  result,
+  pending,
+  query,
+  approx,
+  hidden,
+  onQuery,
+}: VectorSpaceProps) {
   const stage = useRef<HTMLDivElement | null>(null);
   const parts = useRef<Record<Mode, Partial<ViewElements>>>({ exact: {}, approx: {} });
   const engine = useRef<Engine | null>(null);
@@ -82,7 +93,10 @@ export default function VectorSpace({ dim, points, result, query, approx, hidden
   }, [dim]);
 
   useEffect(() => engine.current?.setPoints(points), [points]);
-  useEffect(() => engine.current?.setResult(result, query, hidden), [result, query, hidden]);
+  useEffect(
+    () => engine.current?.setResult(result, pending, query, hidden),
+    [result, pending, query, hidden],
+  );
 
   if (failure) {
     return (

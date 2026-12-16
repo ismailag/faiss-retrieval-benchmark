@@ -54,11 +54,8 @@ export function Playground({ config }: { config: ConfigResponse }) {
   const points = useRequest(datasetKey, (signal) => api.points(dataset, signal), 200);
 
   const searchBody: SearchRequest = { dataset, query, k: params.k, ...approxRequest(params) };
-  const search = useRequest(
-    `${datasetKey}|${JSON.stringify({ ...searchBody, dataset: undefined })}`,
-    (signal) => api.search(searchBody, signal),
-    120,
-  );
+  const searchKey = `${datasetKey}|${JSON.stringify({ ...searchBody, dataset: undefined })}`;
+  const search = useRequest(searchKey, (signal) => api.search(searchBody, signal), 120);
   // Draw a search result only on the points it was computed for (the key includes the
   // dimension), and only for the index the right panel names.
   const result =
@@ -96,6 +93,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
               dim={params.dim}
               points={shown}
               result={result}
+              pending={search.dataKey !== searchKey}
               query={query}
               approx={approxLabel(params)}
               hidden={NOTHING_HIDDEN}

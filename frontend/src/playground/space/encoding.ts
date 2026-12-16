@@ -177,3 +177,18 @@ export function describeCell(result: SearchResponse, cell: number): string[] {
     order > 0 ? `scanned, ${ordinal(order)} nearest to the query` : "not scanned",
   ];
 }
+
+/**
+ * True while the drawn result does not answer what the screen shows: no result yet, a newer
+ * request (other parameters) still running, the query being dragged, or another query.
+ */
+export function isStale(state: {
+  result: SearchResponse | undefined;
+  pending: boolean;
+  dragging: boolean;
+  query: readonly number[];
+}): boolean {
+  const { result, pending, dragging, query } = state;
+  if (!result || pending || dragging || result.query.length !== query.length) return true;
+  return result.query.some((v, i) => Math.abs(v - (query[i] ?? Number.NaN)) > 1e-9 * Math.max(1, Math.abs(v)));
+}

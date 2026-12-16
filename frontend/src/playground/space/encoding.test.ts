@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PointsResponse, SearchResponse } from "../../api";
 import { palette } from "../../theme";
-import { type Toggle, describeCell, describePoint, encode, ordinal } from "./encoding";
+import { type Toggle, describeCell, describePoint, encode, isStale, ordinal } from "./encoding";
 
 // Six 3-D points and one IVF search with k = 3. The FAISS distances are deliberately not the
 // geometric ones, so a test can tell which source a value came from.
@@ -212,5 +212,21 @@ describe("ordinal", () => {
       "101st",
       "111th",
     ]);
+  });
+});
+
+describe("isStale", () => {
+  const fresh = { result: RESULT, pending: false, dragging: false, query: [0.1, 0.2, 0.3] };
+
+  it("is fresh only when the result answers the shown query and parameters", () => {
+    expect(isStale(fresh)).toBe(false);
+  });
+
+  it("is stale without a result, while a newer request runs, during a drag, or for another query", () => {
+    expect(isStale({ ...fresh, result: undefined })).toBe(true);
+    expect(isStale({ ...fresh, pending: true })).toBe(true);
+    expect(isStale({ ...fresh, dragging: true })).toBe(true);
+    expect(isStale({ ...fresh, query: [0.1, 0.2, 0.31] })).toBe(true);
+    expect(isStale({ ...fresh, query: [0.1, 0.2] })).toBe(true);
   });
 });
