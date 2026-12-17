@@ -153,6 +153,74 @@ def test_ivf_compare_is_deterministic() -> None:
     assert (first.approx, first.cells) == (second.approx, second.cells)
 
 
+# --- 3-D ------------------------------------------------------------------------------------
+
+SPEC_3D = PlaygroundDataset(seed=7, n_points=2000, n_clusters=8, spread=0.15, dim=3)
+GRID_3D = [(x, y, z) for x in (-0.6, 0.0, 0.6) for y in (-0.6, 0.0, 0.6) for z in (-0.6, 0.0, 0.6)]
+
+
+def test_generate_3d_points() -> None:
+    first, second = generate(SPEC_3D), generate(SPEC_3D)
+
+    assert first.base.shape == (2000, 3)
+    assert np.array_equal(first.base, second.base)
+
+
+def test_exact_neighbors_match_numpy_brute_force_in_3d() -> None:
+    query = (0.1, -0.2, 0.3)
+    base = generate(SPEC_3D).base.astype(np.float64)
+    dist = np.linalg.norm(base - np.array(query), axis=1)
+    expected = np.argsort(dist, kind="stable")[:10]
+
+    result = compare(SPEC_3D, query, k=10, approx=hnsw(STRONG, 50))
+
+    assert result.exact.ids == expected.tolist()
+    np.testing.assert_allclose(result.exact.distances, dist[expected], rtol=1e-5, atol=1e-6)
+    assert result.recall == 1.0
+
+
+def test_weak_graph_misses_neighbors_in_3d() -> None:
+    results = [compare(SPEC_3D, q, k=10, approx=hnsw(WEAK, 10)) for q in GRID_3D]
+
+    assert any(r.missed_ids for r in results)
+    for r in results:
+        assert set(r.missed_ids) == set(r.exact.ids) - set(r.approx.ids)
+
+
+def test_ivf_cells_and_scanned_points_in_3d() -> None:
+    query = (0.2, -0.3, 0.1)
+    base = generate(SPEC_3D).base.astype(np.float64)
+
+    r = compare(SPEC_3D, query, k=10, approx=ivf(32, 2))
+
+    assert r.cells is not None
+    centers = np.array(r.cells.centroids)
+    assert centers.shape == (32, 3)
+    nearest = np.argsort(np.linalg.norm(centers - np.array(query), axis=1), kind="stable")
+    assert r.cells.searched_cells == nearest[:2].tolist()
+    scanned = np.flatnonzero(np.isin(r.cells.cell_of_point, r.cells.searched_cells))
+    dist = np.linalg.norm(base[scanned] - np.array(query), axis=1)
+    assert sorted(r.approx.ids) == sorted(scanned[np.argsort(dist, kind="stable")[:10]].tolist())
+
+
+@pytest.mark.parametrize(
+    ("spec", "query"),
+    [(SPEC, (0.0, 0.0, 0.0)), (SPEC_3D, (0.0, 0.0)), (SPEC_3D, (0.0, 0.0, 0.0, 0.0))],
+    ids=["3-d-query-on-2-d", "2-d-query-on-3-d", "4-d-query-on-3-d"],
+)
+def test_compare_rejects_a_query_of_another_dimension(
+    spec: PlaygroundDataset, query: tuple[float, ...]
+) -> None:
+    with pytest.raises(ValueError, match=f"{len(query)} coordinates"):
+        compare(spec, query, k=5, approx=hnsw(STRONG, 20))
+
+
+@pytest.mark.parametrize("dim", [1, 4])
+def test_dataset_rejects_an_unsupported_dimension(dim: int) -> None:
+    with pytest.raises(ValueError, match="dim"):
+        PlaygroundDataset(seed=1, n_points=200, n_clusters=2, spread=0.1, dim=dim)
+
+
 # --- invalid input and limits ----------------------------------------------------------------
 
 

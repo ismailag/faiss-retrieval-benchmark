@@ -2,6 +2,7 @@ import type { components } from "./api-schema.gen";
 
 type Schemas = components["schemas"];
 export type BenchmarkResult = Schemas["BenchmarkResult"];
+export type BenchmarkSummary = Schemas["BenchmarkSummary"];
 export type ConfigResponse = Schemas["ConfigResponse"];
 export type DatasetParams = Schemas["DatasetParams"];
 export type HealthResponse = Schemas["HealthResponse"];
@@ -45,7 +46,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<HealthResponse>("/api/health"),
   config: () => request<ConfigResponse>("/api/playground/config"),
-  benchmark: () => request<BenchmarkResult>("/api/benchmark"),
+  benchmarks: () => request<BenchmarkSummary[]>("/api/benchmarks"),
+  benchmark: (name: string, signal: AbortSignal) =>
+    request<BenchmarkResult>(`/api/benchmarks/${encodeURIComponent(name)}`, { signal }),
   points: (dataset: DatasetParams, signal: AbortSignal) =>
     request<PointsResponse>(
       `/api/playground/points?${new URLSearchParams(

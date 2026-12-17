@@ -1,4 +1,4 @@
-"""HTTP API for the 2-D playground and the published benchmark result.
+"""HTTP API for the 2-D and 3-D playground and the published benchmark results.
 
 Handlers are plain ``def`` functions, so FastAPI runs the CPU-bound FAISS work in its thread
 pool instead of on the event loop. Each playground request builds its own indexes from a seed;
@@ -21,9 +21,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from vecbench import playground
-from vecbench.bench import BenchmarkResult, load_result
+from vecbench.bench import PUBLICATIONS, BenchmarkResult, Publication, load_result
 from vecbench.playground import (
     DEFAULTS,
+    DIMENSIONS,
     LIMITS,
     MIN_POINTS_PER_CELL,
     TIMING_REPEATS,
@@ -35,7 +36,7 @@ from vecbench.search import HnswParams, IvfParams
 
 logger = logging.getLogger(__name__)
 
-RERUN_HINT = "Run `uv run vecbench bench --preset full --report` to create it."
+RERUN_HINT = "Run `uv run vecbench bench --published --report` to create it."
 
 
 def _use_one_faiss_thread() -> int:
@@ -59,6 +60,14 @@ FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 class DatasetParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    # An integer range, not Literal[2, 3]: query strings arrive as text, and Literal does not
+    # convert "3" to 3.
+    dim: int = Field(
+        default=2,
+        ge=min(DIMENSIONS),
+        le=max(DIMENSIONS),
+        description="Coordinates per point and query.",
+    )
     seed: int = Field(ge=0, le=2**32 - 1)
     n_points: int = _bounded("n_points")
     n_clusters: int = _bounded("n_clusters")
@@ -84,7 +93,11 @@ class SearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     dataset: DatasetParams
-    query: tuple[FiniteFloat, FiniteFloat]
+    query: list[FiniteFloat] = Field(
+        min_length=min(DIMENSIONS),
+        max_length=max(DIMENSIONS),
+        description="One coordinate per dimension of the dataset.",
+    )
     k: int = _bounded("k")
     hnsw: HnswSearchParams | None = None
     ivf: IvfSearchParams | None = None
@@ -93,6 +106,8 @@ class SearchRequest(BaseModel):
     def _one_valid_index(self) -> Self:
         if (self.hnsw is None) == (self.ivf is None):
             raise ValueError("set exactly one of hnsw and ivf")
+        if len(self.query) != self.dataset.dim:
+            raise ValueError(f"query must have {self.dataset.dim} coordinates (dataset.dim)")
         if self.hnsw is not None and self.hnsw.ef_search < self.k:
             raise ValueError("hnsw.ef_search must be >= k (FAISS returns missing ids otherwise)")
         if self.ivf is not None:
@@ -123,7 +138,9 @@ class NeighborsOut(BaseModel):
 
 
 class IvfCellsOut(BaseModel):
-    centroids: list[tuple[float, float]] = Field(description="Cell centers, by cell id.")
+    centroids: list[list[float]] = Field(
+        description="Cell centers, by cell id, with one coordinate per dimension."
+    )
     cell_of_point: list[int] = Field(description="The cell that holds each point.")
     searched_cells: list[int] = Field(
         description="The nprobe cells the search scanned, nearest first."
@@ -148,7 +165,7 @@ class SearchTiming(BaseModel):
 class SearchResponse(BaseModel):
     metric: Literal["l2"]
     k: int
-    query: tuple[float, float]
+    query: list[float]
     approx_index: Literal["hnsw", "ivf"]
     exact: NeighborsOut
     approx: NeighborsOut = Field(
@@ -170,7 +187,7 @@ class SearchResponse(BaseModel):
 
 
 class PointsResponse(BaseModel):
-    points: list[tuple[float, float]]
+    points: list[list[float]] = Field(description="One coordinate per dimension per point.")
     cluster_ids: list[int]
 
 
@@ -187,6 +204,30 @@ class ConfigResponse(BaseModel):
     min_points_per_cell: int = Field(
         description="IVF needs nlist x this <= n_points (FAISS k-means training points)."
     )
+    dimensions: list[int] = Field(description="The values dataset.dim accepts.")
+
+
+class BenchmarkSummary(BaseModel):
+    name: str = Field(description="The published preset; GET /api/benchmarks/{name} serves it.")
+    status: Literal["ok", "missing", "invalid"]
+    dataset: str | None = Field(description="What the run used; null unless status is ok.")
+
+
+class _InvalidResultError(Exception):
+    pass
+
+
+def _read(results_dir: Path, publication: Publication) -> BenchmarkResult:
+    """Load a published result. Raises FileNotFoundError or _InvalidResultError."""
+    try:
+        result = load_result(results_dir / publication.result_file)
+    except (ValidationError, json.JSONDecodeError) as error:
+        logger.error("invalid benchmark result file for %s: %s", publication.preset, error)
+        raise _InvalidResultError from error
+    if result.config.preset != publication.preset:
+        logger.error("the %s result file holds preset %r", publication.preset, result.config.preset)
+        raise _InvalidResultError
+    return result
 
 
 class HealthResponse(BaseModel):
@@ -196,8 +237,11 @@ class HealthResponse(BaseModel):
     omp_threads: int
 
 
-def create_app(*, results_path: Path, web_dir: Path | None = None) -> FastAPI:
+def create_app(*, results_dir: Path, web_dir: Path | None = None) -> FastAPI:
     """Build the API. Every request that runs FAISS uses one OpenMP thread.
+
+    Only the published results (``vecbench.bench.PUBLICATIONS``) in ``results_dir`` are served;
+    a request names one by its preset and never names a file.
 
     When ``web_dir`` holds a built frontend (``index.html``), it is served at ``/`` after the
     API routes, so ``/api/...`` always reaches the API.
@@ -235,13 +279,14 @@ def create_app(*, results_path: Path, web_dir: Path | None = None) -> FastAPI:
             metric="l2",
             timing_repeats=TIMING_REPEATS,
             min_points_per_cell=MIN_POINTS_PER_CELL,
+            dimensions=list(DIMENSIONS),
         )
 
     @app.get("/api/playground/points")
     def points(params: Annotated[DatasetParams, Query()]) -> PointsResponse:
         data = playground.generate(PlaygroundDataset(**params.model_dump()))
         return PointsResponse(
-            points=[(float(x), float(y)) for x, y in data.base],
+            points=[[float(v) for v in point] for point in data.base],
             cluster_ids=data.base_clusters.tolist(),
         )
 
@@ -275,14 +320,38 @@ def create_app(*, results_path: Path, web_dir: Path | None = None) -> FastAPI:
             ),
         )
 
-    @app.get("/api/benchmark")
-    def benchmark() -> BenchmarkResult:
+    @app.get("/api/benchmarks")
+    def benchmarks() -> list[BenchmarkSummary]:
+        summaries: list[BenchmarkSummary] = []
+        for publication in PUBLICATIONS:
+            try:
+                result = _read(results_dir, publication)
+            except FileNotFoundError:
+                summaries.append(
+                    BenchmarkSummary(name=publication.preset, status="missing", dataset=None)
+                )
+            except _InvalidResultError:
+                summaries.append(
+                    BenchmarkSummary(name=publication.preset, status="invalid", dataset=None)
+                )
+            else:
+                summaries.append(
+                    BenchmarkSummary(
+                        name=publication.preset, status="ok", dataset=result.dataset.description
+                    )
+                )
+        return summaries
+
+    @app.get("/api/benchmarks/{name}")
+    def benchmark(name: str) -> BenchmarkResult:
+        publication = next((p for p in PUBLICATIONS if p.preset == name), None)
+        if publication is None:
+            raise HTTPException(404, "No published benchmark has this name.")
         try:
-            return load_result(results_path)
+            return _read(results_dir, publication)
         except FileNotFoundError as error:
             raise HTTPException(404, f"No benchmark result yet. {RERUN_HINT}") from error
-        except (ValidationError, json.JSONDecodeError) as error:
-            logger.error("invalid benchmark result file: %s", error)
+        except _InvalidResultError as error:
             raise HTTPException(
                 500, f"The benchmark result file is invalid or outdated. {RERUN_HINT}"
             ) from error

@@ -4,7 +4,24 @@
  */
 
 export interface paths {
-    "/api/benchmark": {
+    "/api/benchmarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Benchmarks */
+        get: operations["benchmarks_api_benchmarks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/benchmarks/{name}": {
         parameters: {
             query?: never;
             header?: never;
@@ -12,7 +29,7 @@ export interface paths {
             cookie?: never;
         };
         /** Benchmark */
-        get: operations["benchmark_api_benchmark_get"];
+        get: operations["benchmark_api_benchmarks__name__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -97,7 +114,8 @@ export interface components {
         BenchConfig: {
             /** Build Threads */
             build_threads: number;
-            dataset: components["schemas"]["DatasetConfig"];
+            /** Dataset */
+            dataset: components["schemas"]["SyntheticDataset"] | components["schemas"]["StoredDataset"];
             /** Ef Search */
             ef_search: number[];
             /** Hnsw */
@@ -118,6 +136,7 @@ export interface components {
         /** BenchmarkResult */
         BenchmarkResult: {
             config: components["schemas"]["BenchConfig"];
+            dataset: components["schemas"]["DatasetInfo"];
             /** Definitions */
             definitions: {
                 [key: string]: string;
@@ -133,7 +152,27 @@ export interface components {
              * Schema Version
              * @constant
              */
-            schema_version: 2;
+            schema_version: 3;
+            /** Tied Queries */
+            tied_queries: number;
+        };
+        /** BenchmarkSummary */
+        BenchmarkSummary: {
+            /**
+             * Dataset
+             * @description What the run used; null unless status is ok.
+             */
+            dataset: string | null;
+            /**
+             * Name
+             * @description The published preset; GET /api/benchmarks/{name} serves it.
+             */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "missing" | "invalid";
         };
         /** ConfigResponse */
         ConfigResponse: {
@@ -141,6 +180,11 @@ export interface components {
             defaults: {
                 [key: string]: number;
             };
+            /**
+             * Dimensions
+             * @description The values dataset.dim accepts.
+             */
+            dimensions: number[];
             /** Limits */
             limits: {
                 [key: string]: components["schemas"]["LimitOut"];
@@ -158,23 +202,42 @@ export interface components {
             /** Timing Repeats */
             timing_repeats: number;
         };
-        /** DatasetConfig */
-        DatasetConfig: {
+        /**
+         * DatasetInfo
+         * @description The vectors a run used, resolved from its configuration. Names no private origin.
+         */
+        DatasetInfo: {
+            /** Description */
+            description: string;
             /** Dim */
             dim: number;
+            /** License */
+            license: string | null;
             /** N Base */
             n_base: number;
-            /** N Clusters */
-            n_clusters: number;
             /** N Queries */
             n_queries: number;
-            /** Seed */
-            seed: number;
-            /** Spread */
-            spread: number;
+            /** Origin */
+            origin: string | null;
+            /** Sha256 */
+            sha256: string | null;
+            /** Source */
+            source: string;
+            /** Stored N Base */
+            stored_n_base: number | null;
+            /** Stored N Queries */
+            stored_n_queries: number | null;
+            /** Url */
+            url: string | null;
         };
         /** DatasetParams */
         DatasetParams: {
+            /**
+             * Dim
+             * @description Coordinates per point and query.
+             * @default 2
+             */
+            dim: number;
             /** N Clusters */
             n_clusters: number;
             /** N Points */
@@ -295,12 +358,9 @@ export interface components {
             cell_of_point: number[];
             /**
              * Centroids
-             * @description Cell centers, by cell id.
+             * @description Cell centers, by cell id, with one coordinate per dimension.
              */
-            centroids: [
-                number,
-                number
-            ][];
+            centroids: number[][];
             /**
              * Points Compared
              * @description Distances computed: every cell center plus every point in the scanned cells.
@@ -366,11 +426,11 @@ export interface components {
         PointsResponse: {
             /** Cluster Ids */
             cluster_ids: number[];
-            /** Points */
-            points: [
-                number,
-                number
-            ][];
+            /**
+             * Points
+             * @description One coordinate per dimension per point.
+             */
+            points: number[][];
         };
         /** RunStep */
         RunStep: {
@@ -402,11 +462,11 @@ export interface components {
             ivf?: components["schemas"]["IvfSearchParams"] | null;
             /** K */
             k: number;
-            /** Query */
-            query: [
-                number,
-                number
-            ];
+            /**
+             * Query
+             * @description One coordinate per dimension of the dataset.
+             */
+            query: number[];
         };
         /** SearchResponse */
         SearchResponse: {
@@ -445,10 +505,7 @@ export interface components {
              */
             missed_ids: number[];
             /** Query */
-            query: [
-                number,
-                number
-            ];
+            query: number[];
             /**
              * Recall
              * @description Matched / k; an empty slot counts as a miss.
@@ -463,6 +520,44 @@ export interface components {
             exact: components["schemas"]["TimingOut"];
             /** Repeats */
             repeats: number;
+        };
+        /** StoredDataset */
+        StoredDataset: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "stored";
+            /** N Base */
+            n_base: number;
+            /** N Queries */
+            n_queries: number;
+            /** Name */
+            name: string;
+            /** Seed */
+            seed: number;
+            /** Sha256 */
+            sha256: string;
+        };
+        /** SyntheticDataset */
+        SyntheticDataset: {
+            /** Dim */
+            dim: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "synthetic";
+            /** N Base */
+            n_base: number;
+            /** N Clusters */
+            n_clusters: number;
+            /** N Queries */
+            n_queries: number;
+            /** Seed */
+            seed: number;
+            /** Spread */
+            spread: number;
         };
         /** TimingOut */
         TimingOut: {
@@ -495,7 +590,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    benchmark_api_benchmark_get: {
+    benchmarks_api_benchmarks_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -510,7 +605,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["BenchmarkSummary"][];
+                };
+            };
+        };
+    };
+    benchmark_api_benchmarks__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["BenchmarkResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -558,6 +684,8 @@ export interface operations {
     points_api_playground_points_get: {
         parameters: {
             query: {
+                /** @description Coordinates per point and query. */
+                dim?: number;
                 seed: number;
                 n_points: number;
                 n_clusters: number;

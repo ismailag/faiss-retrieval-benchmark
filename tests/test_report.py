@@ -3,9 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from vecbench.bench import BenchConfig, BenchmarkResult, DatasetConfig, run_benchmark
-from vecbench.report import BLOCK_END, BLOCK_START, render_report
+from vecbench.bench import BenchConfig, BenchmarkResult, SyntheticDataset, run_benchmark
+from vecbench.report import block_markers, render_report
 from vecbench.search import HnswParams, IvfParams
+
+BLOCK_START, BLOCK_END = block_markers("test")
 
 README = f"""# Title
 
@@ -23,7 +25,7 @@ Closing text that must survive.
 def result() -> BenchmarkResult:
     config = BenchConfig(
         preset="test",
-        dataset=DatasetConfig(n_base=300, n_queries=20, dim=8, n_clusters=3, spread=0.5, seed=2),
+        dataset=SyntheticDataset(n_base=300, n_queries=20, dim=8, n_clusters=3, spread=0.5, seed=2),
         k=5,
         runs=5,
         hnsw=[HnswParams(m=8, ef_construction=20), HnswParams(m=4, ef_construction=10)],
@@ -207,3 +209,96 @@ def test_report_rejects_readme_without_markers(result: BenchmarkResult, tmp_path
         render_report(result, charts_dir=tmp_path / "charts", readme=readme)
 
     assert readme.read_text() == "# No markers here\n"
+
+
+def test_report_describes_a_synthetic_dataset(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    render_report(result, charts_dir=tmp_path / "docs" / "charts", readme=readme)
+
+    block = block_of(readme.read_text())
+    assert "**Setup:** Synthetic Gaussian clusters (3 clusters, spread 0.5, seed 2), 300 " in block
+    assert "SHA-256" not in block
+
+
+def test_report_names_source_license_hash_and_sample_of_a_stored_dataset(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    data = result.model_dump()
+    data["dataset"] |= {
+        "description": "glove-100-angular (ann-benchmarks)",
+        "source": "ann-benchmarks",
+        "origin": "glove-100-angular",
+        "url": "http://ann-benchmarks.com/glove-100-angular.hdf5",
+        "license": "PDDL-1.0",
+        "sha256": "ab" * 32,
+        "stored_n_base": 1_000,
+        "stored_n_queries": 100,
+    }
+    stored = BenchmarkResult.model_validate(data)
+
+    render_report(stored, charts_dir=tmp_path / "docs" / "charts", readme=readme)
+
+    block = block_of(readme.read_text())
+    assert "**Setup:** glove-100-angular (ann-benchmarks), 300 vectors" in block
+    assert "the 300 base vectors are a seeded random sample of the 1,000 stored" in block
+    assert "the 20 queries are a seeded random sample of the 100 stored" in block
+    assert "source http://ann-benchmarks.com/glove-100-angular.hdf5; license PDDL-1.0" in block
+    assert f"stored data SHA-256 `{'ab' * 6}`" in block
+
+
+def test_report_states_ties_only_when_present(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    charts = tmp_path / "docs" / "charts"
+    render_report(result, charts_dir=charts, readme=readme)
+    assert "Ties at rank" not in block_of(readme.read_text())
+
+    tied = BenchmarkResult.model_validate(result.model_dump() | {"tied_queries": 3})
+    render_report(tied, charts_dir=charts, readme=readme)
+
+    assert "**Ties at rank 5.** For 3 of 20 queries, the 5th and 6th" in block_of(
+        readme.read_text()
+    )
+
+
+def test_report_writes_only_the_block_of_its_preset(
+    result: BenchmarkResult, tmp_path: Path
+) -> None:
+    other_start, other_end = block_markers("other")
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        f"{BLOCK_START}\nold numbers\n{BLOCK_END}\n\n{other_start}\nkeep me\n{other_end}\n"
+    )
+
+    render_report(result, charts_dir=tmp_path / "charts", readme=readme)
+
+    text = readme.read_text()
+    assert "old numbers" not in text
+    assert f"{other_start}\nkeep me\n{other_end}" in text
+    assert "from the `test` benchmark result" in block_of(text)
+
+
+def test_report_names_the_missing_markers_of_its_preset(
+    result: BenchmarkResult, tmp_path: Path
+) -> None:
+    readme = tmp_path / "README.md"
+    start, end = block_markers("other")
+    readme.write_text(f"{start}\n{end}\n")
+
+    with pytest.raises(ValueError, match="<!-- results:test:start -->"):
+        render_report(result, charts_dir=tmp_path / "charts", readme=readme)
+
+
+def test_report_names_only_the_sampled_part_of_a_stored_dataset(
+    result: BenchmarkResult, readme: Path, tmp_path: Path
+) -> None:
+    data = result.model_dump()
+    data["dataset"] |= {"sha256": "ab" * 32, "stored_n_base": 300, "stored_n_queries": 100}
+    queries_sampled = BenchmarkResult.model_validate(data)
+
+    render_report(queries_sampled, charts_dir=tmp_path / "docs" / "charts", readme=readme)
+
+    block = block_of(readme.read_text())
+    assert "the 20 queries are a seeded random sample of the 100 stored" in block
+    assert "base vectors are a seeded random sample" not in block

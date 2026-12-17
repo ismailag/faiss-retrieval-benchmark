@@ -31,9 +31,14 @@ export function setting(c: SearchCase): string {
   return "–";
 }
 
-/** Thin lines from min to max on both axes. Data rows: [x, y, xMin, xMax, yMin, yMax]. */
-function errorBars(data: number[][], color: string): object {
+/**
+ * Thin lines from min to max on both axes. Data rows: [x, y, xMin, xMax, yMin, yMax].
+ * `name` is the name of the series the bars belong to: the legend shows and hides every series
+ * of one name together, so hiding an index also hides its bars.
+ */
+function errorBars(data: number[][], color: string, name: string): object {
   return {
+    name,
     type: "custom",
     silent: true,
     data,
@@ -108,7 +113,7 @@ export function TradeoffChart({
 }) {
   const option = useMemo((): EChartsCoreOption => {
     const k = result.config.k;
-    const slots = result.config.dataset.n_queries * k;
+    const slots = result.dataset.n_queries * k;
     const sorted = (values: number[]) => [...new Set(values)].sort((a, b) => a - b);
     const ms = sorted(result.indexes.flatMap((i) => (i.hnsw ? [i.hnsw.m] : [])));
     const efcs = sorted(result.indexes.flatMap((i) => (i.hnsw ? [i.hnsw.ef_construction] : [])));
@@ -155,6 +160,7 @@ export function TradeoffChart({
             return [x.median, r.median, x.min, x.max, r.min, r.max];
           }),
           color,
+          index.label,
         ),
       );
     }
@@ -179,7 +185,7 @@ export function TradeoffChart({
             `<b>${d.index}</b>${search === "–" ? "" : ` · ${search}`}`,
             `recall@${k}: ${ranged(c.recall_at_k, (v) => v.toFixed(3))}`,
             `${xName}: ${ranged(metric(c), format)}`,
-            `distances / query: ${dist ? ranged(dist) : `${result.config.dataset.n_base.toLocaleString("en-US")} (all)`}`,
+            `distances / query: ${dist ? ranged(dist) : `${result.dataset.n_base.toLocaleString("en-US")} (all)`}`,
           ];
           if (c.missing_ids.max > 0) {
             lines.push(

@@ -1,0 +1,239 @@
+"""Stored datasets: vectors imported once from a source and kept on disk with their origin.
+
+This module owns the on-disk format. A stored dataset is a folder ``<root>/<name>/`` with
+``base.npy`` and ``queries.npy`` (2-D, float32, C order) and ``manifest.json``. The manifest
+records where the vectors came from and one SHA-256 over both array files, so a benchmark can
+name the exact bytes it ran on and refuse files that changed after the import.
+
+Stored datasets serve the cosine-similarity benchmark: a zero vector has no direction, so the
+import drops zero rows and counts them.
+"""
+
+import hashlib
+import os
+import re
+import shutil
+import tempfile
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal, Self
+
+import numpy as np
+from numpy.typing import NDArray
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+BASE_FILE = "base.npy"
+QUERIES_FILE = "queries.npy"
+MANIFEST_FILE = "manifest.json"
+NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+"""Lowercase letters, digits and hyphens: safe as a folder name, never a path."""
+
+_CHUNK = 1 << 20
+
+
+class StoredDatasetError(ValueError):
+    """A stored dataset exists but cannot be used: its files changed or do not match."""
+
+
+class Source(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: str
+    """The importer that read the vectors, for example ``ann-benchmarks``."""
+    origin: str
+    """Where the vectors came from: a public dataset name, or a bucket, index, URL or path.
+    Benchmark results repeat it only when ``public`` is true."""
+    public: bool
+    """True for public datasets, whose origin, URL and license results may name."""
+    url: str | None = None
+    license: str | None = None
+
+
+class Manifest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    format_version: Literal[1] = 1
+    name: str
+    source: Source
+    query_split: Literal["source", "held_out"]
+    """``source``: the source's own query set, disjoint from the base. ``held_out``: rows
+    drawn at random (``split_seed``) from the source's vectors and removed from the base."""
+    split_seed: int | None = None
+    n_base: int = Field(ge=1)
+    n_queries: int = Field(ge=1)
+    dim: int = Field(ge=1)
+    dropped_zero_base: int = Field(ge=0)
+    dropped_zero_queries: int = Field(ge=0)
+    duplicate_base_rows: int = Field(ge=0)
+    """Base rows that are bit-for-bit copies of an earlier base row."""
+    ground_truth_agreement: float | None = Field(default=None, ge=0, le=1)
+    """For sources that publish exact neighbors: mean overlap of FAISS exact top-k with the
+    published top-k on a sample of queries, checked at import."""
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    """SHA-256 of the bytes of ``base.npy`` followed by the bytes of ``queries.npy``."""
+    created_at: datetime
+
+    @model_validator(mode="after")
+    def _seed_matches_split(self) -> Self:
+        if (self.split_seed is not None) != (self.query_split == "held_out"):
+            raise ValueError("split_seed must be set exactly for a held_out query split")
+        return self
+
+
+@dataclass(frozen=True)
+class StoredData:
+    base: NDArray[np.float32]
+    """Shape (n_base, dim), C-contiguous, finite, no zero rows."""
+    queries: NDArray[np.float32]
+    """Shape (n_queries, dim), same properties."""
+    manifest: Manifest
+
+
+def _check_name(name: str) -> None:
+    if not NAME_PATTERN.fullmatch(name):
+        raise ValueError(
+            f"invalid dataset name {name!r}: use 1 to 64 lowercase letters, digits and "
+            "hyphens, starting with a letter or digit"
+        )
+
+
+def _clean(x: NDArray[Any], what: str) -> tuple[NDArray[np.float32], int]:
+    """Validate one array, convert it to float32 and drop its zero rows."""
+    x = np.asarray(x)
+    if x.ndim != 2:
+        raise ValueError(f"{what} must be a 2-D array, got {x.ndim}-D")
+    if not np.issubdtype(x.dtype, np.floating):
+        raise ValueError(f"{what} must have a float dtype, got {x.dtype}")
+    # Check after the conversion: a large float64 value becomes inf in float32.
+    with np.errstate(over="ignore"):
+        x32 = np.ascontiguousarray(x, dtype=np.float32)
+    if not np.isfinite(x32).all():
+        raise ValueError(f"{what} must be finite in float32 (no NaN or inf)")
+    nonzero = np.any(x32 != 0, axis=1)
+    kept = x32 if nonzero.all() else np.ascontiguousarray(x32[nonzero])
+    if len(kept) == 0:
+        raise ValueError(f"{what} has no non-zero vectors")
+    return kept, len(x32) - len(kept)
+
+
+def _duplicate_rows(x: NDArray[np.float32]) -> int:
+    rows = x.view(np.dtype((np.void, x.dtype.itemsize * x.shape[1])))
+    return len(x) - len(np.unique(rows))
+
+
+def _digest(folder: Path) -> str:
+    digest = hashlib.sha256()
+    for name in (BASE_FILE, QUERIES_FILE):
+        with (folder / name).open("rb") as f:
+            while chunk := f.read(_CHUNK):
+                digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_dataset(
+    root: Path,
+    name: str,
+    base: NDArray[Any],
+    queries: NDArray[Any],
+    *,
+    source: Source,
+    query_split: Literal["source", "held_out"] = "source",
+    split_seed: int | None = None,
+    ground_truth_agreement: float | None = None,
+) -> Manifest:
+    """Validate the vectors and write them as the stored dataset ``name`` under ``root``.
+
+    The folder appears complete or not at all: the files are written to a temporary folder in
+    ``root``, which is then renamed. An existing dataset of the same name is never replaced.
+    """
+    _check_name(name)
+    if (split_seed is not None) != (query_split == "held_out"):
+        raise ValueError("split_seed must be set exactly for a held_out query split")
+    base32, dropped_base = _clean(base, "base")
+    queries32, dropped_queries = _clean(queries, "queries")
+    if base32.shape[1] != queries32.shape[1]:
+        raise ValueError(
+            f"base dimension {base32.shape[1]} differs from query dimension {queries32.shape[1]}"
+        )
+    target = root / name
+    if target.exists():
+        raise FileExistsError(f"a stored dataset {name!r} already exists in {root}")
+
+    root.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=f".{name}.", suffix=".tmp", dir=root))
+    try:
+        np.save(tmp / BASE_FILE, base32, allow_pickle=False)
+        np.save(tmp / QUERIES_FILE, queries32, allow_pickle=False)
+        manifest = Manifest(
+            name=name,
+            source=source,
+            query_split=query_split,
+            split_seed=split_seed,
+            n_base=len(base32),
+            n_queries=len(queries32),
+            dim=base32.shape[1],
+            dropped_zero_base=dropped_base,
+            dropped_zero_queries=dropped_queries,
+            duplicate_base_rows=_duplicate_rows(base32),
+            ground_truth_agreement=ground_truth_agreement,
+            sha256=_digest(tmp),
+            created_at=datetime.now(UTC),
+        )
+        (tmp / MANIFEST_FILE).write_text(manifest.model_dump_json(indent=2) + "\n")
+        os.rename(tmp, target)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    return manifest
+
+
+def read_manifest(root: Path, name: str) -> Manifest:
+    """Read the manifest of a stored dataset without loading or checking its arrays."""
+    _check_name(name)
+    path = root / name / MANIFEST_FILE
+    if not path.is_file():
+        raise FileNotFoundError(f"no stored dataset {name!r} in {root}")
+    try:
+        manifest = Manifest.model_validate_json(path.read_text())
+    except ValidationError as error:
+        raise StoredDatasetError(f"the manifest of dataset {name!r} is invalid: {error}") from error
+    if manifest.name != name:
+        raise StoredDatasetError(f"the manifest of dataset {name!r} names {manifest.name!r}")
+    return manifest
+
+
+def load_dataset(root: Path, name: str, *, expect_sha256: str | None = None) -> StoredData:
+    """Load a stored dataset after checking that its files are the ones the import wrote.
+
+    Raises ``FileNotFoundError`` when the dataset does not exist and ``StoredDatasetError`` when
+    its files changed, differ from ``expect_sha256``, or do not match the manifest.
+    """
+    manifest = read_manifest(root, name)
+    folder = root / name
+    actual = _digest(folder)
+    if actual != manifest.sha256:
+        raise StoredDatasetError(
+            f"the files of dataset {name!r} changed after the import (SHA-256 {actual}, "
+            f"manifest {manifest.sha256}); import it again"
+        )
+    if expect_sha256 is not None and actual != expect_sha256:
+        raise StoredDatasetError(f"dataset {name!r} has SHA-256 {actual}, expected {expect_sha256}")
+
+    def array(file: str, rows: int) -> NDArray[np.float32]:
+        x: NDArray[np.float32] = np.load(folder / file, allow_pickle=False)
+        expected = (rows, manifest.dim)
+        if x.dtype != np.float32 or x.shape != expected or not x.flags.c_contiguous:
+            raise StoredDatasetError(
+                f"{file} of dataset {name!r} holds {x.dtype} with shape {x.shape}, expected "
+                f"C-ordered float32 with shape {expected}"
+            )
+        if not np.isfinite(x).all():
+            raise StoredDatasetError(f"{file} of dataset {name!r} holds NaN or inf")
+        return x
+
+    return StoredData(
+        base=array(BASE_FILE, manifest.n_base),
+        queries=array(QUERIES_FILE, manifest.n_queries),
+        manifest=manifest,
+    )

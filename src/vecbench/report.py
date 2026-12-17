@@ -17,10 +17,8 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
-from vecbench.bench import BenchmarkResult, IndexResult, Measured, SearchCase
+from vecbench.bench import TIE_TOLERANCE, BenchmarkResult, IndexResult, Measured, SearchCase
 
-BLOCK_START = "<!-- results:start -->"
-BLOCK_END = "<!-- results:end -->"
 RECALL_TARGET = 0.95
 TIMES = "\N{MULTIPLICATION SIGN}"
 DASH = "\N{EN DASH}"
@@ -65,16 +63,21 @@ THEMES = (
 )
 
 
+def block_markers(preset: str) -> tuple[str, str]:
+    """The README markers around the results block of one preset."""
+    return f"<!-- results:{preset}:start -->", f"<!-- results:{preset}:end -->"
+
+
 def render_report(result: BenchmarkResult, *, charts_dir: Path, readme: Path) -> list[Path]:
-    """Write light and dark SVG charts and replace the README block between the markers."""
+    """Write light and dark SVG charts and replace the README block of the result's preset.
+
+    Each preset has its own block, so publishing one result leaves the others untouched.
+    """
+    start, end = block_markers(result.config.preset)
     text = readme.read_text()
-    if (
-        text.count(BLOCK_START) != 1
-        or text.count(BLOCK_END) != 1
-        or text.index(BLOCK_START) > text.index(BLOCK_END)
-    ):
+    if text.count(start) != 1 or text.count(end) != 1 or text.index(start) > text.index(end):
         raise ValueError(
-            f"{readme.name} must contain the results markers {BLOCK_START} and {BLOCK_END} "
+            f"{readme.name} must contain the results markers {start} and {end} "
             "exactly once, in that order"
         )
 
@@ -99,8 +102,8 @@ def render_report(result: BenchmarkResult, *, charts_dir: Path, readme: Path) ->
                 written.append(path)
 
     charts_rel = Path(os.path.relpath(charts_dir, readme.parent)).as_posix()
-    before, rest = text.split(BLOCK_START, 1)
-    after = rest.split(BLOCK_END, 1)[1]
+    before, rest = text.split(start, 1)
+    after = rest.split(end, 1)[1]
     readme.write_text(before + _block(result, charts_rel) + after)
     written.append(readme)
     return written
@@ -110,9 +113,9 @@ def render_report(result: BenchmarkResult, *, charts_dir: Path, readme: Path) ->
 
 
 def _footer(result: BenchmarkResult) -> str:
-    ds, env = result.config.dataset, result.environment
+    ds, env = result.dataset, result.environment
     return (
-        f"Synthetic clusters: {ds.n_base:,} vectors {TIMES} {ds.dim}-d, {ds.n_clusters} clusters, "
+        f"{ds.description}: {ds.n_base:,} vectors {TIMES} {ds.dim}-d, "
         f"{ds.n_queries:,} queries, k={result.config.k}, cosine similarity\n"
         f"{env.cpu_model}, latency on {env.latency_threads} thread · median of "
         f"{result.config.runs} runs, bars = min{DASH}max range"
@@ -393,7 +396,7 @@ def _versus(value: Measured, other: Measured) -> str:
 
 
 def _headline(result: BenchmarkResult) -> str:
-    k, n_base = result.config.k, result.config.dataset.n_base
+    k, n_base = result.config.k, result.dataset.n_base
     flat = _flat(result).latency_us.p50
     target = f"recall@{k} ≥ {RECALL_TARGET}"
     leads = {"hnsw": f"At {target}, the", "ivf": "At the same target, the"}
@@ -430,7 +433,7 @@ def _headline(result: BenchmarkResult) -> str:
 
 def _limiters(result: BenchmarkResult) -> str:
     flat = _flat(result)
-    n_base = result.config.dataset.n_base
+    n_base = result.dataset.n_base
     raw_mb = result.raw_vector_bytes / 1e6
     gb_per_s = result.raw_vector_bytes / (flat.latency_us.p50.median * 1e-6) / 1e9
 
@@ -463,7 +466,7 @@ def _limiters(result: BenchmarkResult) -> str:
         "centroid, then scans every vector in the nprobe nearest lists, which are stored "
         "contiguously; its latency also rises with the distance computations per query. Per "
         f"distance computed, the median p50 latency is {listed}. Batching "
-        f"shows the difference: one call with all {result.config.dataset.n_queries:,} "
+        f"shows the difference: one call with all {result.dataset.n_queries:,} "
         f"queries gives {batch_gain(flat):.1f}{TIMES} the single-query rate for exact search, "
         "because the matrix multiply reuses each loaded vector across queries, but "
         f"{gains('hnsw')} for HNSW and {gains('ivf')} for IVF."
@@ -472,7 +475,7 @@ def _limiters(result: BenchmarkResult) -> str:
 
 def _empty_results(result: BenchmarkResult) -> str | None:
     """A sentence on every case that left result slots empty, or None if no case did."""
-    slots = result.config.dataset.n_queries * result.config.k
+    slots = result.dataset.n_queries * result.config.k
     cases = [
         f"{index.label} at {_setting(case)} left {case.missing_ids.median:,.0f} of {slots:,} "
         f"result slots empty ({case.missing_ids.min:,.0f}{DASH}{case.missing_ids.max:,.0f})"
@@ -497,14 +500,50 @@ def _picture(charts_rel: str, name: str, alt: str) -> str:
     )
 
 
+def _ties(result: BenchmarkResult) -> str | None:
+    """A sentence on queries whose k-th true neighbor is ambiguous, or None if there are none."""
+    if result.tied_queries == 0:
+        return None
+    k = result.config.k
+    return (
+        f"**Ties at rank {k}.** For {result.tied_queries:,} of {result.dataset.n_queries:,} "
+        f"queries, the {k}th and {k + 1}th true neighbors have equal scores (within "
+        f"{TIE_TOLERANCE:g}). An approximate search that returns the other one of the pair is "
+        "counted as a miss, so recall can be slightly understated for these queries."
+    )
+
+
+def _dataset(result: BenchmarkResult) -> str:
+    ds = result.dataset
+    parts = [
+        f"{ds.description}, {ds.n_base:,} vectors {TIMES} {ds.dim}-d, {ds.n_queries:,} queries"
+    ]
+    if ds.stored_n_base is not None and ds.n_base < ds.stored_n_base:
+        parts.append(
+            f"the {ds.n_base:,} base vectors are a seeded random sample of the "
+            f"{ds.stored_n_base:,} stored"
+        )
+    if ds.stored_n_queries is not None and ds.n_queries < ds.stored_n_queries:
+        parts.append(
+            f"the {ds.n_queries:,} queries are a seeded random sample of the "
+            f"{ds.stored_n_queries:,} stored"
+        )
+    if ds.url:
+        parts.append(f"source {ds.url}")
+    if ds.license:
+        parts.append(f"license {ds.license}")
+    if ds.sha256:
+        parts.append(f"stored data SHA-256 `{ds.sha256[:12]}`")
+    return "; ".join(parts)
+
+
 def _setup(result: BenchmarkResult) -> str:
-    c, ds, env = result.config, result.config.dataset, result.environment
+    c, env = result.config, result.environment
     commit = f"`{env.git_commit[:7]}`" if env.git_commit else "unknown"
     if env.git_dirty:
         commit += " (uncommitted changes present)"
     return (
-        f"**Setup:** {ds.n_base:,} vectors {TIMES} {ds.dim}-d ({ds.n_clusters} Gaussian clusters, "
-        f"spread {ds.spread}, seed {ds.seed}), {ds.n_queries:,} queries, k={c.k}, cosine "
+        f"**Setup:** {_dataset(result)}; k={c.k}, cosine "
         f"similarity. {env.cpu_model}, {env.logical_cpus} logical CPUs, {env.os}. Python "
         f"{env.python}, FAISS {env.faiss}, NumPy {env.numpy}. Build threads {env.build_threads}, "
         f"batch-search threads {env.search_threads}, latency on {env.latency_threads} thread, "
@@ -515,7 +554,7 @@ def _setup(result: BenchmarkResult) -> str:
 
 
 def _search_table(result: BenchmarkResult) -> list[str]:
-    k, n_base = result.config.k, result.config.dataset.n_base
+    k, n_base = result.config.k, result.dataset.n_base
     lines = [
         f"| Index | Search setting | Recall@{k} | p50 µs | p95 µs | p99 µs | Mean µs "
         "| QPS (batch) | Distances / query |",
@@ -560,9 +599,12 @@ def _build_row(index: IndexResult, raw_bytes: int) -> str:
 def _block(result: BenchmarkResult, charts_rel: str) -> str:
     k = result.config.k
     empty = _empty_results(result)
+    ties = _ties(result)
+    start, end = block_markers(result.config.preset)
     parts = [
-        BLOCK_START,
-        "<!-- Generated by `vecbench report` from results/benchmark.json. Do not edit. -->",
+        start,
+        f"<!-- Generated by `vecbench report` from the `{result.config.preset}` benchmark result. "
+        "Do not edit. -->",
         "",
         _headline(result),
         "",
@@ -577,6 +619,7 @@ def _block(result: BenchmarkResult, charts_rel: str) -> str:
         _limiters(result),
         "",
         *([empty, ""] if empty else []),
+        *([ties, ""] if ties else []),
         _setup(result),
         "",
         "<details>",
@@ -587,6 +630,6 @@ def _block(result: BenchmarkResult, charts_rel: str) -> str:
         *_build_table(result),
         "",
         "</details>",
-        BLOCK_END,
+        end,
     ]
     return "\n".join(parts)

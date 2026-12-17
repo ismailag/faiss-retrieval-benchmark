@@ -2,8 +2,11 @@ import type { ConfigResponse } from "../api";
 
 export type ApproxIndex = "hnsw" | "ivf";
 
+export type Dimension = 2 | 3;
+
 export interface Params {
   approx: ApproxIndex;
+  dim: Dimension;
   seed: number;
   n_points: number;
   n_clusters: number;
@@ -16,7 +19,7 @@ export interface Params {
   nprobe: number;
 }
 
-type NumericParam = Exclude<keyof Params, "approx">;
+type NumericParam = Exclude<keyof Params, "approx" | "dim">;
 
 export function paramsFrom(defaults: ConfigResponse["defaults"]): Params {
   const value = (name: NumericParam): number => {
@@ -26,6 +29,7 @@ export function paramsFrom(defaults: ConfigResponse["defaults"]): Params {
   };
   return {
     approx: "hnsw",
+    dim: defaults.dim === 3 ? 3 : 2,
     seed: value("seed"),
     n_points: value("n_points"),
     n_clusters: value("n_clusters"),
@@ -108,102 +112,100 @@ export function Controls({
   params,
   limits,
   minPointsPerCell,
+  dimensions,
   onChange,
 }: {
   params: Params;
   limits: ConfigResponse["limits"];
   minPointsPerCell: number;
+  /** The values the API accepts for the dataset's dimension. */
+  dimensions: number[];
   onChange: (params: Params) => void;
 }) {
   const shared = { params, limits, minPointsPerCell, onChange };
   const ivf = params.approx === "ivf";
   return (
-    <aside className="controls">
-      <div className="card">
-        <fieldset>
-          <legend>Approximate index</legend>
-          <div className="segmented" role="group" aria-label="approximate index">
-            {(["hnsw", "ivf"] as const).map((kind) => (
-              <button
-                key={kind}
-                type="button"
-                aria-pressed={params.approx === kind}
-                onClick={() => onChange({ ...params, approx: kind })}
-              >
-                {INDEX_NAMES[kind]}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-      </div>
-      <div className="card">
-        <fieldset>
-          <legend>2-D dataset</legend>
-          <Slider name="n_points" label="Points" step={100} {...shared} />
-          <Slider name="n_clusters" label="Clusters" {...shared} />
-          <Slider name="spread" label="Cluster spread" step={0.01} {...shared} />
-          <div className="control">
-            <label htmlFor="seed">
-              <span>Seed</span>
-            </label>
-            <input
-              id="seed"
-              type="number"
-              min={0}
-              value={params.seed}
-              onChange={(event) => {
-                const seed = Math.max(0, Math.floor(Number(event.target.value) || 0));
-                onChange({ ...params, seed });
-              }}
-            />
-          </div>
-        </fieldset>
-      </div>
-      <div className="card">
-        <fieldset>
-          <legend>Search</legend>
-          <Slider name="k" label="Top-K" {...shared} />
-          {ivf ? (
-            <Slider name="nprobe" label="nprobe (cells scanned)" max={params.nlist} {...shared} />
-          ) : (
-            <Slider name="ef_search" label="efSearch" min={params.k} {...shared} />
-          )}
-        </fieldset>
-      </div>
-      {ivf ? (
-        <div className="card">
-          <fieldset>
-            <legend>IVF cells (retrained per change)</legend>
-            <Slider
-              name="nlist"
-              label="nlist (cells)"
-              max={Math.floor(params.n_points / minPointsPerCell)}
-              {...shared}
-            />
-          </fieldset>
+    <section className="controls card" aria-label="Playground parameters">
+      <fieldset className="controls-index">
+        <legend>Approximate index</legend>
+        <div className="segmented" role="group" aria-label="approximate index">
+          {(["hnsw", "ivf"] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              aria-pressed={params.approx === kind}
+              onClick={() => onChange({ ...params, approx: kind })}
+            >
+              {INDEX_NAMES[kind]}
+            </button>
+          ))}
         </div>
-      ) : (
-        <div className="card">
-          <fieldset>
-            <legend>HNSW graph (rebuilt per change)</legend>
-            <Slider name="m" label="M (links per node)" {...shared} />
-            <Slider name="ef_construction" label="efConstruction" {...shared} />
-          </fieldset>
+        <span className="controls-label">Dimensions</span>
+        <div className="segmented" role="group" aria-label="dimensions">
+          {dimensions.map((dim) => (
+            <button
+              key={dim}
+              type="button"
+              aria-pressed={params.dim === dim}
+              onClick={() => onChange({ ...params, dim: dim === 3 ? 3 : 2 })}
+            >
+              {dim}-D
+            </button>
+          ))}
         </div>
-      )}
+      </fieldset>
+      <fieldset className="controls-dataset">
+        <legend>Dataset</legend>
+        <Slider name="n_points" label="Points" step={100} {...shared} />
+        <Slider name="n_clusters" label="Clusters" {...shared} />
+        <Slider name="spread" label="Cluster spread" step={0.01} {...shared} />
+        <div className="control">
+          <label htmlFor="seed">
+            <span>Seed</span>
+          </label>
+          <input
+            id="seed"
+            type="number"
+            min={0}
+            value={params.seed}
+            onChange={(event) => {
+              const seed = Math.max(0, Math.floor(Number(event.target.value) || 0));
+              onChange({ ...params, seed });
+            }}
+          />
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Search</legend>
+        <Slider name="k" label="Top-K" {...shared} />
+        {ivf ? (
+          <Slider name="nprobe" label="nprobe (cells scanned)" max={params.nlist} {...shared} />
+        ) : (
+          <Slider name="ef_search" label="efSearch" min={params.k} {...shared} />
+        )}
+      </fieldset>
       {ivf ? (
-        <p className="note">
-          IVF scans only the nprobe cells nearest to the query, so a true neighbor just across a
-          cell border is missed. Raise nprobe to scan more cells. With small cells and nprobe 1,
-          some result slots stay empty. Each cell needs at least {minPointsPerCell} points, which
-          caps nlist.
-        </p>
+        <fieldset>
+          <legend>IVF cells · retrained per change</legend>
+          <Slider
+            name="nlist"
+            label="nlist (cells)"
+            max={Math.floor(params.n_points / minPointsPerCell)}
+            {...shared}
+          />
+        </fieldset>
       ) : (
-        <p className="note">
-          In two dimensions HNSW rarely misses: raise M or efConstruction and the misses vanish.
-          At 128 dimensions the same index misses far more often; see the Benchmarks tab.
-        </p>
+        <fieldset>
+          <legend>HNSW graph · rebuilt per change</legend>
+          <Slider name="m" label="M (links per node)" {...shared} />
+          <Slider name="ef_construction" label="efConstruction" {...shared} />
+        </fieldset>
       )}
-    </aside>
+      <p className="note controls-note">
+        {ivf
+          ? `IVF scans only the nprobe cells nearest to the query, so a true neighbor just across a cell border is missed. Raise nprobe to scan more cells. With small cells and nprobe 1, some result slots stay empty. Each cell needs at least ${minPointsPerCell} points, which caps nlist.`
+          : "In two and three dimensions HNSW misses only with a weak graph: raise M or efConstruction and the misses vanish. The same settings miss more often in 3-D than in 2-D, and far more often at 100 dimensions; see the Benchmarks tab."}
+      </p>
+    </section>
   );
 }
