@@ -153,6 +153,26 @@ def build_index(
     return BuiltIndex(index=index, add_seconds=add_seconds, train_seconds=train_seconds)
 
 
+def _hnsw_parameters(k: int, ef_search: int | None) -> faiss.SearchParameters:
+    if ef_search is None:
+        raise ValueError("ef_search is required for an HNSW index")
+    if ef_search < k:
+        raise ValueError(f"ef_search must be >= k ({k}), got {ef_search}")
+    params = faiss.SearchParametersHNSW()
+    params.efSearch = ef_search
+    return params
+
+
+def _ivf_parameters(nlist: int, nprobe: int | None) -> faiss.SearchParameters:
+    if nprobe is None:
+        raise ValueError("nprobe is required for an IVF index")
+    if not 1 <= nprobe <= nlist:
+        raise ValueError(f"nprobe must be between 1 and nlist ({nlist}), got {nprobe}")
+    params = faiss.SearchParametersIVF()
+    params.nprobe = nprobe
+    return params
+
+
 def make_searcher(
     index: faiss.Index, *, k: int, ef_search: int | None = None, nprobe: int | None = None
 ) -> Searcher:
@@ -171,21 +191,9 @@ def make_searcher(
         raise ValueError("nprobe applies only to IVF indexes")
     params: faiss.SearchParameters | None = None
     if isinstance(index, faiss.IndexHNSW):
-        if ef_search is None:
-            raise ValueError("ef_search is required for an HNSW index")
-        if ef_search < k:
-            raise ValueError(f"ef_search must be >= k ({k}), got {ef_search}")
-        hnsw_params = faiss.SearchParametersHNSW()
-        hnsw_params.efSearch = ef_search
-        params = hnsw_params
+        params = _hnsw_parameters(k, ef_search)
     elif isinstance(index, faiss.IndexIVF):
-        if nprobe is None:
-            raise ValueError("nprobe is required for an IVF index")
-        if not 1 <= nprobe <= index.nlist:
-            raise ValueError(f"nprobe must be between 1 and nlist ({index.nlist}), got {nprobe}")
-        ivf_params = faiss.SearchParametersIVF()
-        ivf_params.nprobe = nprobe
-        params = ivf_params
+        params = _ivf_parameters(index.nlist, nprobe)
     dim = index.d
 
     def search(queries: Vectors) -> SearchResult:
