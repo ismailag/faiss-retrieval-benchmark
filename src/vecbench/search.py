@@ -1,8 +1,8 @@
 """FAISS index construction and search: exact (Flat) and approximate (HNSW, IVF).
 
 This module owns the meaning of each metric. Cosine similarity is inner product on
-L2-normalized vectors; ``prepare`` is the only way to create ``Vectors``, so callers cannot
-search with unnormalized data by accident.
+L2-normalized vectors. Create ``Vectors`` with ``prepare``, or by slicing rows of ``Vectors``
+that ``prepare`` returned, so that no search runs on unnormalized data by accident.
 """
 
 import time

@@ -250,7 +250,7 @@ def _git(*args: str) -> str | None:
 
 
 @dataclass(frozen=True)
-class SourceTree:
+class GitState:
     """The code a run used: the checked-out commit, and whether tracked files differed from it.
     Both are None outside a git checkout."""
 
@@ -258,11 +258,11 @@ class SourceTree:
     dirty: bool | None
 
 
-def source_tree() -> SourceTree:
+def read_git_state() -> GitState:
     """Read the state of the git checkout in the working directory now."""
     status = _git("status", "--porcelain", "--untracked-files=no")
     dirty = None if status is None else status != ""
-    return SourceTree(commit=_git("rev-parse", "HEAD"), dirty=dirty)
+    return GitState(commit=_git("rev-parse", "HEAD"), dirty=dirty)
 
 
 IndexSpec = HnswParams | IvfParams | None
@@ -361,7 +361,7 @@ def _environment(
     *,
     omp_default: int,
     load_start: list[float] | None,
-    git: SourceTree,
+    git: GitState,
     started_at: datetime,
 ) -> Environment:
     """The machine, software and thread settings of a run that ends now."""
@@ -396,12 +396,12 @@ def run_benchmark(
     progress: Callable[[str], None] = lambda _: None,
     *,
     data_root: Path = DEFAULT_DATA_ROOT,
-    source: SourceTree | None = None,
+    git: GitState | None = None,
 ) -> BenchmarkResult:
     """Run every index and search setting (efSearch or nprobe) ``config.runs`` times,
     alternating their order.
 
-    ``data_root`` holds the stored datasets; synthetic datasets do not use it. ``source`` is
+    ``data_root`` holds the stored datasets; synthetic datasets do not use it. ``git`` is
     the code state to record; by default it is read when the run starts. A command that runs
     several benchmarks reads it once, before its first run writes a result file, so a later
     run does not record an earlier run's result as a change to the code.
@@ -409,7 +409,7 @@ def run_benchmark(
     started_at = datetime.now(UTC)
     load_start = _load_average()
     omp_default = faiss.omp_get_max_threads()
-    source = source or source_tree()
+    git = git or read_git_state()
 
     ds = config.dataset
     data = load_vectors(ds, data_root=data_root)
@@ -484,7 +484,7 @@ def run_benchmark(
 
     indexes = [builds[_label(spec)].result(config) for spec in specs]
     environment = _environment(
-        config, omp_default=omp_default, load_start=load_start, git=source, started_at=started_at
+        config, omp_default=omp_default, load_start=load_start, git=git, started_at=started_at
     )
     return BenchmarkResult(
         schema_version=SCHEMA_VERSION,

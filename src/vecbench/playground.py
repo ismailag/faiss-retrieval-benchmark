@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import faiss
 import numpy as np
 
-from vecbench.datasets import SyntheticData, make_dataset
+from vecbench.datasets import SyntheticVectors, make_dataset
 from vecbench.metrics import Summary, summarize
 from vecbench.search import (
     HnswParams,
@@ -147,7 +147,7 @@ class Comparison:
     repeats: int
 
 
-def generate(spec: PlaygroundDataset) -> SyntheticData:
+def generate(spec: PlaygroundDataset) -> SyntheticVectors:
     """The points of a playground dataset (no queries: the user picks them)."""
     return make_dataset(
         n_base=spec.n_points,

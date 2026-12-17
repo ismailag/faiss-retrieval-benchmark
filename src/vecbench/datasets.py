@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 
 
 @dataclass(frozen=True)
-class SyntheticData:
+class SyntheticVectors:
     base: NDArray[np.float32]
     """Database vectors, shape (n_base, dim), C-contiguous."""
     queries: NDArray[np.float32]
@@ -25,7 +25,7 @@ def make_dataset(
     n_clusters: int,
     spread: float,
     seed: int,
-) -> SyntheticData:
+) -> SyntheticVectors:
     """Draw base and query vectors from a seeded mixture of isotropic Gaussians.
 
     Cluster centers have an expected norm of about 1. Each point is its center plus Gaussian
@@ -61,4 +61,4 @@ def make_dataset(
 
     base, base_clusters = sample(point_rngs[0], point_rngs[1], n_base)
     queries, _ = sample(point_rngs[2], point_rngs[3], n_queries)
-    return SyntheticData(base=base, queries=queries, base_clusters=base_clusters)
+    return SyntheticVectors(base=base, queries=queries, base_clusters=base_clusters)

@@ -36,6 +36,11 @@ class StoredDatasetError(ValueError):
     """A stored dataset exists but cannot be used: its files changed or do not match."""
 
 
+def _check_split(query_split: str, split_seed: int | None) -> None:
+    if (split_seed is not None) != (query_split == "held_out"):
+        raise ValueError("split_seed must be set exactly for a held_out query split")
+
+
 class Source(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -76,13 +81,12 @@ class Manifest(BaseModel):
 
     @model_validator(mode="after")
     def _seed_matches_split(self) -> Self:
-        if (self.split_seed is not None) != (self.query_split == "held_out"):
-            raise ValueError("split_seed must be set exactly for a held_out query split")
+        _check_split(self.query_split, self.split_seed)
         return self
 
 
 @dataclass(frozen=True)
-class StoredData:
+class StoredVectors:
     base: NDArray[np.float32]
     """Shape (n_base, dim), C-contiguous, finite, no zero rows."""
     queries: NDArray[np.float32]
@@ -148,8 +152,7 @@ def write_dataset(
     ``root``, which is then renamed. An existing dataset of the same name is never replaced.
     """
     _check_name(name)
-    if (split_seed is not None) != (query_split == "held_out"):
-        raise ValueError("split_seed must be set exactly for a held_out query split")
+    _check_split(query_split, split_seed)  # before any file is written
     base32, dropped_base = _clean(base, "base")
     queries32, dropped_queries = _clean(queries, "queries")
     if base32.shape[1] != queries32.shape[1]:
@@ -203,7 +206,7 @@ def read_manifest(root: Path, name: str) -> Manifest:
     return manifest
 
 
-def load_dataset(root: Path, name: str, *, expect_sha256: str | None = None) -> StoredData:
+def load_dataset(root: Path, name: str, *, expect_sha256: str | None = None) -> StoredVectors:
     """Load a stored dataset after checking that its files are the ones the import wrote.
 
     Raises ``FileNotFoundError`` when the dataset does not exist and ``StoredDatasetError`` when
@@ -232,7 +235,7 @@ def load_dataset(root: Path, name: str, *, expect_sha256: str | None = None) -> 
             raise StoredDatasetError(f"{file} of dataset {name!r} holds NaN or inf")
         return x
 
-    return StoredData(
+    return StoredVectors(
         base=array(BASE_FILE, manifest.n_base),
         queries=array(QUERIES_FILE, manifest.n_queries),
         manifest=manifest,

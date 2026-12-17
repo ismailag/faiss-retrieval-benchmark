@@ -13,7 +13,7 @@ import uvicorn
 from pydantic import ValidationError
 
 from vecbench.api import create_app
-from vecbench.bench import DEFAULT_DATA_ROOT, PRESETS, SourceTree, run_benchmark, source_tree
+from vecbench.bench import DEFAULT_DATA_ROOT, PRESETS, GitState, read_git_state, run_benchmark
 from vecbench.files import write_atomically
 from vecbench.report import render_report
 from vecbench.results import (
@@ -82,7 +82,7 @@ def _bench(args: argparse.Namespace) -> int:
             return 2
         # Read once: each run writes its result file, which git tracks, and the next run
         # would record that file as a change to the code.
-        source = source_tree()
+        git = read_git_state()
         for publication in PUBLICATIONS:
             out, charts = _outputs(publication.preset)
             code = _bench_one(
@@ -93,7 +93,7 @@ def _bench(args: argparse.Namespace) -> int:
                 out=out,
                 charts=charts,
                 readme=None,
-                source=source,
+                git=git,
             )
             if code != 0:
                 return code
@@ -121,7 +121,7 @@ def _bench_one(
     out: Path,
     charts: Path,
     readme: Path | None,
-    source: SourceTree | None = None,
+    git: GitState | None = None,
 ) -> int:
     """Run one preset, write its result to ``out``, and report into ``readme`` if given.
 
@@ -158,7 +158,7 @@ def _bench_one(
 
     started = time.perf_counter()
     try:
-        result = run_benchmark(config, progress=_progress, data_root=data_dir, source=source)
+        result = run_benchmark(config, progress=_progress, data_root=data_dir, git=git)
     except FileNotFoundError as error:
         print(f"cannot use the dataset: {error}. {IMPORT_HINT}", file=sys.stderr)
         return 2
