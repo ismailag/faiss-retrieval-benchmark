@@ -97,6 +97,52 @@ def test_report_without_result_file_exits_2(
     assert "vecbench bench" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "content", ['{"schema_version": 2}', "not json"], ids=["old-schema", "not-json"]
+)
+def test_report_on_an_invalid_result_file_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str
+) -> None:
+    path = tmp_path / "benchmark.json"
+    path.write_text(content)
+
+    code = main(["report", "--result", str(path)])
+
+    assert code == 2
+    err = capsys.readouterr().err
+    assert f"invalid result file {path}" in err
+    assert "vecbench bench" in err
+
+
+@pytest.mark.parametrize(
+    "content", ['{"schema_version": 2}', "not json"], ids=["old-schema", "not-json"]
+)
+def test_report_without_arguments_on_an_invalid_published_result_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    content: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "results").mkdir()
+    (tmp_path / "results" / "glove-100.json").write_text(content)
+
+    assert main(["report"]) == 2
+    err = capsys.readouterr().err
+    assert "invalid result file results/glove-100.json" in err
+    assert "vecbench bench --published" in err
+
+
+def test_report_without_arguments_rejects_a_result_of_another_preset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert main(["bench", "--preset", "smoke", "--out", "results/glove-100.json"]) == 0
+
+    assert main(["report"]) == 2
+    assert "holds preset 'smoke'" in capsys.readouterr().err
+
+
 def test_openapi_prints_the_api_schema(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["openapi"]) == 0
 

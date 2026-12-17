@@ -6,7 +6,6 @@ writer; the report and the API only read it. A run uses synthetic vectors or a s
 """
 
 import gc
-import json
 import os
 import platform
 import subprocess
@@ -20,7 +19,7 @@ from typing import Annotated, Final, Literal, Self
 import faiss
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from vecbench.datasets import make_dataset
 from vecbench.metrics import latency_stats, recall_at_k, summarize
@@ -764,5 +763,27 @@ def write_result(result: BenchmarkResult, path: Path) -> None:
 
 
 def load_result(path: Path) -> BenchmarkResult:
-    """Read and validate a result file. Raises ``pydantic.ValidationError`` if invalid."""
-    return BenchmarkResult.model_validate(json.loads(path.read_text()))
+    """Read and validate a result file.
+
+    Raises ``FileNotFoundError`` if it is missing and ``pydantic.ValidationError`` (a
+    ``ValueError``) if it is not JSON or does not match the schema.
+    """
+    return BenchmarkResult.model_validate_json(path.read_text())
+
+
+class InvalidResultError(ValueError):
+    """A published result file exists but cannot be served: it is not JSON, it has another
+    schema, or it holds another preset's result."""
+
+
+def load_published(results_dir: Path, publication: Publication) -> BenchmarkResult:
+    """Load a published result. Raises ``FileNotFoundError`` or ``InvalidResultError``."""
+    try:
+        result = load_result(results_dir / publication.result_file)
+    except ValidationError as error:
+        raise InvalidResultError(str(error)) from error
+    if result.config.preset != publication.preset:
+        raise InvalidResultError(
+            f"it holds preset {result.config.preset!r}, not {publication.preset!r}"
+        )
+    return result

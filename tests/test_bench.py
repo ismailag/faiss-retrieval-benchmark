@@ -15,8 +15,10 @@ from vecbench.bench import (
     PUBLICATIONS,
     BenchConfig,
     BenchmarkResult,
+    Publication,
     StoredDataset,
     SyntheticDataset,
+    load_published,
     load_result,
     load_vectors,
     run_benchmark,
@@ -297,6 +299,13 @@ def test_run_restores_faiss_thread_count() -> None:
 
 
 # --- result file ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("publication", PUBLICATIONS, ids=lambda p: p.preset)
+def test_committed_published_results_match_the_current_schema(publication: Publication) -> None:
+    result = load_published(Path(__file__).parents[1] / "results", publication)
+
+    assert result.config.preset == publication.preset
 
 
 def test_write_and_load_round_trip(result: BenchmarkResult, tmp_path: Path) -> None:

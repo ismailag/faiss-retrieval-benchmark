@@ -6,7 +6,6 @@ no index is shared between requests, so concurrent requests cannot affect each o
 There is no authentication: this is a local, single-user demo, served on 127.0.0.1 by default.
 """
 
-import json
 import logging
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -18,10 +17,16 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from vecbench import playground
-from vecbench.bench import PUBLICATIONS, BenchmarkResult, Publication, load_result
+from vecbench.bench import (
+    PUBLICATIONS,
+    BenchmarkResult,
+    InvalidResultError,
+    Publication,
+    load_published,
+)
 from vecbench.playground import (
     DEFAULTS,
     DIMENSIONS,
@@ -213,21 +218,14 @@ class BenchmarkSummary(BaseModel):
     dataset: str | None = Field(description="What the run used; null unless status is ok.")
 
 
-class _InvalidResultError(Exception):
-    pass
-
-
 def _read(results_dir: Path, publication: Publication) -> BenchmarkResult:
-    """Load a published result. Raises FileNotFoundError or _InvalidResultError."""
+    """Load a published result and log why it is invalid. Raises FileNotFoundError or
+    InvalidResultError."""
     try:
-        result = load_result(results_dir / publication.result_file)
-    except (ValidationError, json.JSONDecodeError) as error:
+        return load_published(results_dir, publication)
+    except InvalidResultError as error:
         logger.error("invalid benchmark result file for %s: %s", publication.preset, error)
-        raise _InvalidResultError from error
-    if result.config.preset != publication.preset:
-        logger.error("the %s result file holds preset %r", publication.preset, result.config.preset)
-        raise _InvalidResultError
-    return result
+        raise
 
 
 class HealthResponse(BaseModel):
@@ -330,7 +328,7 @@ def create_app(*, results_dir: Path, web_dir: Path | None = None) -> FastAPI:
                 summaries.append(
                     BenchmarkSummary(name=publication.preset, status="missing", dataset=None)
                 )
-            except _InvalidResultError:
+            except InvalidResultError:
                 summaries.append(
                     BenchmarkSummary(name=publication.preset, status="invalid", dataset=None)
                 )
@@ -351,7 +349,7 @@ def create_app(*, results_dir: Path, web_dir: Path | None = None) -> FastAPI:
             return _read(results_dir, publication)
         except FileNotFoundError as error:
             raise HTTPException(404, f"No benchmark result yet. {RERUN_HINT}") from error
-        except _InvalidResultError as error:
+        except InvalidResultError as error:
             raise HTTPException(
                 500, f"The benchmark result file is invalid or outdated. {RERUN_HINT}"
             ) from error

@@ -18,8 +18,10 @@ from vecbench.bench import (
     PUBLICATIONS,
     BenchConfig,
     BenchmarkResult,
+    InvalidResultError,
     SourceTree,
     StoredDataset,
+    load_published,
     load_result,
     run_benchmark,
     source_tree,
@@ -253,10 +255,16 @@ def _render_published(readme: Path) -> int:
     for publication in PUBLICATIONS:
         path = DEFAULT_RESULTS_DIR / publication.result_file
         try:
-            result = load_result(path)
+            result = load_published(DEFAULT_RESULTS_DIR, publication)
         except FileNotFoundError:
             print(
                 f"no result file at {path}; run `vecbench bench --published` first",
+                file=sys.stderr,
+            )
+            return 2
+        except InvalidResultError as error:
+            print(
+                f"invalid result file {path}: {error}; run `vecbench bench --published`",
                 file=sys.stderr,
             )
             return 2
@@ -273,6 +281,12 @@ def _report(args: argparse.Namespace) -> int:
         result = load_result(args.result)
     except FileNotFoundError:
         print(f"no result file at {args.result}; run `vecbench bench` first", file=sys.stderr)
+        return 2
+    except ValidationError as error:
+        print(
+            f"invalid result file {args.result}: {error}; run `vecbench bench` again",
+            file=sys.stderr,
+        )
         return 2
     return _render(result, args.charts or _outputs(result.config.preset)[1], args.readme)
 
