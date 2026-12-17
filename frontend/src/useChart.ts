@@ -21,6 +21,13 @@ use([
   CanvasRenderer,
 ]);
 
+/** Resize `chart` whenever `element` changes size; returns a function that stops it. */
+function resizeWith(element: HTMLElement, chart: ECharts): () => void {
+  const observer = new ResizeObserver(() => chart.resize());
+  observer.observe(element);
+  return () => observer.disconnect();
+}
+
 /**
  * Mount an ECharts instance on the returned element, keep it in sync with `option`, resize
  * it with its container, and dispose of it on unmount.
@@ -33,10 +40,9 @@ export function useChart(option: EChartsCoreOption): RefObject<HTMLDivElement | 
     if (!element.current) return;
     const instance = init(element.current, undefined, { renderer: "canvas" });
     chart.current = instance;
-    const observer = new ResizeObserver(() => instance.resize());
-    observer.observe(element.current);
+    const stopResizing = resizeWith(element.current, instance);
     return () => {
-      observer.disconnect();
+      stopResizing();
       instance.dispose();
       chart.current = null;
     };
