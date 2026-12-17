@@ -7,6 +7,12 @@
 - **Explained:** each headline names what limits it (distance computations per query), not only how fast it is.
 - **Interactive:** a web app with a 2-D and 3-D playground (pick a query, see the exact neighbors next to the HNSW or IVF neighbors, including the ones the approximate search misses; for IVF, see which cells it scanned; in 3-D, rotate the view and drag the query) and a dashboard of the measured results. Every search in it is a real FAISS search.
 
+<p align="center">
+  <img alt="The 3-D playground: exact search and HNSW search side by side on 3,000 seeded points. The view rotates; the query moves with the arrow keys and recall@10 rises from 0.00 to 1.00" src="docs/playground-3d.gif" width="900">
+</p>
+
+The 3-D playground with its default, deliberately weak HNSW graph (`M` 3, `efConstruction` 8, `efSearch` 10) on 3,000 seeded points. At the starting query, HNSW misses all 10 true neighbors (coral rings) and returns other points (amber diamonds). Each arrow-key move of the query runs a new search, and recall@10 climbs back to 1.00 inside a dense cluster.
+
 ## Results
 
 ### GloVe-100: real word vectors
