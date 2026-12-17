@@ -23,13 +23,13 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from vecbench.files import CHUNK_BYTES
+
 BASE_FILE = "base.npy"
 QUERIES_FILE = "queries.npy"
 MANIFEST_FILE = "manifest.json"
 NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 """Lowercase letters, digits and hyphens: safe as a folder name, never a path."""
-
-_CHUNK = 1 << 20
 
 
 class StoredDatasetError(ValueError):
@@ -126,7 +126,7 @@ def _digest(folder: Path) -> str:
     digest = hashlib.sha256()
     for name in (BASE_FILE, QUERIES_FILE):
         with (folder / name).open("rb") as f:
-            while chunk := f.read(_CHUNK):
+            while chunk := f.read(CHUNK_BYTES):
                 digest.update(chunk)
     return digest.hexdigest()
 

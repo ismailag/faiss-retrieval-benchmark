@@ -5,10 +5,12 @@ from typing import Any
 
 import boto3
 import h5py
+import httpx
 import numpy as np
 import pytest
 from botocore.stub import Stubber
 from qdrant_client import QdrantClient, models
+from qdrant_client.http.exceptions import UnexpectedResponse
 
 from vecbench.sources import (
     ANN_BENCHMARKS,
@@ -106,7 +108,7 @@ def test_import_rejects_a_download_with_another_hash(
     wrong = AnnBenchmarksFile(**{**vars(spec), "sha256": "0" * 64})
     downloads = tmp_path / "downloads"
 
-    with pytest.raises(ValueError, match=f"SHA-256 {spec.sha256}; expected .* and 0{{64}}"):
+    with pytest.raises(SourceError, match=f"SHA-256 {spec.sha256}; expected .* and 0{{64}}"):
         import_ann_benchmarks(wrong, root=tmp_path / "data", downloads=downloads)
 
     assert list(downloads.iterdir()) == []
@@ -207,13 +209,50 @@ def test_import_a_npy_file_holds_out_queries(tmp_path: Path) -> None:
 def test_import_an_hdf5_file_uses_its_own_split(tmp_path: Path, ann_file: AnnFileWriter) -> None:
     ann_file(tmp_path / "tiny.hdf5")
 
-    manifest = import_file(
-        tmp_path / "tiny.hdf5", root=tmp_path / "data", name="tiny", n_queries=3, seed=0
-    )
+    manifest = import_file(tmp_path / "tiny.hdf5", root=tmp_path / "data", name="tiny")
 
     assert (manifest.n_base, manifest.n_queries) == (80, 6)
     assert (manifest.query_split, manifest.split_seed) == ("source", None)
     assert manifest.ground_truth_agreement == 1.0
+
+
+@pytest.mark.parametrize(("n_queries", "seed"), [(3, None), (None, 0)])
+def test_import_file_rejects_held_out_options_for_an_hdf5_file(
+    tmp_path: Path, ann_file: AnnFileWriter, n_queries: int | None, seed: int | None
+) -> None:
+    ann_file(tmp_path / "tiny.hdf5")
+
+    with pytest.raises(ValueError, match="has its own queries"):
+        import_file(
+            tmp_path / "tiny.hdf5",
+            root=tmp_path / "data",
+            name="tiny",
+            n_queries=n_queries,
+            seed=seed,
+        )
+
+    assert not (tmp_path / "data").exists()
+
+
+def test_import_a_npy_file_holds_out_the_default_sample(tmp_path: Path) -> None:
+    path = tmp_path / "vectors.npy"
+    np.save(path, _rows(1_050))
+
+    manifest = import_file(path, root=tmp_path / "data", name="mine")
+
+    assert (manifest.n_base, manifest.n_queries, manifest.split_seed) == (50, 1_000, 0)
+
+
+def test_import_file_reports_progress(tmp_path: Path, ann_file: AnnFileWriter) -> None:
+    ann_file(tmp_path / "tiny.hdf5")
+    messages: list[str] = []
+
+    import_file(
+        tmp_path / "tiny.hdf5", root=tmp_path / "data", name="tiny", progress=messages.append
+    )
+
+    assert any("comparing FAISS exact search" in m for m in messages)
+    assert any("writing the stored dataset 'tiny'" in m for m in messages)
 
 
 def test_import_file_refuses_a_pickled_npy(tmp_path: Path) -> None:
@@ -515,6 +554,16 @@ def test_qdrant_rejects_an_empty_or_missing_collection(tmp_path: Path) -> None:
         _import_q(client, tmp_path)
     with pytest.raises(SourceError, match="cannot read"):
         _import_q(client, tmp_path, collection="absent")
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_qdrant_names_the_api_key_when_the_server_refuses(tmp_path: Path, status: int) -> None:
+    class Refusing:
+        def get_collection(self, name: str) -> None:
+            raise UnexpectedResponse(status, "Unauthorized", b"", httpx.Headers())
+
+    with pytest.raises(SourceError, match=f"refused the request \\({status}\\).*QDRANT_API_KEY"):
+        _import_q(Refusing(), tmp_path)
 
 
 def test_qdrant_takes_the_api_key_from_the_environment_only(

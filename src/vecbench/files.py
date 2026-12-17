@@ -1,8 +1,11 @@
-"""Writing a file so that readers never see it half written."""
+"""File helpers: streaming reads, and writes that readers never see half done."""
 
 import os
 from collections.abc import Callable
 from pathlib import Path
+
+CHUNK_BYTES = 1 << 20
+"""Read size for streaming a large file through a hash or a download."""
 
 
 def write_atomically(path: Path, write: Callable[[Path], object]) -> None:

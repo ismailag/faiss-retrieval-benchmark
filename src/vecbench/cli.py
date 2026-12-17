@@ -29,7 +29,8 @@ from vecbench.results import (
 )
 from vecbench.sources import (
     ANN_BENCHMARKS,
-    SourceError,
+    DEFAULT_HELD_OUT_QUERIES,
+    DEFAULT_SPLIT_SEED,
     import_ann_benchmarks,
     import_file,
     import_qdrant,
@@ -189,7 +190,12 @@ def _imported(manifest: Manifest) -> int:
 def _import_file(args: argparse.Namespace) -> int:
     try:
         manifest = import_file(
-            args.path, root=args.data_dir, name=args.name, n_queries=args.n_queries, seed=args.seed
+            args.path,
+            root=args.data_dir,
+            name=args.name,
+            n_queries=args.n_queries,
+            seed=args.seed,
+            progress=_progress,
         )
     except (OSError, ValueError) as error:
         print(f"cannot import {args.path}: {error}", file=sys.stderr)
@@ -209,7 +215,7 @@ def _import_s3vectors(args: argparse.Namespace) -> int:
             seed=args.seed,
             progress=_progress,
         )
-    except (OSError, ValueError, SourceError) as error:
+    except (OSError, ValueError) as error:
         print(f"cannot import from S3 Vectors: {error}", file=sys.stderr)
         return 2
     return _imported(manifest)
@@ -227,20 +233,31 @@ def _import_qdrant(args: argparse.Namespace) -> int:
             seed=args.seed,
             progress=_progress,
         )
-    except (OSError, ValueError, SourceError) as error:
+    except (OSError, ValueError) as error:
         print(f"cannot import from Qdrant: {error}", file=sys.stderr)
         return 2
     return _imported(manifest)
 
 
-def _add_stored_dataset_args(parser: argparse.ArgumentParser, *, held_out: str) -> None:
-    """The arguments of every import that writes a stored dataset with held-out queries."""
+def _add_stored_dataset_args(parser: argparse.ArgumentParser, *, npy_only: bool) -> None:
+    """The arguments of every import that writes a stored dataset with held-out queries.
+
+    With ``npy_only`` the split options default to None, so the importer can tell an option
+    that was given from its default and refuse it for a file with its own queries.
+    """
+    only = ".npy only: " if npy_only else ""
     parser.add_argument("--name", required=True, help="name of the stored dataset")
     parser.add_argument(
-        "--n-queries", type=int, default=1_000, help=f"{held_out}vectors to hold out as queries"
+        "--n-queries",
+        type=int,
+        default=None if npy_only else DEFAULT_HELD_OUT_QUERIES,
+        help=f"{only}vectors to hold out as queries (default {DEFAULT_HELD_OUT_QUERIES:,})",
     )
     parser.add_argument(
-        "--seed", type=int, default=0, help=f"{held_out}seed of the held-out sample"
+        "--seed",
+        type=int,
+        default=None if npy_only else DEFAULT_SPLIT_SEED,
+        help=f"{only}seed of the held-out sample (default {DEFAULT_SPLIT_SEED})",
     )
     parser.add_argument(
         "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
@@ -382,7 +399,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ann.set_defaults(handler=_import_ann_benchmarks)
     local = sources.add_parser("file", help="import vectors from a local .npy or .hdf5 file")
     local.add_argument("path", type=Path, help="a .npy file (2-D array) or an ann-benchmarks .hdf5")
-    _add_stored_dataset_args(local, held_out=".npy only: ")
+    _add_stored_dataset_args(local, npy_only=True)
     local.set_defaults(handler=_import_file)
     s3 = sources.add_parser(
         "s3vectors", help="import every vector of an Amazon S3 Vectors index (extra: s3vectors)"
@@ -390,7 +407,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     s3.add_argument("--bucket", required=True, help="vector bucket name")
     s3.add_argument("--index", required=True, help="vector index name")
     s3.add_argument("--region", help="AWS region (default: from your AWS configuration)")
-    _add_stored_dataset_args(s3, held_out="")
+    _add_stored_dataset_args(s3, npy_only=False)
     s3.set_defaults(handler=_import_s3vectors)
     qdrant = sources.add_parser(
         "qdrant",
@@ -402,7 +419,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     qdrant.add_argument(
         "--vector-name", help="the named vector to read, if the collection has several"
     )
-    _add_stored_dataset_args(qdrant, held_out="")
+    _add_stored_dataset_args(qdrant, npy_only=False)
     qdrant.set_defaults(handler=_import_qdrant)
 
     openapi = commands.add_parser("openapi", help="print the API's OpenAPI schema as JSON")

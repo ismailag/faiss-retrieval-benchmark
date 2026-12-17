@@ -450,6 +450,22 @@ def test_data_import_file_reports_a_bad_file(
     assert "unsupported file type" in capsys.readouterr().err
 
 
+def test_data_import_file_rejects_n_queries_for_an_hdf5_file(
+    tmp_path: Path, ann_file: Callable[..., AnnBenchmarksFile], capsys: pytest.CaptureFixture[str]
+) -> None:
+    ann_file(tmp_path / "tiny.hdf5")
+
+    data = str(tmp_path / "data")
+    tiny = str(tmp_path / "tiny.hdf5")
+
+    code = main(
+        ["data", "import", "file", tiny, "--name", "tiny", "--n-queries", "3", "--data-dir", data]
+    )
+
+    assert code == 2
+    assert "has its own queries" in capsys.readouterr().err
+
+
 def test_data_import_s3vectors_through_the_cli(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
