@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, NewType
+from typing import Any, ClassVar, Literal, NewType
 
 import faiss
 import numpy as np
@@ -28,6 +28,7 @@ class Metric(StrEnum):
 
 @dataclass(frozen=True)
 class HnswParams:
+    kind: ClassVar[Literal["hnsw"]] = "hnsw"
     m: int
     """Graph neighbors per node (FAISS ``M``)."""
     ef_construction: int
@@ -42,6 +43,7 @@ class HnswParams:
 
 @dataclass(frozen=True)
 class IvfParams:
+    kind: ClassVar[Literal["ivf"]] = "ivf"
     nlist: int
     """Number of inverted lists: the k-means cells that partition the vectors."""
 

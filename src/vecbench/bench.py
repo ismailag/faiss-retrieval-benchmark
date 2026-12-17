@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from vecbench.datasets import make_dataset
 from vecbench.metrics import latency_stats, recall_at_k, summarize
 from vecbench.search import (
+    BuiltIndex,
     HnswParams,
     IvfParams,
     Metric,
@@ -294,9 +295,12 @@ class SearchCase(BaseModel):
     distance_computations_per_query: Measured | None
 
 
+IndexKind = Literal["flat", "hnsw", "ivf"]
+
+
 class IndexResult(BaseModel):
     label: str
-    kind: Literal["flat", "hnsw", "ivf"]
+    kind: IndexKind
     hnsw: HnswParams | None
     ivf: IvfParams | None
     train_seconds: Measured | None
@@ -525,6 +529,10 @@ IndexSpec = HnswParams | IvfParams | None
 """What to build: HNSW, IVF, or None for exact Flat search."""
 
 
+def _kind(spec: IndexSpec) -> IndexKind:
+    return "flat" if spec is None else spec.kind
+
+
 def _label(spec: IndexSpec) -> str:
     if spec is None:
         return "Flat (exact)"
@@ -572,6 +580,77 @@ class _CaseRuns:
         )
 
 
+class _BuildRuns:
+    """Per-run values collected for one index build, and for each of its search cases."""
+
+    def __init__(self, spec: IndexSpec) -> None:
+        self.spec = spec
+        self.train: list[float] = []
+        self.add: list[float] = []
+        self.build: list[float] = []
+        self.size: list[float] = []
+        self.cases: dict[tuple[int | None, int | None], _CaseRuns] = {}
+
+    def record_build(self, built: BuiltIndex) -> None:
+        if built.train_seconds is not None:
+            self.train.append(built.train_seconds)
+        self.add.append(built.add_seconds)
+        self.build.append((built.train_seconds or 0.0) + built.add_seconds)
+        self.size.append(float(faiss.serialize_index(built.index).size))
+
+    def result(self, config: BenchConfig) -> IndexResult:
+        spec = self.spec
+        return IndexResult(
+            label=_label(spec),
+            kind=_kind(spec),
+            hnsw=spec if isinstance(spec, HnswParams) else None,
+            ivf=spec if isinstance(spec, IvfParams) else None,
+            train_seconds=Measured.of(self.train) if self.train else None,
+            add_seconds=Measured.of(self.add),
+            build_seconds=Measured.of(self.build),
+            size_bytes=Measured.of(self.size),
+            searches=[
+                self.cases[(ef, nprobe)].result(ef, nprobe)
+                for ef, nprobe in _search_settings(spec, config)
+            ],
+        )
+
+
+def _environment(
+    config: BenchConfig,
+    *,
+    omp_default: int,
+    load_start: list[float] | None,
+    git: SourceTree,
+    started_at: datetime,
+) -> Environment:
+    """The machine, software and thread settings of a run that ends now."""
+    return Environment(
+        cpu_model=_cpu_model(),
+        logical_cpus=os.cpu_count(),
+        machine=platform.machine(),
+        os=platform.platform(),
+        python=platform.python_version(),
+        faiss=faiss.__version__,
+        numpy=np.__version__,
+        omp_default_threads=omp_default,
+        build_threads=config.build_threads,
+        search_threads=config.search_threads,
+        latency_threads=1,
+        thread_env={
+            name: os.environ.get(name)
+            for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+        },
+        load_average_start=load_start,
+        load_average_end=_load_average(),
+        cache="warm",
+        git_commit=git.commit,
+        git_dirty=git.dirty,
+        started_at=started_at,
+        finished_at=datetime.now(UTC),
+    )
+
+
 def run_benchmark(
     config: BenchConfig,
     progress: Callable[[str], None] = lambda _: None,
@@ -579,7 +658,8 @@ def run_benchmark(
     data_root: Path = DEFAULT_DATA_ROOT,
     source: SourceTree | None = None,
 ) -> BenchmarkResult:
-    """Run every index and ef_search case ``config.runs`` times, alternating their order.
+    """Run every index and search setting (efSearch or nprobe) ``config.runs`` times,
+    alternating their order.
 
     ``data_root`` holds the stored datasets; synthetic datasets do not use it. ``source`` is
     the code state to record; by default it is read when the run starts. A command that runs
@@ -611,11 +691,7 @@ def run_benchmark(
         del exact
 
         specs: list[IndexSpec] = [None, *config.hnsw, *config.ivf]
-        train_seconds: dict[str, list[float]] = {_label(s): [] for s in specs}
-        add_seconds: dict[str, list[float]] = {_label(s): [] for s in specs}
-        build_seconds: dict[str, list[float]] = {_label(s): [] for s in specs}
-        sizes: dict[str, list[float]] = {_label(s): [] for s in specs}
-        cases: dict[tuple[str, int | None, int | None], _CaseRuns] = {}
+        builds = {_label(s): _BuildRuns(s) for s in specs}
         run_order: list[RunStep] = []
 
         for round_ in range(config.runs):
@@ -626,19 +702,15 @@ def run_benchmark(
                 built = build_index(base, Metric.COSINE, spec)
                 if built.index.ntotal != ds.n_base:
                     raise RuntimeError(f"{label} holds {built.index.ntotal} vectors")
-                if built.train_seconds is not None:
-                    train_seconds[label].append(built.train_seconds)
-                add_seconds[label].append(built.add_seconds)
-                build_seconds[label].append((built.train_seconds or 0.0) + built.add_seconds)
-                sizes[label].append(float(faiss.serialize_index(built.index).size))
+                builds[label].record_build(built)
                 # Only IVF may leave result slots empty; anywhere else a -1 is a bug.
-                allow_missing = isinstance(spec, IvfParams)
+                allow_missing = _kind(spec) == "ivf"
 
                 for ef, nprobe in _rotate(_search_settings(spec, config), round_):
                     run_order.append(
                         RunStep(round=round_ + 1, index=label, ef_search=ef, nprobe=nprobe)
                     )
-                    runs = cases.setdefault((label, ef, nprobe), _CaseRuns())
+                    runs = builds[label].cases.setdefault((ef, nprobe), _CaseRuns())
                     search = make_searcher(built.index, k=k, ef_search=ef, nprobe=nprobe)
 
                     _set_threads(config.search_threads)
@@ -670,51 +742,9 @@ def run_benchmark(
     finally:
         faiss.omp_set_num_threads(omp_default)
 
-    indexes: list[IndexResult] = []
-    for spec in specs:
-        label = _label(spec)
-        kind: Literal["flat", "hnsw", "ivf"] = (
-            "flat" if spec is None else "hnsw" if isinstance(spec, HnswParams) else "ivf"
-        )
-        indexes.append(
-            IndexResult(
-                label=label,
-                kind=kind,
-                hnsw=spec if isinstance(spec, HnswParams) else None,
-                ivf=spec if isinstance(spec, IvfParams) else None,
-                train_seconds=Measured.of(train_seconds[label]) if train_seconds[label] else None,
-                add_seconds=Measured.of(add_seconds[label]),
-                build_seconds=Measured.of(build_seconds[label]),
-                size_bytes=Measured.of(sizes[label]),
-                searches=[
-                    cases[(label, ef, nprobe)].result(ef, nprobe)
-                    for ef, nprobe in _search_settings(spec, config)
-                ],
-            )
-        )
-    environment = Environment(
-        cpu_model=_cpu_model(),
-        logical_cpus=os.cpu_count(),
-        machine=platform.machine(),
-        os=platform.platform(),
-        python=platform.python_version(),
-        faiss=faiss.__version__,
-        numpy=np.__version__,
-        omp_default_threads=omp_default,
-        build_threads=config.build_threads,
-        search_threads=config.search_threads,
-        latency_threads=1,
-        thread_env={
-            name: os.environ.get(name)
-            for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
-        },
-        load_average_start=load_start,
-        load_average_end=_load_average(),
-        cache="warm",
-        git_commit=source.commit,
-        git_dirty=source.dirty,
-        started_at=started_at,
-        finished_at=datetime.now(UTC),
+    indexes = [builds[_label(spec)].result(config) for spec in specs]
+    environment = _environment(
+        config, omp_default=omp_default, load_start=load_start, git=source, started_at=started_at
     )
     return BenchmarkResult(
         schema_version=SCHEMA_VERSION,
