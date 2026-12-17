@@ -189,6 +189,38 @@ def test_report_explains_what_limits_each_index(
     )
 
 
+@pytest.mark.parametrize(
+    ("flat_qps", "expected", "absent"),
+    [
+        (1e12, "Batching shows the difference", "does not separate"),
+        (1e-3, "Batching does not separate them on this data", "but "),
+    ],
+    ids=["exact-gains-most", "exact-gains-least"],
+)
+def test_report_contrasts_batch_gains_only_when_the_numbers_do(
+    result: BenchmarkResult,
+    readme: Path,
+    tmp_path: Path,
+    flat_qps: float,
+    expected: str,
+    absent: str,
+) -> None:
+    data = result.model_dump()
+    data["indexes"][0]["searches"][0]["qps"] = {
+        "median": flat_qps,
+        "min": flat_qps,
+        "max": flat_qps,
+        "values": [flat_qps] * 5,
+    }
+    changed = BenchmarkResult.model_validate(data)
+
+    render_report(changed, charts_dir=tmp_path / "docs" / "charts", readme=readme)
+
+    batching = block_of(readme.read_text()).split("Batching", 1)[1].split("\n", 1)[0]
+    assert expected.removeprefix("Batching") in batching
+    assert absent not in batching
+
+
 def test_report_output_is_reproducible(
     result: BenchmarkResult, readme: Path, tmp_path: Path
 ) -> None:

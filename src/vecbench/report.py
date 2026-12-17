@@ -486,10 +486,17 @@ def _limiters(result: BenchmarkResult) -> str:
     exact_gain = f"{_batch_gain(flat):.1f}{TIMES} the single-query rate for exact search"
     others = f"{_gain_range(hnsw_gains)} for HNSW and {_gain_range(ivf_gains)} for IVF"
     one_call = f"one call with all {result.dataset.n_queries:,} queries gives"
-    batching = (
-        f"Batching shows the difference: {one_call} {exact_gain}, because the matrix "
-        f"multiply reuses each loaded vector across queries, but {others}."
-    )
+    # Claim the contrast only when exact search gains more from batching than every
+    # approximate case does.
+    if _batch_gain(flat) > max(hnsw_gains + ivf_gains):
+        batching = (
+            f"Batching shows the difference: {one_call} {exact_gain}, because the matrix "
+            f"multiply reuses each loaded vector across queries, but {others}."
+        )
+    else:
+        batching = (
+            f"Batching does not separate them on this data: {one_call} {exact_gain}, {others}."
+        )
     return (
         f"**What limits each index.** Exact search reads all {raw_mb:.1f} MB of vectors for "
         f"every query; at the median single-query latency that is {gb_per_s:.1f} GB/s, "
