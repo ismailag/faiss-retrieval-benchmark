@@ -1,6 +1,7 @@
 """Command line entry point: ``vecbench <command>``."""
 
 import argparse
+import ipaddress
 import json
 import sys
 import time
@@ -325,11 +326,26 @@ def _report(args: argparse.Namespace) -> int:
     return _render(result, args.charts or _outputs(result.config.preset)[1], args.readme)
 
 
+def _is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:  # a host name: it may resolve to any interface
+        return False
+
+
 def _serve(args: argparse.Namespace) -> int:
     if not (args.web / "index.html").is_file():
         print(
             f"no built web app in {args.web}: serving the API only "
             "(build it with `npm run build` in frontend/)",
+            file=sys.stderr,
+        )
+    if not _is_loopback(args.host):
+        print(
+            f"warning: the API has no authentication; listening on {args.host} exposes it to "
+            "that network",
             file=sys.stderr,
         )
     app = create_app(results_dir=args.results_dir, web_dir=args.web)
@@ -394,7 +410,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     report.set_defaults(handler=_report)
 
     serve = commands.add_parser("serve", help="serve the API (and the web app, once built)")
-    serve.add_argument("--host", default="127.0.0.1", help="interface to listen on")
+    serve.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="interface to listen on; the API has no authentication, so keep it on this machine",
+    )
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument(
         "--results-dir", type=Path, default=DEFAULT_RESULTS_DIR, help="published results folder"

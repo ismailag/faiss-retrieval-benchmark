@@ -166,6 +166,25 @@ def test_serve_listens_on_localhost_by_default(monkeypatch: pytest.MonkeyPatch) 
     assert calls == [{"host": "127.0.0.1", "port": 8000}]
 
 
+@pytest.mark.parametrize(
+    ("host", "warned"),
+    [
+        ("127.0.0.1", False),
+        ("localhost", False),
+        ("::1", False),
+        ("0.0.0.0", True),
+        ("example.org", True),
+    ],
+)
+def test_serve_warns_when_it_listens_beyond_this_machine(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], host: str, warned: bool
+) -> None:
+    monkeypatch.setattr("vecbench.cli.uvicorn.run", lambda app, **kwargs: None)
+
+    assert main(["serve", "--host", host]) == 0
+    assert ("no authentication" in capsys.readouterr().err) == warned
+
+
 def test_bench_rejects_unknown_preset(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as exit_info:
         main(["bench", "--preset", "huge", "--out", str(tmp_path / "x.json")])
