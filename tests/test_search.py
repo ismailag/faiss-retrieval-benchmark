@@ -12,6 +12,7 @@ from vecbench.search import (
     Metric,
     Vectors,
     build_index,
+    check_search_output,
     make_searcher,
     mean_distance_computations,
     normalize_rows,
@@ -309,3 +310,41 @@ def test_searcher_rejects_wrong_query_dimension(small_indexes: dict[str, faiss.I
 def test_hnsw_params_reject_invalid_values(m: int, ef_construction: int) -> None:
     with pytest.raises(ValueError, match=r"m must be|ef_construction must be"):
         HnswParams(m=m, ef_construction=ef_construction)
+
+
+# --- validity checks -----------------------------------------------------------------------
+
+
+def test_check_search_output_accepts_complete_results() -> None:
+    ids = np.arange(6, dtype=np.int64).reshape(2, 3)
+
+    assert check_search_output(ids, n_queries=2, k=3) == 0
+
+
+def test_check_search_output_counts_missing_ids_when_allowed() -> None:
+    ids = np.array([[0, -1, -1], [2, 3, -1]], dtype=np.int64)
+
+    assert check_search_output(ids, n_queries=2, k=3, allow_missing=True) == 3
+
+
+def test_check_search_output_checks_the_shape_even_when_missing_ids_are_allowed() -> None:
+    ids = np.array([[0, -1, -1]], dtype=np.int64)
+
+    with pytest.raises(RuntimeError, match="shape"):
+        check_search_output(ids, n_queries=2, k=3, allow_missing=True)
+
+
+@pytest.mark.parametrize(
+    ("ids", "n_queries", "k", "message"),
+    [
+        (np.array([[0, 1, -1], [2, 3, 4]]), 2, 3, "missing"),
+        (np.arange(6).reshape(2, 3), 2, 4, "shape"),
+        (np.arange(6).reshape(2, 3), 3, 3, "shape"),
+    ],
+    ids=["missing-id", "wrong-k", "wrong-query-count"],
+)
+def test_check_search_output_rejects_invalid_results(
+    ids: np.ndarray, n_queries: int, k: int, message: str
+) -> None:
+    with pytest.raises(RuntimeError, match=message):
+        check_search_output(ids.astype(np.int64), n_queries=n_queries, k=k)

@@ -31,6 +31,7 @@ from vecbench.search import (
     Searcher,
     Vectors,
     build_index,
+    check_search_output,
     make_searcher,
     mean_distance_computations,
     prepare,
@@ -467,22 +468,6 @@ def _tied_queries(index: faiss.Index, queries: Vectors, k: int) -> int:
         return 0
     scores = make_searcher(index, k=k + 1)(queries).distances
     return int((scores[:, k - 1] - scores[:, k] <= TIE_TOLERANCE).sum())
-
-
-def check_search_output(
-    ids: NDArray[np.int64], n_queries: int, k: int, *, allow_missing: bool = False
-) -> int:
-    """Check that a timed search returned k ids for every query; return the missing count.
-
-    A missing id (-1) fails the run unless ``allow_missing``: IVF returns them when the
-    probed lists hold fewer than k vectors, which is part of what it trades for speed.
-    """
-    if ids.shape != (n_queries, k):
-        raise RuntimeError(f"search returned shape {ids.shape}, expected {(n_queries, k)}")
-    missing = int((ids < 0).sum())
-    if missing and not allow_missing:
-        raise RuntimeError(f"search returned {missing} missing (-1) ids")
-    return missing
 
 
 def _rotate[T](items: Sequence[T], by: int) -> list[T]:

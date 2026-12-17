@@ -70,6 +70,22 @@ class SearchResult:
 Searcher = Callable[[Vectors], SearchResult]
 
 
+def check_search_output(
+    ids: NDArray[np.int64], n_queries: int, k: int, *, allow_missing: bool = False
+) -> int:
+    """Check that a timed search returned k ids for every query; return the missing count.
+
+    A missing id (-1) fails the run unless ``allow_missing``: IVF returns them when the
+    probed lists hold fewer than k vectors, which is part of what it trades for speed.
+    """
+    if ids.shape != (n_queries, k):
+        raise RuntimeError(f"search returned shape {ids.shape}, expected {(n_queries, k)}")
+    missing = int((ids < 0).sum())
+    if missing and not allow_missing:
+        raise RuntimeError(f"search returned {missing} missing (-1) ids")
+    return missing
+
+
 def _check_matrix(x: NDArray[Any]) -> None:
     if x.ndim != 2:
         raise ValueError(f"vectors must be a 2-D array, got {x.ndim}-D")

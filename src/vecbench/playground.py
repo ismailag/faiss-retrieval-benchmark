@@ -16,7 +16,6 @@ from dataclasses import dataclass
 import faiss
 import numpy as np
 
-from vecbench.bench import check_search_output
 from vecbench.datasets import SyntheticData, make_dataset
 from vecbench.metrics import Summary, summarize
 from vecbench.search import (
@@ -25,6 +24,7 @@ from vecbench.search import (
     Metric,
     Vectors,
     build_index,
+    check_search_output,
     make_searcher,
     prepare,
 )
