@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from vecbench.api import create_app
 from vecbench.bench import DEFAULT_DATA_ROOT, PRESETS, GitState, read_git_state, run_benchmark
+from vecbench.databases import import_qdrant, import_s3vectors
 from vecbench.files import write_atomically
 from vecbench.report import render_report
 from vecbench.results import (
@@ -34,8 +35,6 @@ from vecbench.sources import (
     DEFAULT_SPLIT_SEED,
     import_ann_benchmarks,
     import_file,
-    import_qdrant,
-    import_s3vectors,
 )
 from vecbench.store import Manifest, StoredDatasetError, read_manifest
 

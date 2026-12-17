@@ -15,10 +15,11 @@ from qdrant_client import QdrantClient, models
 
 from vecbench.bench import PRESETS, run_benchmark
 from vecbench.cli import main
+from vecbench.databases import import_qdrant, import_s3vectors
 from vecbench.datasets import make_dataset
 from vecbench.report import block_markers
 from vecbench.results import BenchmarkResult, Publication, load_result
-from vecbench.sources import ANN_BENCHMARKS, AnnBenchmarksFile, import_qdrant, import_s3vectors
+from vecbench.sources import ANN_BENCHMARKS, AnnBenchmarksFile
 from vecbench.store import Manifest, Source, load_dataset, write_dataset
 
 AnnFileWriter = Callable[..., AnnBenchmarksFile]

@@ -246,7 +246,8 @@ S3 Vectors and Qdrant are data sources only: their vectors are read once and sea
 flowchart LR
     subgraph engine["Python package: vecbench"]
         datasets["datasets.py<br/>seeded clustered vectors"]
-        sources["sources.py<br/>imports: public datasets,<br/>files, S3 Vectors, Qdrant"]
+        sources["sources.py<br/>imports: public datasets, files"]
+        databases["databases.py<br/>imports: S3 Vectors, Qdrant"]
         store["store.py<br/>checksummed stored datasets"]
         search["search.py<br/>FAISS indexes, validated search"]
         metrics["metrics.py<br/>recall@k, percentiles"]
@@ -258,10 +259,11 @@ flowchart LR
         cli["cli.py<br/>vecbench command"]
         datasets --> bench & playground
         sources --> store --> bench
+        sources --> databases --> store
         search & metrics --> sources & results & bench & playground
         results --> bench & report & api
         playground --> api
-        cli --> bench & report & sources & api
+        cli --> bench & report & sources & databases & api
     end
     data[("data/<br/>stored datasets, git-ignored")]
     result[("results/*.json")]
@@ -336,7 +338,8 @@ Short version: GloVe-100 (all 1,183,514 word vectors, 100-d, pinned by SHA-256, 
 ```text
 src/vecbench/
   datasets.py   seeded clustered vectors
-  sources.py    imports: pinned public datasets, local files, S3 Vectors, Qdrant
+  sources.py    imports: pinned public datasets and local files
+  databases.py  imports: Amazon S3 Vectors and Qdrant (optional extras)
   store.py      stored datasets: checksummed .npy files with a manifest
   search.py     metric handling, index builders, validated search
   metrics.py    recall@k, latency percentiles, run summaries
