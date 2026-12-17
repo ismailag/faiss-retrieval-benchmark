@@ -8,6 +8,7 @@ never reads the network.
 import gc
 import os
 import platform
+import shutil
 import subprocess
 import time
 from collections.abc import Callable, Sequence
@@ -242,8 +243,12 @@ def _load_average() -> list[float] | None:
 
 
 def _git(*args: str) -> str | None:
+    """Run git with fixed arguments; None when git is missing or the command fails."""
+    git = shutil.which("git")
+    if git is None:
+        return None
     try:
-        done = subprocess.run(["git", *args], capture_output=True, text=True, timeout=5, check=True)
+        done = subprocess.run([git, *args], capture_output=True, text=True, timeout=5, check=True)
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout.strip()
