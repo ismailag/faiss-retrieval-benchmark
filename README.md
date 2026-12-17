@@ -252,7 +252,7 @@ flowchart LR
         metrics["metrics.py<br/>recall@k, percentiles"]
         bench["bench.py<br/>presets, benchmark runner"]
         results["results.py<br/>result file format,<br/>published results"]
-        report["report.py<br/>SVG charts, README block"]
+        report["report.py, charts.py<br/>README block, SVG charts"]
         playground["playground.py<br/>2-D or 3-D exact vs HNSW or IVF"]
         api["api.py<br/>FastAPI"]
         cli["cli.py<br/>vecbench command"]
@@ -342,7 +342,8 @@ src/vecbench/
   metrics.py    recall@k, latency percentiles, run summaries
   bench.py      benchmark presets and runner
   results.py    result file format and the published results
-  report.py     charts and the README results block
+  report.py     the README results block
+  charts.py     the SVG charts of a result
   playground.py 2-D or 3-D exact versus HNSW or IVF comparison for one query
   api.py        FastAPI app: playground and benchmark endpoints
   cli.py        vecbench bench | report | serve | openapi | data import
