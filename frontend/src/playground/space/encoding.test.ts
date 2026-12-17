@@ -57,8 +57,14 @@ const RESULT_2D: SearchResponse = {
   ivf: RESULT.ivf && { ...RESULT.ivf, centroids: RESULT.ivf.centroids.map((c) => c.slice(0, 2)) },
 };
 
-const pointMarks = (e: ReturnType<typeof encode>) =>
-  e.marks.filter((m) => m.category !== "cell" && m.category !== "cellScanned");
+type Encoded = ReturnType<typeof encode>;
+
+const isPointMark = (m: Encoded["marks"][number]) =>
+  m.category !== "cell" && m.category !== "cellScanned";
+
+function pointMarks(e: Encoded): Encoded["marks"] {
+  return e.marks.filter(isPointMark);
+}
 
 describe("encode", () => {
   it("puts every mark exactly on its point or cell center", () => {
@@ -106,7 +112,7 @@ describe("encode", () => {
 
   it("draws each listed id exactly once and nothing else", () => {
     const marks = pointMarks(encode("approx", POINTS, RESULT, NONE));
-    const ids = marks.map((m) => m.id).sort();
+    const ids = marks.map((m) => m.id).sort((a, b) => a - b);
     expect(ids).toEqual([0, 1, 2, 4]);
     expect(new Set(marks.map((m) => m.key)).size).toBe(marks.length);
   });

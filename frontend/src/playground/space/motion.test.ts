@@ -44,7 +44,8 @@ interface Item {
   value: number;
 }
 
-const keys = (shown: { item: Item }[]) => shown.map((s) => s.item.key).sort();
+const keys = (shown: { item: Item }[]) =>
+  shown.map((s) => s.item.key).sort((a, b) => a.localeCompare(b));
 
 describe("Fader", () => {
   it("fades a new item in to exactly 1", () => {
