@@ -18,9 +18,11 @@ from vecbench.bench import (
     PUBLICATIONS,
     BenchConfig,
     BenchmarkResult,
+    SourceTree,
     StoredDataset,
     load_result,
     run_benchmark,
+    source_tree,
     write_result,
 )
 from vecbench.report import render_report
@@ -70,9 +72,14 @@ def _bench(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
+        # Read once: each run writes its result file, which git tracks, and the next run
+        # would record that file as a change to the code.
+        source = source_tree()
         for publication in PUBLICATIONS:
             out, charts = _outputs(publication.preset)
-            code = _bench_one(publication.preset, args, out=out, charts=charts, report=False)
+            code = _bench_one(
+                publication.preset, args, out=out, charts=charts, report=False, source=source
+            )
             if code != 0:
                 return code
         # Reports only after every run: a report rewrites the README, and a run that started
@@ -85,7 +92,13 @@ def _bench(args: argparse.Namespace) -> int:
 
 
 def _bench_one(
-    preset: str, args: argparse.Namespace, *, out: Path, charts: Path, report: bool
+    preset: str,
+    args: argparse.Namespace,
+    *,
+    out: Path,
+    charts: Path,
+    report: bool,
+    source: SourceTree | None = None,
 ) -> int:
     config = PRESETS[preset]
     changes: dict[str, Any] = {}
@@ -117,7 +130,7 @@ def _bench_one(
 
     started = time.perf_counter()
     try:
-        result = run_benchmark(config, progress=_progress, data_root=args.data_dir)
+        result = run_benchmark(config, progress=_progress, data_root=args.data_dir, source=source)
     except FileNotFoundError as error:
         print(f"cannot use the dataset: {error}. {IMPORT_HINT}", file=sys.stderr)
         return 2
