@@ -85,7 +85,14 @@ def _bench(args: argparse.Namespace) -> int:
         for publication in PUBLICATIONS:
             out, charts = _outputs(publication.preset)
             code = _bench_one(
-                publication.preset, args, out=out, charts=charts, report=False, source=source
+                publication.preset,
+                runs=args.runs,
+                dataset=None,
+                data_dir=args.data_dir,
+                out=out,
+                charts=charts,
+                readme=None,
+                source=source,
             )
             if code != 0:
                 return code
@@ -94,26 +101,39 @@ def _bench(args: argparse.Namespace) -> int:
         return _render_published(args.readme) if args.report else 0
     out, charts = _outputs(args.preset)
     return _bench_one(
-        args.preset, args, out=args.out or out, charts=args.charts or charts, report=args.report
+        args.preset,
+        runs=args.runs,
+        dataset=args.dataset,
+        data_dir=args.data_dir,
+        out=args.out or out,
+        charts=args.charts or charts,
+        readme=args.readme if args.report else None,
     )
 
 
 def _bench_one(
     preset: str,
-    args: argparse.Namespace,
     *,
+    runs: int | None,
+    dataset: str | None,
+    data_dir: Path,
     out: Path,
     charts: Path,
-    report: bool,
+    readme: Path | None,
     source: SourceTree | None = None,
 ) -> int:
+    """Run one preset, write its result to ``out``, and report into ``readme`` if given.
+
+    ``runs`` overrides the preset's run count; ``dataset`` names a stored dataset to use
+    instead of the preset's data.
+    """
     config = PRESETS[preset]
     changes: dict[str, Any] = {}
-    if args.runs is not None:
-        changes["runs"] = args.runs
-    if args.dataset is not None:
+    if runs is not None:
+        changes["runs"] = runs
+    if dataset is not None:
         try:
-            manifest = read_manifest(args.data_dir, args.dataset)
+            manifest = read_manifest(data_dir, dataset)
         except FileNotFoundError as error:
             print(f"cannot use the dataset: {error}. {IMPORT_HINT}", file=sys.stderr)
             return 2
@@ -137,7 +157,7 @@ def _bench_one(
 
     started = time.perf_counter()
     try:
-        result = run_benchmark(config, progress=_progress, data_root=args.data_dir, source=source)
+        result = run_benchmark(config, progress=_progress, data_root=data_dir, source=source)
     except FileNotFoundError as error:
         print(f"cannot use the dataset: {error}. {IMPORT_HINT}", file=sys.stderr)
         return 2
@@ -150,7 +170,7 @@ def _bench_one(
         f"wrote {out}: {len(result.indexes)} indexes, {cases} search cases, "
         f"{config.runs} runs, {time.perf_counter() - started:.0f} s"
     )
-    return _render(result, charts, args.readme) if report else 0
+    return _render(result, charts, readme) if readme is not None else 0
 
 
 def _import_ann_benchmarks(args: argparse.Namespace) -> int:
@@ -174,7 +194,7 @@ def _import_ann_benchmarks(args: argparse.Namespace) -> int:
     return 0
 
 
-def _imported(manifest: Manifest) -> int:
+def _print_import_summary(manifest: Manifest) -> int:
     split = (
         f"queries held out with seed {manifest.split_seed}"
         if manifest.query_split == "held_out"
@@ -200,7 +220,7 @@ def _import_file(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         print(f"cannot import {args.path}: {error}", file=sys.stderr)
         return 2
-    return _imported(manifest)
+    return _print_import_summary(manifest)
 
 
 def _import_s3vectors(args: argparse.Namespace) -> int:
@@ -218,7 +238,7 @@ def _import_s3vectors(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         print(f"cannot import from S3 Vectors: {error}", file=sys.stderr)
         return 2
-    return _imported(manifest)
+    return _print_import_summary(manifest)
 
 
 def _import_qdrant(args: argparse.Namespace) -> int:
@@ -236,7 +256,7 @@ def _import_qdrant(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         print(f"cannot import from Qdrant: {error}", file=sys.stderr)
         return 2
-    return _imported(manifest)
+    return _print_import_summary(manifest)
 
 
 def _add_stored_dataset_args(parser: argparse.ArgumentParser, *, npy_only: bool) -> None:
