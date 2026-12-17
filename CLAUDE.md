@@ -78,7 +78,7 @@ uv run ruff format --check src tests
 uv run mypy
 uv run pytest
 uv run pip-audit          # after any dependency change
-(cd frontend && npm ci && npm run typecheck && npm run build && npm run check:api-types)
+(cd frontend && npm ci && npm run typecheck && npm test && npm run build && npm run check:api-types)
 (cd frontend && npm audit)   # after any npm dependency change
 ```
 

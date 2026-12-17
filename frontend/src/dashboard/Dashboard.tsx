@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { type BenchmarkResult, type Measured, type SearchCase, api } from "../api";
-import { usePalette } from "../theme";
+import { palette } from "../theme";
 import { useRequest } from "../useRequest";
 import { BarsChart, TradeoffChart, plain, setting } from "./charts";
 
@@ -100,7 +100,6 @@ function Published({ name }: { name: string }) {
 }
 
 function Loaded({ result }: { result: BenchmarkResult }) {
-  const palette = usePalette();
   const [latency, setLatency] = useState<LatencyKey>("p50");
   const env = result.environment;
   const d = result.dataset;
@@ -114,7 +113,7 @@ function Loaded({ result }: { result: BenchmarkResult }) {
         <p className="note" style={{ margin: 0 }}>
           These numbers come from <code>uv run vecbench bench --published --report</code> (preset{" "}
           <code>{result.config.preset}</code>),
-          not from the 2-D playground. {result.definitions.recall_at_k}
+          not from the playground. {result.definitions.recall_at_k}
         </p>
         <dl className="setup">
           <dt>Data</dt>

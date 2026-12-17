@@ -1,6 +1,5 @@
 import { BarChart, CustomChart, LineChart, ScatterChart } from "echarts/charts";
 import {
-  DataZoomInsideComponent,
   GridComponent,
   LegendComponent,
   MarkLineComponent,
@@ -15,7 +14,6 @@ use([
   CustomChart,
   LineChart,
   ScatterChart,
-  DataZoomInsideComponent,
   GridComponent,
   LegendComponent,
   MarkLineComponent,
@@ -25,23 +23,16 @@ use([
 
 /**
  * Mount an ECharts instance on the returned element, keep it in sync with `option`, resize
- * it with its container, and dispose of it on unmount. `onReady` receives the instance once,
- * for event handlers.
+ * it with its container, and dispose of it on unmount.
  */
-export function useChart(
-  option: EChartsCoreOption,
-  onReady?: (chart: ECharts) => void,
-): RefObject<HTMLDivElement | null> {
+export function useChart(option: EChartsCoreOption): RefObject<HTMLDivElement | null> {
   const element = useRef<HTMLDivElement | null>(null);
   const chart = useRef<ECharts | null>(null);
-  const ready = useRef(onReady);
-  ready.current = onReady;
 
   useEffect(() => {
     if (!element.current) return;
     const instance = init(element.current, undefined, { renderer: "canvas" });
     chart.current = instance;
-    ready.current?.(instance);
     const observer = new ResizeObserver(() => instance.resize());
     observer.observe(element.current);
     return () => {
@@ -52,9 +43,14 @@ export function useChart(
   }, []);
 
   useEffect(() => {
-    // Merge, but replace all series: components such as dataZoom keep their interaction
-    // state (a drag in progress) while the data and the zoom window update.
-    chart.current?.setOption(option, { replaceMerge: ["series"] });
+    // Merge, but replace all series: components such as the legend keep their state (the
+    // series a reader hid) while the data updates.
+    // Chart text in the page's typeface: the --font stack of styles.css.
+    const font = getComputedStyle(document.documentElement).getPropertyValue("--font").trim();
+    chart.current?.setOption(
+      font ? { textStyle: { fontFamily: font }, ...option } : option,
+      { replaceMerge: ["series"] },
+    );
   }, [option]);
 
   return element;
