@@ -3,12 +3,13 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Web UI for vecbench: 2-D exact vs HNSW playground and benchmark dashboard",
+  "description": "Web UI for vecbench: 2-D and 3-D exact vs approximate search playground and benchmark dashboard",
   "license": "MIT",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run",
     "gen:api": "uv run vecbench openapi --out openapi.json && openapi-typescript openapi.json -o src/api-schema.gen.ts",
     "check:api-types": "npm run gen:api && git diff --exit-code -- src/api-schema.gen.ts"
   },
@@ -25,6 +26,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "openapi-typescript": "^7.13.0",
     "typescript": "~5.9",
-    "vite": "^8.4.3"
+    "vite": "^8.4.3",
+    "vitest": "^4.1.12"
   }
 }

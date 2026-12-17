@@ -25,7 +25,7 @@ export function App() {
             aria-selected={tab === "playground"}
             onClick={() => setTab("playground")}
           >
-            Playground<span className="tag">2-D · Euclidean · educational</span>
+            Playground<span className="tag">2-D / 3-D · Euclidean · educational</span>
           </button>
           <button
             type="button"
@@ -34,7 +34,7 @@ export function App() {
             aria-selected={tab === "benchmarks"}
             onClick={() => setTab("benchmarks")}
           >
-            Benchmarks<span className="tag">128-d · cosine · measured</span>
+            Benchmarks<span className="tag">100-d and 128-d · cosine · measured</span>
           </button>
         </nav>
         <span className="status-pill">
