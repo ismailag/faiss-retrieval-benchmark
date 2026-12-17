@@ -41,7 +41,7 @@ The 3-D playground with its default, deliberately weak HNSW graph (`M` 3, `efCon
 **Setup:** glove-100-angular (ann-benchmarks), 1,183,514 vectors × 100-d, 1,000 queries; the 1,000 queries are a seeded random sample of the 10,000 stored; source http://ann-benchmarks.com/glove-100-angular.hdf5; license PDDL-1.0; stored data SHA-256 `bb9910c1d3a4`; k=10, cosine similarity. 12th Gen Intel(R) Core(TM) i7-1265U, 12 logical CPUs, Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39. Python 3.12.3, FAISS 1.16.1, NumPy 2.5.5. Build threads 1, batch-search threads 1, latency on 1 thread, warm cache. 5 runs per case in alternating order; values are medians with min–max ranges. Code commit `97ba517`, run finished 2026-12-17 00:27 UTC.
 
 <details>
-<summary>Full results: every index and efSearch value</summary>
+<summary>Full results: every index and search setting</summary>
 
 | Index | Search setting | Recall@10 | p50 µs | p95 µs | p99 µs | Mean µs | QPS (batch) | Distances / query |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -142,7 +142,7 @@ The 3-D playground with its default, deliberately weak HNSW graph (`M` 3, `efCon
 **Setup:** Synthetic Gaussian clusters (64 clusters, spread 0.5, seed 0), 100,000 vectors × 128-d, 1,000 queries; k=10, cosine similarity. 12th Gen Intel(R) Core(TM) i7-1265U, 12 logical CPUs, Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39. Python 3.12.3, FAISS 1.16.1, NumPy 2.5.5. Build threads 1, batch-search threads 1, latency on 1 thread, warm cache. 5 runs per case in alternating order; values are medians with min–max ranges. Code commit `3ba988f`, run finished 2026-12-17 10:27 UTC.
 
 <details>
-<summary>Full results: every index and efSearch value</summary>
+<summary>Full results: every index and search setting</summary>
 
 | Index | Search setting | Recall@10 | p50 µs | p95 µs | p99 µs | Mean µs | QPS (batch) | Distances / query |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|

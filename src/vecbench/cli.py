@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from vecbench.api import create_app
 from vecbench.bench import DEFAULT_DATA_ROOT, PRESETS, SourceTree, run_benchmark, source_tree
+from vecbench.files import write_atomically
 from vecbench.report import render_report
 from vecbench.results import (
     DEFAULT_CHARTS,
@@ -305,7 +306,7 @@ def _openapi(args: argparse.Namespace) -> int:
     if args.out is None:
         sys.stdout.write(text)
     else:
-        args.out.write_text(text)
+        write_atomically(args.out, lambda tmp: tmp.write_text(text))
     return 0
 
 

@@ -10,14 +10,24 @@ so no series is identified by color alone.
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
+from typing import Any
 
 import matplotlib
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
-from vecbench.results import TIE_TOLERANCE, BenchmarkResult, IndexResult, Measured, SearchCase
+from vecbench.files import write_atomically
+from vecbench.results import (
+    TIE_TOLERANCE,
+    BenchmarkResult,
+    IndexKind,
+    IndexResult,
+    Measured,
+    SearchCase,
+)
 
 RECALL_TARGET = 0.95
 TIMES = "\N{MULTIPLICATION SIGN}"
@@ -26,7 +36,7 @@ HNSW_MARKERS = ("o", "s")
 """One marker per HNSW efConstruction value."""
 IVF_MARKERS = ("^", "v")
 """One marker per IVF nlist value. None of these is used for HNSW or for Flat ("D")."""
-FAMILIES = (("hnsw", "HNSW"), ("ivf", "IVF"))
+FAMILIES: tuple[tuple[IndexKind, str], ...] = (("hnsw", "HNSW"), ("ivf", "IVF"))
 
 
 @dataclass(frozen=True)
@@ -98,18 +108,23 @@ def render_report(result: BenchmarkResult, *, charts_dir: Path, readme: Path) ->
         for theme in THEMES:
             for name, draw in figures.items():
                 path = charts_dir / f"{name}-{theme.name}.svg"
-                draw(result, theme).savefig(path, format="svg", metadata={"Date": None})
+                write_atomically(path, partial(_save_svg, draw(result, theme)))
                 written.append(path)
 
     charts_rel = Path(os.path.relpath(charts_dir, readme.parent)).as_posix()
     before, rest = text.split(start, 1)
     after = rest.split(end, 1)[1]
-    readme.write_text(before + _block(result, charts_rel) + after)
+    new_text = before + _block(result, charts_rel) + after
+    write_atomically(readme, lambda tmp: tmp.write_text(new_text))
     written.append(readme)
     return written
 
 
 # --- charts ----------------------------------------------------------------------------------
+
+
+def _save_svg(figure: Figure, path: Path) -> None:
+    figure.savefig(path, format="svg", metadata={"Date": None})
 
 
 def _footer(result: BenchmarkResult) -> str:
@@ -160,8 +175,23 @@ def _seconds(value: float) -> str:
     return f"{value:.3f}" if value < 1 else f"{value:.1f}"
 
 
-def _err(values: list[Measured]) -> list[list[float]]:
-    return [[v.median - v.min for v in values], [v.max - v.median for v in values]]
+def _error_bars(values: list[Measured], scale: float = 1.0) -> list[list[float]]:
+    """Matplotlib's asymmetric error bars: the distance from each median to its min and max."""
+    return [
+        [(v.median - v.min) / scale for v in values],
+        [(v.max - v.median) / scale for v in values],
+    ]
+
+
+def _point_style(theme: Theme) -> dict[str, Any]:
+    """Marker and error-bar style shared by every plotted series."""
+    return {
+        "elinewidth": 1,
+        "capsize": 0,
+        "markersize": 6,
+        "markeredgecolor": theme.surface,
+        "markeredgewidth": 1.5,
+    }
 
 
 def _sweep(ax: Axes, index: IndexResult, theme: Theme, color: str, marker: str) -> None:
@@ -171,18 +201,14 @@ def _sweep(ax: Axes, index: IndexResult, theme: Theme, color: str, marker: str) 
     ax.errorbar(
         [v.median for v in p50],
         [v.median for v in recall],
-        xerr=_err(p50),
-        yerr=_err(recall),
+        xerr=_error_bars(p50),
+        yerr=_error_bars(recall),
         color=color,
         marker=marker,
         linestyle="--" if index.kind == "ivf" else "-",
         linewidth=1.5,
-        elinewidth=1,
-        capsize=0,
         label=index.label,
-        markersize=6,
-        markeredgecolor=theme.surface,
-        markeredgewidth=1.5,
+        **_point_style(theme),
     )
 
 
@@ -201,11 +227,11 @@ def _label_low_end(ax: Axes, case: SearchCase, theme: Theme) -> None:
 
 def _recall_latency_figure(result: BenchmarkResult, theme: Theme) -> Figure:
     k = result.config.k
-    hnsw = [i for i in result.indexes if i.hnsw is not None]
-    ivf = [i for i in result.indexes if i.ivf is not None]
-    ms = sorted({i.hnsw.m for i in hnsw if i.hnsw})
-    ef_cs = sorted({i.hnsw.ef_construction for i in hnsw if i.hnsw})
-    nlists = sorted({i.ivf.nlist for i in ivf if i.ivf})
+    hnsw = [(i, i.hnsw) for i in result.indexes if i.hnsw is not None]
+    ivf = [(i, i.ivf) for i in result.indexes if i.ivf is not None]
+    ms = sorted({p.m for _, p in hnsw})
+    ef_cs = sorted({p.ef_construction for _, p in hnsw})
+    nlists = sorted({p.nlist for _, p in ivf})
     # The last validated hue is reserved for IVF, so it keeps its color in every chart.
     if (
         len(ms) > len(theme.series) - 1
@@ -227,33 +253,27 @@ def _recall_latency_figure(result: BenchmarkResult, theme: Theme) -> Figure:
     ax = fig.add_axes((0.09, bottom, 0.88, plot_height))
     _style(ax, theme)
 
-    for index in hnsw:
-        assert index.hnsw is not None
-        color = theme.series[ms.index(index.hnsw.m)]
-        _sweep(ax, index, theme, color, HNSW_MARKERS[ef_cs.index(index.hnsw.ef_construction)])
-    for index in ivf:
-        assert index.ivf is not None
-        _sweep(ax, index, theme, theme.series[-1], IVF_MARKERS[nlists.index(index.ivf.nlist)])
+    for index, hnsw_params in hnsw:
+        color = theme.series[ms.index(hnsw_params.m)]
+        _sweep(ax, index, theme, color, HNSW_MARKERS[ef_cs.index(hnsw_params.ef_construction)])
+    for index, ivf_params in ivf:
+        _sweep(ax, index, theme, theme.series[-1], IVF_MARKERS[nlists.index(ivf_params.nlist)])
 
     # Label only the low end of one sweep per family: the high ends crowd together near 1.0.
-    for family in (hnsw, ivf):
+    for family in ([i for i, _ in hnsw], [i for i, _ in ivf]):
         if family:
             _label_low_end(ax, family[0].searches[0], theme)
 
-    flat = _flat(result)
+    flat = _flat_case(result)
     ax.errorbar(
         [flat.latency_us.p50.median],
         [flat.recall_at_k.median],
-        xerr=_err([flat.latency_us.p50]),
+        xerr=_error_bars([flat.latency_us.p50]),
         color=theme.ink,
         marker="D",
         linestyle="none",
-        elinewidth=1,
-        capsize=0,
         label="Flat (exact)",
-        markersize=6,
-        markeredgecolor=theme.surface,
-        markeredgewidth=1.5,
+        **_point_style(theme),
     )
     ax.annotate(
         "Flat (exact)",
@@ -319,10 +339,7 @@ def _build_cost_figure(result: BenchmarkResult, theme: Theme) -> Figure:
             medians,
             height=0.6,
             color=theme.series[0],
-            xerr=[
-                [(v.median - v.min) / scale for v in values],
-                [(v.max - v.median) / scale for v in values],
-            ],
+            xerr=_error_bars(values, scale),
             error_kw={"ecolor": theme.ink, "elinewidth": 1, "capsize": 0},
         )
         top = max(v.max / scale for v in values)
@@ -347,7 +364,7 @@ def _build_cost_figure(result: BenchmarkResult, theme: Theme) -> Figure:
 # --- README block ----------------------------------------------------------------------------
 
 
-def _flat(result: BenchmarkResult) -> SearchCase:
+def _flat_case(result: BenchmarkResult) -> SearchCase:
     return next(i for i in result.indexes if i.kind == "flat").searches[0]
 
 
@@ -372,7 +389,7 @@ def _setting(case: SearchCase) -> str:
     return DASH
 
 
-def _fastest(result: BenchmarkResult, kind: str) -> tuple[IndexResult, SearchCase] | None:
+def _fastest(result: BenchmarkResult, kind: IndexKind) -> tuple[IndexResult, SearchCase] | None:
     """The case of one index family with the lowest median p50 latency at the recall target."""
     candidates = [
         (index, case)
@@ -397,11 +414,11 @@ def _versus(value: Measured, other: Measured) -> str:
 
 def _headline(result: BenchmarkResult) -> str:
     k, n_base = result.config.k, result.dataset.n_base
-    flat = _flat(result).latency_us.p50
+    flat = _flat_case(result).latency_us.p50
     target = f"recall@{k} ≥ {RECALL_TARGET}"
-    leads = {"hnsw": f"At {target}, the", "ivf": "At the same target, the"}
+    leads: dict[IndexKind, str] = {"hnsw": f"At {target}, the", "ivf": "At the same target, the"}
     paragraphs: list[str] = []
-    fastest: dict[str, SearchCase] = {}
+    fastest: dict[IndexKind, SearchCase] = {}
     for kind, name in FAMILIES:
         found = _fastest(result, kind)
         if found is None:
@@ -431,32 +448,48 @@ def _headline(result: BenchmarkResult) -> str:
     return "\n\n".join(paragraphs)
 
 
+def _batch_gain(case: SearchCase) -> float:
+    """Batch QPS relative to the single-query rate (1 / mean latency)."""
+    return case.qps.median * case.latency_us.mean.median * 1e-6
+
+
+def _batch_gains(result: BenchmarkResult, kind: IndexKind) -> list[float]:
+    return [_batch_gain(c) for i in result.indexes if i.kind == kind for c in i.searches]
+
+
+def _gain_range(gains: list[float]) -> str:
+    return f"{min(gains):.1f}{TIMES}{DASH}{max(gains):.1f}{TIMES}"
+
+
+def _ns_per_distance(case: SearchCase, n_base: int) -> str:
+    dist = case.distance_computations_per_query
+    computed = n_base if dist is None else dist.median
+    return f"{case.latency_us.p50.median * 1e3 / computed:,.0f} ns"
+
+
 def _limiters(result: BenchmarkResult) -> str:
-    flat = _flat(result)
+    flat = _flat_case(result)
     n_base = result.dataset.n_base
     raw_mb = result.raw_vector_bytes / 1e6
     gb_per_s = result.raw_vector_bytes / (flat.latency_us.p50.median * 1e-6) / 1e9
 
-    def batch_gain(case: SearchCase) -> float:
-        """Batch QPS relative to the single-query rate (1 / mean latency)."""
-        return case.qps.median * case.latency_us.mean.median * 1e-6
-
-    def gains(kind: str) -> str:
-        values = [batch_gain(c) for i in result.indexes if i.kind == kind for c in i.searches]
-        return f"{min(values):.1f}{TIMES}{DASH}{max(values):.1f}{TIMES}"
-
-    def ns_per_distance(case: SearchCase) -> str:
-        dist = case.distance_computations_per_query
-        computed = n_base if dist is None else dist.median
-        return f"{case.latency_us.p50.median * 1e3 / computed:,.0f} ns"
-
-    per_distance = [f"{ns_per_distance(flat)} for exact search"]
+    per_distance = [f"{_ns_per_distance(flat, n_base)} for exact search"]
     for kind, name in FAMILIES:
         found = _fastest(result, kind)
         if found is not None:
-            per_distance.append(f"{ns_per_distance(found[1])} for the fastest {name} setting")
+            per_distance.append(
+                f"{_ns_per_distance(found[1], n_base)} for the fastest {name} setting"
+            )
     *rest, last = per_distance
     listed = f"{', '.join(rest)} and {last}" if rest else last
+    hnsw_gains, ivf_gains = _batch_gains(result, "hnsw"), _batch_gains(result, "ivf")
+    exact_gain = f"{_batch_gain(flat):.1f}{TIMES} the single-query rate for exact search"
+    others = f"{_gain_range(hnsw_gains)} for HNSW and {_gain_range(ivf_gains)} for IVF"
+    one_call = f"one call with all {result.dataset.n_queries:,} queries gives"
+    batching = (
+        f"Batching shows the difference: {one_call} {exact_gain}, because the matrix "
+        f"multiply reuses each loaded vector across queries, but {others}."
+    )
     return (
         f"**What limits each index.** Exact search reads all {raw_mb:.1f} MB of vectors for "
         f"every query; at the median single-query latency that is {gb_per_s:.1f} GB/s, "
@@ -465,11 +498,7 @@ def _limiters(result: BenchmarkResult) -> str:
         "distance computations per query in the table. IVF compares the query with every "
         "centroid, then scans every vector in the nprobe nearest lists, which are stored "
         "contiguously; its latency also rises with the distance computations per query. Per "
-        f"distance computed, the median p50 latency is {listed}. Batching "
-        f"shows the difference: one call with all {result.dataset.n_queries:,} "
-        f"queries gives {batch_gain(flat):.1f}{TIMES} the single-query rate for exact search, "
-        "because the matrix multiply reuses each loaded vector across queries, but "
-        f"{gains('hnsw')} for HNSW and {gains('ivf')} for IVF."
+        f"distance computed, the median p50 latency is {listed}. {batching}"
     )
 
 
@@ -513,7 +542,7 @@ def _ties(result: BenchmarkResult) -> str | None:
     )
 
 
-def _dataset(result: BenchmarkResult) -> str:
+def _dataset_sentence(result: BenchmarkResult) -> str:
     ds = result.dataset
     parts = [
         f"{ds.description}, {ds.n_base:,} vectors {TIMES} {ds.dim}-d, {ds.n_queries:,} queries"
@@ -543,7 +572,7 @@ def _setup(result: BenchmarkResult) -> str:
     if env.git_dirty:
         commit += " (uncommitted changes present)"
     return (
-        f"**Setup:** {_dataset(result)}; k={c.k}, cosine "
+        f"**Setup:** {_dataset_sentence(result)}; k={c.k}, cosine "
         f"similarity. {env.cpu_model}, {env.logical_cpus} logical CPUs, {env.os}. Python "
         f"{env.python}, FAISS {env.faiss}, NumPy {env.numpy}. Build threads {env.build_threads}, "
         f"batch-search threads {env.search_threads}, latency on {env.latency_threads} thread, "
@@ -623,7 +652,7 @@ def _block(result: BenchmarkResult, charts_rel: str) -> str:
         _setup(result),
         "",
         "<details>",
-        "<summary>Full results: every index and efSearch value</summary>",
+        "<summary>Full results: every index and search setting</summary>",
         "",
         *_search_table(result),
         "",

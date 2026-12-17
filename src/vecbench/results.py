@@ -4,7 +4,6 @@ The format is defined once here (``BenchmarkResult``). ``vecbench.bench`` writes
 report and the API only read it, so they do not depend on the benchmark runner.
 """
 
-import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -13,6 +12,7 @@ from typing import Annotated, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from vecbench.files import write_atomically
 from vecbench.metrics import summarize
 from vecbench.search import HnswParams, IvfParams
 
@@ -303,12 +303,8 @@ class BenchmarkResult(BaseModel):
 def write_result(result: BenchmarkResult, path: Path) -> None:
     """Write the result as JSON. The target is replaced atomically or left untouched."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    try:
-        tmp.write_text(result.model_dump_json(indent=2) + "\n")
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    text = result.model_dump_json(indent=2) + "\n"
+    write_atomically(path, lambda tmp: tmp.write_text(text))
 
 
 def load_result(path: Path) -> BenchmarkResult:
