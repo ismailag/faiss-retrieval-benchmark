@@ -26,8 +26,15 @@ from vecbench.bench import (
     write_result,
 )
 from vecbench.report import render_report
-from vecbench.sources import ANN_BENCHMARKS, import_ann_benchmarks
-from vecbench.store import StoredDatasetError, read_manifest
+from vecbench.sources import (
+    ANN_BENCHMARKS,
+    SourceError,
+    import_ann_benchmarks,
+    import_file,
+    import_qdrant,
+    import_s3vectors,
+)
+from vecbench.store import Manifest, StoredDatasetError, read_manifest
 
 DEFAULT_RESULTS_DIR = Path("results")
 DEFAULT_CHARTS = Path("docs/charts")
@@ -167,6 +174,80 @@ def _import_ann_benchmarks(args: argparse.Namespace) -> int:
     return 0
 
 
+def _imported(manifest: Manifest) -> int:
+    split = (
+        f"queries held out with seed {manifest.split_seed}"
+        if manifest.query_split == "held_out"
+        else "the source's own queries"
+    )
+    print(
+        f"imported {manifest.name}: {manifest.n_base:,} base vectors, {manifest.n_queries:,} "
+        f"queries, {manifest.dim}-d ({split}); SHA-256 {manifest.sha256}"
+    )
+    return 0
+
+
+def _import_file(args: argparse.Namespace) -> int:
+    try:
+        manifest = import_file(
+            args.path, root=args.data_dir, name=args.name, n_queries=args.n_queries, seed=args.seed
+        )
+    except (OSError, ValueError) as error:
+        print(f"cannot import {args.path}: {error}", file=sys.stderr)
+        return 2
+    return _imported(manifest)
+
+
+def _import_s3vectors(args: argparse.Namespace) -> int:
+    try:
+        manifest = import_s3vectors(
+            bucket=args.bucket,
+            index=args.index,
+            region=args.region,
+            root=args.data_dir,
+            name=args.name,
+            n_queries=args.n_queries,
+            seed=args.seed,
+            progress=_progress,
+        )
+    except (OSError, ValueError, SourceError) as error:
+        print(f"cannot import from S3 Vectors: {error}", file=sys.stderr)
+        return 2
+    return _imported(manifest)
+
+
+def _import_qdrant(args: argparse.Namespace) -> int:
+    try:
+        manifest = import_qdrant(
+            url=args.url,
+            collection=args.collection,
+            vector_name=args.vector_name,
+            root=args.data_dir,
+            name=args.name,
+            n_queries=args.n_queries,
+            seed=args.seed,
+            progress=_progress,
+        )
+    except (OSError, ValueError, SourceError) as error:
+        print(f"cannot import from Qdrant: {error}", file=sys.stderr)
+        return 2
+    return _imported(manifest)
+
+
+def _add_stored_dataset_args(parser: argparse.ArgumentParser, *, held_out: str) -> None:
+    """The arguments of every import that writes a stored dataset with held-out queries."""
+    parser.add_argument("--name", required=True, help="name of the stored dataset")
+    parser.add_argument(
+        "--n-queries", type=int, default=1_000, help=f"{held_out}vectors to hold out as queries"
+    )
+    parser.add_argument(
+        "--seed", type=int, default=0, help=f"{held_out}seed of the held-out sample"
+    )
+    parser.add_argument(
+        "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
+    )
+
+
 def _render_published(readme: Path) -> int:
     """Redraw the charts and README block of every published result from its file."""
     for publication in PUBLICATIONS:
@@ -288,6 +369,30 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
     )
     ann.set_defaults(handler=_import_ann_benchmarks)
+    local = sources.add_parser("file", help="import vectors from a local .npy or .hdf5 file")
+    local.add_argument("path", type=Path, help="a .npy file (2-D array) or an ann-benchmarks .hdf5")
+    _add_stored_dataset_args(local, held_out=".npy only: ")
+    local.set_defaults(handler=_import_file)
+    s3 = sources.add_parser(
+        "s3vectors", help="import every vector of an Amazon S3 Vectors index (extra: s3vectors)"
+    )
+    s3.add_argument("--bucket", required=True, help="vector bucket name")
+    s3.add_argument("--index", required=True, help="vector index name")
+    s3.add_argument("--region", help="AWS region (default: from your AWS configuration)")
+    _add_stored_dataset_args(s3, held_out="")
+    s3.set_defaults(handler=_import_s3vectors)
+    qdrant = sources.add_parser(
+        "qdrant",
+        help="import every point of a Qdrant collection (extra: qdrant; API key from "
+        "QDRANT_API_KEY)",
+    )
+    qdrant.add_argument("--collection", required=True, help="collection name")
+    qdrant.add_argument("--url", default="http://localhost:6333", help="Qdrant server URL")
+    qdrant.add_argument(
+        "--vector-name", help="the named vector to read, if the collection has several"
+    )
+    _add_stored_dataset_args(qdrant, held_out="")
+    qdrant.set_defaults(handler=_import_qdrant)
 
     openapi = commands.add_parser("openapi", help="print the API's OpenAPI schema as JSON")
     openapi.add_argument("--out", type=Path, help="write to this file instead of stdout")

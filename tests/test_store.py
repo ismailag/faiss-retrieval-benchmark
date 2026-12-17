@@ -1,7 +1,7 @@
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -178,3 +178,38 @@ def test_load_refuses_arrays_that_disagree_with_the_manifest(tmp_path: Path) -> 
 
     with pytest.raises(ValueError, match=r"shape \(6, 4\)"):
         load_dataset(tmp_path, "shape")
+
+
+def test_a_held_out_split_records_its_seed(tmp_path: Path) -> None:
+    manifest = write_dataset(
+        tmp_path,
+        "held",
+        _vectors(8),
+        _vectors(2, seed=1),
+        source=SOURCE,
+        query_split="held_out",
+        split_seed=11,
+    )
+
+    assert (manifest.query_split, manifest.split_seed) == ("held_out", 11)
+    assert load_dataset(tmp_path, "held").manifest == manifest
+
+
+@pytest.mark.parametrize(
+    ("split", "seed"), [("held_out", None), ("source", 3)], ids=["held-out-no-seed", "source-seed"]
+)
+def test_the_split_seed_is_set_exactly_for_a_held_out_split(
+    tmp_path: Path, split: Literal["source", "held_out"], seed: int | None
+) -> None:
+    with pytest.raises(ValueError, match="split_seed"):
+        write_dataset(
+            tmp_path,
+            "bad",
+            _vectors(8),
+            _vectors(2),
+            source=SOURCE,
+            query_split=split,
+            split_seed=seed,
+        )
+
+    assert not (tmp_path / "bad").exists()

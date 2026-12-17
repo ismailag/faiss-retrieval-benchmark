@@ -17,11 +17,11 @@ import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 BASE_FILE = "base.npy"
 QUERIES_FILE = "queries.npy"
@@ -56,8 +56,10 @@ class Manifest(BaseModel):
     format_version: Literal[1] = 1
     name: str
     source: Source
-    query_split: Literal["source"]
-    """``source``: the queries are the source's own query set, disjoint from the base."""
+    query_split: Literal["source", "held_out"]
+    """``source``: the source's own query set, disjoint from the base. ``held_out``: rows
+    drawn at random (``split_seed``) from the source's vectors and removed from the base."""
+    split_seed: int | None = None
     n_base: int = Field(ge=1)
     n_queries: int = Field(ge=1)
     dim: int = Field(ge=1)
@@ -71,6 +73,12 @@ class Manifest(BaseModel):
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     """SHA-256 of the bytes of ``base.npy`` followed by the bytes of ``queries.npy``."""
     created_at: datetime
+
+    @model_validator(mode="after")
+    def _seed_matches_split(self) -> Self:
+        if (self.split_seed is not None) != (self.query_split == "held_out"):
+            raise ValueError("split_seed must be set exactly for a held_out query split")
+        return self
 
 
 @dataclass(frozen=True)
@@ -130,6 +138,8 @@ def write_dataset(
     queries: NDArray[Any],
     *,
     source: Source,
+    query_split: Literal["source", "held_out"] = "source",
+    split_seed: int | None = None,
     ground_truth_agreement: float | None = None,
 ) -> Manifest:
     """Validate the vectors and write them as the stored dataset ``name`` under ``root``.
@@ -138,6 +148,8 @@ def write_dataset(
     ``root``, which is then renamed. An existing dataset of the same name is never replaced.
     """
     _check_name(name)
+    if (split_seed is not None) != (query_split == "held_out"):
+        raise ValueError("split_seed must be set exactly for a held_out query split")
     base32, dropped_base = _clean(base, "base")
     queries32, dropped_queries = _clean(queries, "queries")
     if base32.shape[1] != queries32.shape[1]:
@@ -156,7 +168,8 @@ def write_dataset(
         manifest = Manifest(
             name=name,
             source=source,
-            query_split="source",
+            query_split=query_split,
+            split_seed=split_seed,
             n_base=len(base32),
             n_queries=len(queries32),
             dim=base32.shape[1],

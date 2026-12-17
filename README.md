@@ -222,13 +222,25 @@ For frontend development, run `uv run vecbench serve` and, in a second terminal,
 
 `data import` downloads `glove-100-angular.hdf5`, rejects it unless its size and SHA-256 match the pinned values, checks FAISS exact search against the neighbors the file publishes, and stores the vectors in `data/` (git-ignored). `bench --published --report` runs the `glove-100` preset (about 5 hours on the reference laptop; keep the machine awake and otherwise idle) and the synthetic `full` preset (about 15 minutes), writes `results/glove-100.json` and `results/benchmark.json`, the charts in `docs/charts/glove-100/` and `docs/charts/`, and each README block between its own results markers. `uv run vecbench report` redraws every chart and block from the existing result files. `bench --preset smoke --dataset NAME` runs a preset's sweeps on any stored dataset.
 
+## Import your own vectors
+
+Any stored dataset runs through the same benchmark: `uv run vecbench bench --preset smoke --dataset NAME` runs the smoke sweeps on it, `--preset full` the full ones.
+
+| Source | Command | Needs |
+|---|---|---|
+| Local file | `uv run vecbench data import file vectors.npy --name mine` | A `.npy` file with one 2-D array, or an `.hdf5` file in the ann-benchmarks layout |
+| Amazon S3 Vectors | `uv run vecbench data import s3vectors --bucket B --index I --region R --name mine` | The `s3vectors` extra (`uv sync --extra s3vectors`), AWS credentials with `s3vectors:GetIndex`, `ListVectors` and `GetVectors` |
+| Qdrant | `uv run vecbench data import qdrant --url http://localhost:6333 --collection C --name mine` | The `qdrant` extra (`uv sync --extra qdrant`); `QDRANT_API_KEY` if the server needs a key |
+
+S3 Vectors and Qdrant are data sources only: their vectors are read once and searched offline with FAISS; their own search is not timed. A source without its own query set (a `.npy` file, S3 Vectors, Qdrant) gets a seeded random sample of its vectors held out as queries (`--n-queries`, default 1,000; `--seed`), and those vectors leave the base. Vectors are sorted by key or point id first, so the same content always gives the same stored dataset and SHA-256. Credentials come from the usual places (boto3's chain, `QDRANT_API_KEY`) and are never stored. Stored datasets live in `data/` (git-ignored); a result names the dataset and the kind of source, never a bucket, index, URL or path.
+
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph engine["Python package: vecbench"]
         datasets["datasets.py<br/>seeded clustered vectors"]
-        sources["sources.py<br/>pinned public datasets"]
+        sources["sources.py<br/>imports: public datasets,<br/>files, S3 Vectors, Qdrant"]
         store["store.py<br/>checksummed stored datasets"]
         search["search.py<br/>FAISS indexes, validated search"]
         metrics["metrics.py<br/>recall@k, percentiles"]
@@ -315,7 +327,7 @@ Short version: GloVe-100 (all 1,183,514 word vectors, 100-d, pinned by SHA-256, 
 ```text
 src/vecbench/
   datasets.py   seeded clustered vectors
-  sources.py    pinned public datasets: download, checksum, import check
+  sources.py    imports: pinned public datasets, local files, S3 Vectors, Qdrant
   store.py      stored datasets: checksummed .npy files with a manifest
   search.py     metric handling, index builders, validated search
   metrics.py    recall@k, latency percentiles, run summaries
