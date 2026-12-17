@@ -6,6 +6,7 @@ import type {
 import type { EChartsCoreOption } from "echarts/core";
 import { useMemo } from "react";
 import type { BenchmarkResult, IndexResult, Measured, SearchCase } from "../api";
+import { plain, ranged, setting } from "./text";
 import type { Palette } from "../theme";
 import { useChart } from "../useChart";
 
@@ -13,23 +14,6 @@ import { useChart } from "../useChart";
 // diamond for exact search. The IVF shapes are a triangle and an upside-down triangle.
 const HNSW_SHAPES = ["circle", "rect"] as const;
 const IVF_SHAPES = ["triangle", "path://M0,0L10,0L5,10Z"] as const;
-
-export function plain(value: number): string {
-  if (value >= 100) return Math.round(value).toLocaleString("en-US");
-  if (value >= 1) return value.toFixed(1);
-  return value.toFixed(3);
-}
-
-function ranged(m: Measured, format: (v: number) => string = plain): string {
-  return `${format(m.median)} (${format(m.min)}–${format(m.max)})`;
-}
-
-/** The search parameter of one case: "efSearch 64", "nprobe 8", or a dash for exact search. */
-export function setting(c: SearchCase): string {
-  if (c.ef_search !== null) return `efSearch ${c.ef_search}`;
-  if (c.nprobe !== null) return `nprobe ${c.nprobe}`;
-  return "–";
-}
 
 /**
  * Thin lines from min to max on both axes. Data rows: [x, y, xMin, xMax, yMin, yMax].

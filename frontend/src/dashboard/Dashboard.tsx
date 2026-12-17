@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { type BenchmarkResult, type Measured, type SearchCase, api } from "../api";
+import { type BenchmarkResult, type SearchCase, api } from "../api";
 import { palette } from "../theme";
 import { useRequest } from "../useRequest";
-import { BarsChart, TradeoffChart, plain, setting } from "./charts";
+import { BarsChart, TradeoffChart } from "./charts";
+import { buildDetail, count, emptyResults, footer, plain, ranged, seconds, setting } from "./text";
 
 const LATENCY = {
   p50: (c: SearchCase) => c.latency_us.p50,
@@ -15,43 +16,8 @@ type LatencyKey = keyof typeof LATENCY;
 const qps = (c: SearchCase) => c.qps;
 const buildSeconds = (i: BenchmarkResult["indexes"][number]) => i.build_seconds;
 const sizeBytes = (i: BenchmarkResult["indexes"][number]) => i.size_bytes;
-const seconds = (v: number) => (v < 1 ? `${v.toFixed(3)} s` : `${v.toFixed(1)} s`);
 const megabytes = (v: number) => v.toFixed(1);
 const recall = (v: number) => v.toFixed(3);
-const count = (v: number) => Math.round(v).toLocaleString("en-US");
-
-function ranged(m: Measured, format: (v: number) => string = plain): string {
-  return `${format(m.median)} (${format(m.min)}–${format(m.max)})`;
-}
-
-function buildDetail(i: BenchmarkResult["indexes"][number]): string {
-  const adding = `adding ${ranged(i.add_seconds, seconds)}`;
-  return i.train_seconds ? `training ${ranged(i.train_seconds, seconds)} + ${adding}` : `no training; ${adding}`;
-}
-
-/** One line per case that left result slots empty (IVF only), as in the README. */
-function emptyResults(result: BenchmarkResult): string[] {
-  const slots = count(result.dataset.n_queries * result.config.k);
-  return result.indexes.flatMap((index) =>
-    index.searches
-      .filter((c) => c.missing_ids.max > 0)
-      .map(
-        (c) =>
-          `${index.label} at ${setting(c)} left ${count(c.missing_ids.median)} of ${slots} result slots empty ` +
-          `(${count(c.missing_ids.min)}–${count(c.missing_ids.max)})`,
-      ),
-  );
-}
-
-function footer(result: BenchmarkResult): string {
-  const d = result.dataset;
-  const e = result.environment;
-  return (
-    `${d.description}: ${d.n_base.toLocaleString("en-US")} × ${d.dim}-d vectors, ${d.n_queries.toLocaleString("en-US")} queries, ` +
-    `k=${result.config.k} · ${e.cpu_model}, latency on ${e.latency_threads} thread · ` +
-    `median of ${result.config.runs} runs, bars = min–max`
-  );
-}
 
 /** The published results, one per dataset, with a picker; the first available one is shown. */
 export function Dashboard() {

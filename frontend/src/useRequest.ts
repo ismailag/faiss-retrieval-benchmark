@@ -9,6 +9,29 @@ export interface RequestState<T> {
 }
 
 /**
+ * Call `run` after `delayMs`, then report its data or its error. Returns a cancel function:
+ * before the delay it stops `run` from starting; after it, it aborts the request, and the
+ * rejection the abort causes is not reported.
+ */
+export function startRequest<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  delayMs: number,
+  handlers: { onData: (data: T) => void; onError: (message: string) => void },
+): () => void {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    run(controller.signal).then(handlers.onData, (error: unknown) => {
+      if (controller.signal.aborted) return;
+      handlers.onError(error instanceof Error ? error.message : String(error));
+    });
+  }, delayMs);
+  return () => {
+    clearTimeout(timer);
+    controller.abort();
+  };
+}
+
+/**
  * Run `run` after `delayMs` whenever `key` changes, cancel the request it replaces, and keep
  * the previous data visible while the next one loads.
  */
@@ -25,22 +48,11 @@ export function useRequest<T>(
   });
 
   useEffect(() => {
-    const controller = new AbortController();
     setState((previous) => ({ ...previous, loading: true }));
-    const timer = window.setTimeout(() => {
-      run(controller.signal).then(
-        (data) => setState({ data, dataKey: key, error: undefined, loading: false }),
-        (error: unknown) => {
-          if (controller.signal.aborted) return;
-          const message = error instanceof Error ? error.message : String(error);
-          setState((previous) => ({ ...previous, error: message, loading: false }));
-        },
-      );
-    }, delayMs);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
+    return startRequest(run, delayMs, {
+      onData: (data) => setState({ data, dataKey: key, error: undefined, loading: false }),
+      onError: (message) => setState((previous) => ({ ...previous, error: message, loading: false })),
+    });
     // `key` encodes every input of `run`, so `run` itself is not a dependency.
   }, [key, delayMs]);
 
