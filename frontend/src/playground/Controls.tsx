@@ -2,8 +2,11 @@ import type { ConfigResponse } from "../api";
 
 export type ApproxIndex = "hnsw" | "ivf";
 
+export type Dimension = 2 | 3;
+
 export interface Params {
   approx: ApproxIndex;
+  dim: Dimension;
   seed: number;
   n_points: number;
   n_clusters: number;
@@ -16,7 +19,7 @@ export interface Params {
   nprobe: number;
 }
 
-type NumericParam = Exclude<keyof Params, "approx">;
+type NumericParam = Exclude<keyof Params, "approx" | "dim">;
 
 export function paramsFrom(defaults: ConfigResponse["defaults"]): Params {
   const value = (name: NumericParam): number => {
@@ -26,6 +29,7 @@ export function paramsFrom(defaults: ConfigResponse["defaults"]): Params {
   };
   return {
     approx: "hnsw",
+    dim: defaults.dim === 3 ? 3 : 2,
     seed: value("seed"),
     n_points: value("n_points"),
     n_clusters: value("n_clusters"),
@@ -108,11 +112,14 @@ export function Controls({
   params,
   limits,
   minPointsPerCell,
+  dimensions,
   onChange,
 }: {
   params: Params;
   limits: ConfigResponse["limits"];
   minPointsPerCell: number;
+  /** The values the API accepts for the dataset's dimension. */
+  dimensions: number[];
   onChange: (params: Params) => void;
 }) {
   const shared = { params, limits, minPointsPerCell, onChange };
@@ -138,7 +145,19 @@ export function Controls({
       </div>
       <div className="card">
         <fieldset>
-          <legend>2-D dataset</legend>
+          <legend>Dataset</legend>
+          <div className="segmented" role="group" aria-label="dimensions">
+            {dimensions.map((dim) => (
+              <button
+                key={dim}
+                type="button"
+                aria-pressed={params.dim === dim}
+                onClick={() => onChange({ ...params, dim: dim === 3 ? 3 : 2 })}
+              >
+                {dim}-D
+              </button>
+            ))}
+          </div>
           <Slider name="n_points" label="Points" step={100} {...shared} />
           <Slider name="n_clusters" label="Clusters" {...shared} />
           <Slider name="spread" label="Cluster spread" step={0.01} {...shared} />
@@ -200,8 +219,9 @@ export function Controls({
         </p>
       ) : (
         <p className="note">
-          In two dimensions HNSW rarely misses: raise M or efConstruction and the misses vanish.
-          At 128 dimensions the same index misses far more often; see the Benchmarks tab.
+          In two and three dimensions HNSW misses only with a weak graph: raise M or
+          efConstruction and the misses vanish. The same settings miss more often in 3-D than in
+          2-D, and far more often at 100 dimensions; see the Benchmarks tab.
         </p>
       )}
     </aside>
