@@ -20,13 +20,6 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from vecbench import playground
-from vecbench.bench import (
-    PUBLICATIONS,
-    BenchmarkResult,
-    InvalidResultError,
-    Publication,
-    load_published,
-)
 from vecbench.playground import (
     DEFAULTS,
     DIMENSIONS,
@@ -36,6 +29,13 @@ from vecbench.playground import (
     HnswSearch,
     IvfSearch,
     PlaygroundDataset,
+)
+from vecbench.results import (
+    PUBLICATIONS,
+    BenchmarkResult,
+    InvalidResultError,
+    Publication,
+    load_published,
 )
 from vecbench.search import HnswParams, IvfParams
 
@@ -238,7 +238,7 @@ class HealthResponse(BaseModel):
 def create_app(*, results_dir: Path, web_dir: Path | None = None) -> FastAPI:
     """Build the API. Every request that runs FAISS uses one OpenMP thread.
 
-    Only the published results (``vecbench.bench.PUBLICATIONS``) in ``results_dir`` are served;
+    Only the published results (``vecbench.results.PUBLICATIONS``) in ``results_dir`` are served;
     a request names one by its preset and never names a file.
 
     When ``web_dir`` holds a built frontend (``index.html``), it is served at ``/`` after the

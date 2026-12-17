@@ -10,8 +10,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from vecbench.bench import (
-    PRESETS,
+from vecbench.bench import PRESETS, load_vectors, run_benchmark
+from vecbench.datasets import make_dataset
+from vecbench.results import (
     PUBLICATIONS,
     BenchConfig,
     BenchmarkResult,
@@ -20,11 +21,8 @@ from vecbench.bench import (
     SyntheticDataset,
     load_published,
     load_result,
-    load_vectors,
-    run_benchmark,
     write_result,
 )
-from vecbench.datasets import make_dataset
 from vecbench.search import (
     HnswParams,
     IvfParams,

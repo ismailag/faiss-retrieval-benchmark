@@ -7,14 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from vecbench.api import create_app
-from vecbench.bench import (
-    BenchConfig,
-    BenchmarkResult,
-    SyntheticDataset,
-    run_benchmark,
-    write_result,
-)
+from vecbench.bench import run_benchmark
 from vecbench.playground import DEFAULTS, LIMITS, PlaygroundDataset, generate
+from vecbench.results import BenchConfig, BenchmarkResult, SyntheticDataset, write_result
 from vecbench.search import HnswParams, IvfParams
 
 DATASET: dict[str, Any] = {"seed": 7, "n_points": 1500, "n_clusters": 6, "spread": 0.15}

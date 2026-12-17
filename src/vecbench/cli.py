@@ -12,22 +12,20 @@ import uvicorn
 from pydantic import ValidationError
 
 from vecbench.api import create_app
-from vecbench.bench import (
-    DEFAULT_DATA_ROOT,
-    PRESETS,
+from vecbench.bench import DEFAULT_DATA_ROOT, PRESETS, SourceTree, run_benchmark, source_tree
+from vecbench.report import render_report
+from vecbench.results import (
+    DEFAULT_CHARTS,
+    DEFAULT_RESULTS_DIR,
     PUBLICATIONS,
     BenchConfig,
     BenchmarkResult,
     InvalidResultError,
-    SourceTree,
     StoredDataset,
     load_published,
     load_result,
-    run_benchmark,
-    source_tree,
     write_result,
 )
-from vecbench.report import render_report
 from vecbench.sources import (
     ANN_BENCHMARKS,
     SourceError,
@@ -38,8 +36,6 @@ from vecbench.sources import (
 )
 from vecbench.store import Manifest, StoredDatasetError, read_manifest
 
-DEFAULT_RESULTS_DIR = Path("results")
-DEFAULT_CHARTS = Path("docs/charts")
 DEFAULT_README = Path("README.md")
 DEFAULT_WEB = Path("frontend/dist")
 DOWNLOADS = ".downloads"

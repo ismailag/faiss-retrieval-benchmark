@@ -17,7 +17,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
-from vecbench.bench import TIE_TOLERANCE, BenchmarkResult, IndexResult, Measured, SearchCase
+from vecbench.results import TIE_TOLERANCE, BenchmarkResult, IndexResult, Measured, SearchCase
 
 RECALL_TARGET = 0.95
 TIMES = "\N{MULTIPLICATION SIGN}"

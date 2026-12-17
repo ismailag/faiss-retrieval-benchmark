@@ -3,8 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from vecbench.bench import BenchConfig, BenchmarkResult, SyntheticDataset, run_benchmark
+from vecbench.bench import run_benchmark
 from vecbench.report import block_markers, render_report
+from vecbench.results import BenchConfig, BenchmarkResult, SyntheticDataset
 from vecbench.search import HnswParams, IvfParams
 
 BLOCK_START, BLOCK_END = block_markers("test")

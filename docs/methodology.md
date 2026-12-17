@@ -1,6 +1,6 @@
 # Benchmark methodology
 
-This page describes exactly what `uv run vecbench bench --published --report` measures and how. It runs two presets: `glove-100` (real word vectors) and `full` (synthetic clusters). The code is in [`src/vecbench/bench.py`](../src/vecbench/bench.py); the definitions below are also stored inside every result file (`definitions` in `results/benchmark.json`).
+This page describes exactly what `uv run vecbench bench --published --report` measures and how. It runs two presets: `glove-100` (real word vectors) and `full` (synthetic clusters). The code is in [`src/vecbench/bench.py`](../src/vecbench/bench.py) and the result file format in [`src/vecbench/results.py`](../src/vecbench/results.py); the definitions below are also stored inside every result file (`definitions` in `results/benchmark.json`).
 
 ## Question
 

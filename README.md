@@ -250,15 +250,18 @@ flowchart LR
         store["store.py<br/>checksummed stored datasets"]
         search["search.py<br/>FAISS indexes, validated search"]
         metrics["metrics.py<br/>recall@k, percentiles"]
-        bench["bench.py<br/>benchmark protocol"]
+        bench["bench.py<br/>presets, benchmark runner"]
+        results["results.py<br/>result file format,<br/>published results"]
         report["report.py<br/>SVG charts, README block"]
         playground["playground.py<br/>2-D or 3-D exact vs HNSW or IVF"]
         api["api.py<br/>FastAPI"]
+        cli["cli.py<br/>vecbench command"]
         datasets --> bench & playground
         sources --> store --> bench
-        search --> bench & playground
-        metrics --> bench & playground
+        search & metrics --> sources & results & bench & playground
+        results --> bench & report & api
         playground --> api
+        cli --> bench & report & sources & api
     end
     data[("data/<br/>stored datasets, git-ignored")]
     result[("results/*.json")]
@@ -337,13 +340,14 @@ src/vecbench/
   store.py      stored datasets: checksummed .npy files with a manifest
   search.py     metric handling, index builders, validated search
   metrics.py    recall@k, latency percentiles, run summaries
-  bench.py      benchmark protocol and the result file format
+  bench.py      benchmark presets and runner
+  results.py    result file format and the published results
   report.py     charts and the README results block
   playground.py 2-D or 3-D exact versus HNSW or IVF comparison for one query
   api.py        FastAPI app: playground and benchmark endpoints
   cli.py        vecbench bench | report | serve | openapi | data import
 frontend/       React + TypeScript web app (Vite, ECharts, three.js); src/api-schema.gen.ts is generated
-stubs/          type declarations for h5py, which ships none
+stubs/          type declarations for h5py, boto3 and botocore, which ship none
 tests/          pytest suite (small synthetic data, fixed seeds, no timing assertions)
 results/        published benchmark results (JSON)
 data/           imported datasets (git-ignored)
