@@ -521,6 +521,22 @@ def _git(*args: str) -> str | None:
     return done.stdout.strip()
 
 
+@dataclass(frozen=True)
+class SourceTree:
+    """The code a run used: the checked-out commit, and whether tracked files differed from it.
+    Both are None outside a git checkout."""
+
+    commit: str | None
+    dirty: bool | None
+
+
+def source_tree() -> SourceTree:
+    """Read the state of the git checkout in the working directory now."""
+    status = _git("status", "--porcelain", "--untracked-files=no")
+    dirty = None if status is None else status != ""
+    return SourceTree(commit=_git("rev-parse", "HEAD"), dirty=dirty)
+
+
 IndexSpec = HnswParams | IvfParams | None
 """What to build: HNSW, IVF, or None for exact Flat search."""
 
@@ -577,17 +593,19 @@ def run_benchmark(
     progress: Callable[[str], None] = lambda _: None,
     *,
     data_root: Path = DEFAULT_DATA_ROOT,
+    source: SourceTree | None = None,
 ) -> BenchmarkResult:
     """Run every index and ef_search case ``config.runs`` times, alternating their order.
 
-    ``data_root`` holds the stored datasets; synthetic datasets do not use it.
+    ``data_root`` holds the stored datasets; synthetic datasets do not use it. ``source`` is
+    the code state to record; by default it is read when the run starts. A command that runs
+    several benchmarks reads it once, before its first run writes a result file, so a later
+    run does not record an earlier run's result as a change to the code.
     """
     started_at = datetime.now(UTC)
     load_start = _load_average()
     omp_default = faiss.omp_get_max_threads()
-    git_commit = _git("rev-parse", "HEAD")
-    status = _git("status", "--porcelain", "--untracked-files=no")
-    git_dirty = None if status is None else status != ""
+    source = source or source_tree()
 
     ds = config.dataset
     data = load_vectors(ds, data_root=data_root)
@@ -709,8 +727,8 @@ def run_benchmark(
         load_average_start=load_start,
         load_average_end=_load_average(),
         cache="warm",
-        git_commit=git_commit,
-        git_dirty=git_dirty,
+        git_commit=source.commit,
+        git_dirty=source.dirty,
         started_at=started_at,
         finished_at=datetime.now(UTC),
     )

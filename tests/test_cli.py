@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -306,6 +308,42 @@ def test_bench_published_writes_reports_only_after_every_run(
 
     assert seen_at_start == [original + "\n"] * 2
     assert Path("README.md").read_text() != original + "\n"
+
+
+def test_bench_published_records_the_tree_as_it_was_before_the_first_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Each published run writes its result file, which git tracks; the next run must not
+    # record that file as an uncommitted change to the code it ran.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    other = PRESETS["smoke"].model_copy(update={"preset": "smoke-b"})
+    monkeypatch.setitem(PRESETS, "smoke-b", other)
+    publications = (
+        Publication(preset="smoke-b", result_file="b.json", charts=Path("docs/charts/b")),
+        Publication(preset="smoke", result_file="benchmark.json", charts=Path("docs/charts")),
+    )
+    monkeypatch.setattr("vecbench.cli.PUBLICATIONS", publications)
+    Path("results").mkdir()
+    for name in ("b.json", "benchmark.json"):
+        (Path("results") / name).write_text("{}\n")
+
+    def git(*args: str) -> str:
+        identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+        done = subprocess.run(["git", *identity, *args], capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    git("init", "-q")
+    git("add", "results/b.json", "results/benchmark.json")
+    git("commit", "-q", "-m", "published results")
+    head = git("rev-parse", "HEAD")
+
+    assert main(["bench", "--published"]) == 0
+
+    for name in ("b.json", "benchmark.json"):
+        environment = load_result(Path("results") / name).environment
+        assert (environment.git_commit, environment.git_dirty) == (head, False)
 
 
 @pytest.mark.parametrize("extra", [["--out", "x.json"], ["--charts", "c"], ["--dataset", "d"]])
