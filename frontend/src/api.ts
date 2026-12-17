@@ -2,7 +2,7 @@ import type { components } from "./api-schema.gen";
 
 type Schemas = components["schemas"];
 export type BenchmarkResult = Schemas["BenchmarkResult"];
-export type BenchmarkSummary = Schemas["BenchmarkSummary"];
+export type BenchmarkSummary = Schemas["BenchmarkSummaryOut"];
 export type ConfigResponse = Schemas["ConfigResponse"];
 export type DatasetParams = Schemas["DatasetParams"];
 export type HealthResponse = Schemas["HealthResponse"];

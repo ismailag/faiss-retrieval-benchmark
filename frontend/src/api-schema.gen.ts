@@ -156,8 +156,8 @@ export interface components {
             /** Tied Queries */
             tied_queries: number;
         };
-        /** BenchmarkSummary */
-        BenchmarkSummary: {
+        /** BenchmarkSummaryOut */
+        BenchmarkSummaryOut: {
             /**
              * Dataset
              * @description What the run used; null unless status is ok.
@@ -176,19 +176,13 @@ export interface components {
         };
         /** ConfigResponse */
         ConfigResponse: {
-            /** Defaults */
-            defaults: {
-                [key: string]: number;
-            };
+            defaults: components["schemas"]["PlaygroundDefaults"];
             /**
              * Dimensions
              * @description The values dataset.dim accepts.
              */
             dimensions: number[];
-            /** Limits */
-            limits: {
-                [key: string]: components["schemas"]["LimitOut"];
-            };
+            limits: components["schemas"]["PlaygroundLimits"];
             /**
              * Metric
              * @constant
@@ -322,8 +316,8 @@ export interface components {
             /** M */
             m: number;
         };
-        /** HnswSearchParams */
-        HnswSearchParams: {
+        /** HnswSettings */
+        HnswSettings: {
             /** Ef Construction */
             ef_construction: number;
             /** Ef Search */
@@ -377,8 +371,8 @@ export interface components {
             /** Nlist */
             nlist: number;
         };
-        /** IvfSearchParams */
-        IvfSearchParams: {
+        /** IvfSettings */
+        IvfSettings: {
             /** Nlist */
             nlist: number;
             /** Nprobe */
@@ -422,6 +416,49 @@ export interface components {
             /** Ids */
             ids: number[];
         };
+        /**
+         * PlaygroundDefaults
+         * @description The starting value of every playground parameter.
+         */
+        PlaygroundDefaults: {
+            /** Dim */
+            dim: number;
+            /** Ef Construction */
+            ef_construction: number;
+            /** Ef Search */
+            ef_search: number;
+            /** K */
+            k: number;
+            /** M */
+            m: number;
+            /** N Clusters */
+            n_clusters: number;
+            /** N Points */
+            n_points: number;
+            /** Nlist */
+            nlist: number;
+            /** Nprobe */
+            nprobe: number;
+            /** Seed */
+            seed: number;
+            /** Spread */
+            spread: number;
+        };
+        /**
+         * PlaygroundLimits
+         * @description The accepted range of every bounded playground parameter.
+         */
+        PlaygroundLimits: {
+            ef_construction: components["schemas"]["LimitOut"];
+            ef_search: components["schemas"]["LimitOut"];
+            k: components["schemas"]["LimitOut"];
+            m: components["schemas"]["LimitOut"];
+            n_clusters: components["schemas"]["LimitOut"];
+            n_points: components["schemas"]["LimitOut"];
+            nlist: components["schemas"]["LimitOut"];
+            nprobe: components["schemas"]["LimitOut"];
+            spread: components["schemas"]["LimitOut"];
+        };
         /** PointsResponse */
         PointsResponse: {
             /** Cluster Ids */
@@ -458,8 +495,8 @@ export interface components {
         /** SearchRequest */
         SearchRequest: {
             dataset: components["schemas"]["DatasetParams"];
-            hnsw?: components["schemas"]["HnswSearchParams"] | null;
-            ivf?: components["schemas"]["IvfSearchParams"] | null;
+            hnsw?: components["schemas"]["HnswSettings"] | null;
+            ivf?: components["schemas"]["IvfSettings"] | null;
             /** K */
             k: number;
             /**
@@ -512,10 +549,10 @@ export interface components {
              */
             recall: number;
             /** @description One query on the server, repeated; not a benchmark result. */
-            timing_us: components["schemas"]["SearchTiming"];
+            timing_us: components["schemas"]["SearchTimingOut"];
         };
-        /** SearchTiming */
-        SearchTiming: {
+        /** SearchTimingOut */
+        SearchTimingOut: {
             approx: components["schemas"]["TimingOut"];
             exact: components["schemas"]["TimingOut"];
             /** Repeats */
@@ -605,7 +642,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BenchmarkSummary"][];
+                    "application/json": components["schemas"]["BenchmarkSummaryOut"][];
                 };
             };
         };
