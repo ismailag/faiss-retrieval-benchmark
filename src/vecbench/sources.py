@@ -18,7 +18,7 @@ import h5py
 import numpy as np
 from numpy.typing import NDArray
 
-from vecbench.files import CHUNK_BYTES
+from vecbench.files import CHUNK_BYTES, sha256_of
 from vecbench.metrics import recall_at_k
 from vecbench.search import Metric, build_index, make_searcher, prepare
 from vecbench.store import Manifest, Source, write_dataset
@@ -105,16 +105,6 @@ def read_ann_benchmarks(path: Path) -> AnnBenchmarksData:
     if data.neighbors.shape[0] != data.test.shape[0]:
         raise SourceError(f"{path.name} has neighbors for {data.neighbors.shape[0]} queries")
     return data
-
-
-def _size_and_sha256(path: Path) -> tuple[int, str]:
-    digest = hashlib.sha256()
-    size = 0
-    with path.open("rb") as f:
-        while chunk := f.read(CHUNK_BYTES):
-            size += len(chunk)
-            digest.update(chunk)
-    return size, digest.hexdigest()
 
 
 def _check_pinned(label: str, size: int, sha256: str, spec: AnnBenchmarksFile) -> None:
@@ -240,7 +230,7 @@ def import_ann_benchmarks(
         if not file.exists():
             _download(spec, file, progress)
     progress(f"checking {file}")
-    _check_pinned(str(file), *_size_and_sha256(file), spec)
+    _check_pinned(str(file), *sha256_of([file]), spec)
     source = Source(
         kind="ann-benchmarks", origin=spec.name, public=True, url=spec.url, license=spec.license
     )

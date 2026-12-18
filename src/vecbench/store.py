@@ -9,7 +9,6 @@ Stored datasets serve the cosine-similarity benchmark: a zero vector has no dire
 import drops zero rows and counts them.
 """
 
-import hashlib
 import os
 import re
 import shutil
@@ -23,7 +22,8 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from vecbench.files import CHUNK_BYTES
+from vecbench.files import sha256_of
+from vecbench.search import check_float_matrix
 
 DEFAULT_DATA_ROOT = Path("data")
 """Stored datasets, relative to the repository root (git-ignored)."""
@@ -113,10 +113,7 @@ def _check_name(name: str) -> None:
 def _clean(x: NDArray[Any], what: str) -> tuple[NDArray[np.float32], int]:
     """Validate one array, convert it to float32 and drop its zero rows."""
     x = np.asarray(x)
-    if x.ndim != 2:
-        raise ValueError(f"{what} must be a 2-D array, got {x.ndim}-D")
-    if not np.issubdtype(x.dtype, np.floating):
-        raise ValueError(f"{what} must have a float dtype, got {x.dtype}")
+    check_float_matrix(x, what)
     # Check after the conversion: a large float64 value becomes inf in float32.
     with np.errstate(over="ignore"):
         x32 = np.ascontiguousarray(x, dtype=np.float32)
@@ -135,12 +132,7 @@ def _duplicate_rows(x: NDArray[np.float32]) -> int:
 
 
 def _digest(folder: Path) -> str:
-    digest = hashlib.sha256()
-    for name in (BASE_FILE, QUERIES_FILE):
-        with (folder / name).open("rb") as f:
-            while chunk := f.read(CHUNK_BYTES):
-                digest.update(chunk)
-    return digest.hexdigest()
+    return sha256_of([folder / BASE_FILE, folder / QUERIES_FILE])[1]
 
 
 def write_dataset(

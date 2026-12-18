@@ -88,11 +88,16 @@ def check_search_output(
     return missing
 
 
-def _check_matrix(x: NDArray[Any]) -> None:
+def check_float_matrix(x: NDArray[Any], what: str = "vectors") -> None:
+    """Raise ``ValueError`` unless ``x`` is a 2-D array of a float dtype."""
     if x.ndim != 2:
-        raise ValueError(f"vectors must be a 2-D array, got {x.ndim}-D")
+        raise ValueError(f"{what} must be a 2-D array, got {x.ndim}-D")
     if not np.issubdtype(x.dtype, np.floating):
-        raise ValueError(f"vectors must have a float dtype, got {x.dtype}")
+        raise ValueError(f"{what} must have a float dtype, got {x.dtype}")
+
+
+def _check_matrix(x: NDArray[Any]) -> None:
+    check_float_matrix(x)
     if not np.isfinite(x).all():
         raise ValueError("vectors must be finite (no NaN or inf)")
 
