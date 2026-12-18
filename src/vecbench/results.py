@@ -340,11 +340,17 @@ class InvalidResultError(ValueError):
 def load_result(path: Path) -> BenchmarkResult:
     """Read and validate a result file.
 
-    Raises ``FileNotFoundError`` if it is missing and ``InvalidResultError`` if it is not
-    UTF-8 JSON or does not match the schema.
+    Raises ``FileNotFoundError`` if it is missing and ``InvalidResultError`` if it cannot be
+    read (a folder, no permission), is not UTF-8 JSON or does not match the schema.
     """
     try:
-        return BenchmarkResult.model_validate_json(path.read_bytes())
+        data = path.read_bytes()
+    except FileNotFoundError:
+        raise
+    except OSError as error:
+        raise InvalidResultError(f"cannot read it: {error.strerror}") from error
+    try:
+        return BenchmarkResult.model_validate_json(data)
     except ValidationError as error:
         raise InvalidResultError(str(error)) from error
 

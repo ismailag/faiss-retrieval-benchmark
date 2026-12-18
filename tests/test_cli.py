@@ -107,6 +107,16 @@ def test_report_on_an_invalid_result_file_exits_2(
     assert "vecbench bench" in err
 
 
+def test_report_on_an_unreadable_result_path_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "benchmark.json"
+    path.mkdir()
+
+    assert main(["report", "--result", str(path)]) == 2
+    assert f"invalid result file {path}" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "content",
     [b'{"schema_version": 2}', b"not json", b"\xff\xfe\x00 binary"],

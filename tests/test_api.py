@@ -454,6 +454,18 @@ def test_benchmark_invalid_file_returns_500_without_paths(
     assert str(results_dir) not in response.text
 
 
+def test_benchmark_unreadable_file_returns_500_with_the_command(
+    client: TestClient, results_dir: Path
+) -> None:
+    (results_dir / "benchmark.json").mkdir(parents=True)
+
+    response = client.get("/api/benchmarks/full")
+
+    assert response.status_code == 500
+    assert "vecbench bench" in response.json()["detail"]
+    assert client.get("/api/benchmarks").json()[1]["status"] == "invalid"
+
+
 def test_benchmark_from_another_preset_is_invalid(client: TestClient, results_dir: Path) -> None:
     write_result(_tiny_result(preset="smoke"), results_dir / "benchmark.json")
 
