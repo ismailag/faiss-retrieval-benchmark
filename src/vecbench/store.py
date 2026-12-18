@@ -36,7 +36,13 @@ class StoredDatasetError(ValueError):
     """A stored dataset exists but cannot be used: its files changed or do not match."""
 
 
-def _check_split(query_split: str, split_seed: int | None) -> None:
+QuerySplit = Literal["source", "held_out"]
+"""``source``: the source's own query set; ``held_out``: a seeded sample of its vectors."""
+SourceKind = Literal["ann-benchmarks", "file", "s3vectors", "qdrant"]
+"""The importer that read a stored dataset."""
+
+
+def _check_split(query_split: QuerySplit, split_seed: int | None) -> None:
     if (split_seed is not None) != (query_split == "held_out"):
         raise ValueError("split_seed must be set exactly for a held_out query split")
 
@@ -44,8 +50,8 @@ def _check_split(query_split: str, split_seed: int | None) -> None:
 class Source(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    kind: str
-    """The importer that read the vectors, for example ``ann-benchmarks``."""
+    kind: SourceKind
+    """The importer that read the vectors."""
     origin: str
     """Where the vectors came from: a public dataset name, or a bucket, index, URL or path.
     Benchmark results repeat it only when ``public`` is true."""
@@ -61,7 +67,7 @@ class Manifest(BaseModel):
     format_version: Literal[1] = 1
     name: str
     source: Source
-    query_split: Literal["source", "held_out"]
+    query_split: QuerySplit
     """``source``: the source's own query set, disjoint from the base. ``held_out``: rows
     drawn at random (``split_seed``) from the source's vectors and removed from the base."""
     split_seed: int | None = None
@@ -142,7 +148,7 @@ def write_dataset(
     queries: NDArray[Any],
     *,
     source: Source,
-    query_split: Literal["source", "held_out"] = "source",
+    query_split: QuerySplit = "source",
     split_seed: int | None = None,
     ground_truth_agreement: float | None = None,
 ) -> Manifest:

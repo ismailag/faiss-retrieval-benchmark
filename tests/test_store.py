@@ -8,7 +8,7 @@ import pytest
 
 from vecbench.store import Source, load_dataset, write_dataset
 
-SOURCE = Source(kind="test", origin="unit test", public=False)
+SOURCE = Source(kind="file", origin="unit test", public=False)
 
 
 def _vectors(n: int, dim: int = 4, seed: int = 0) -> np.ndarray[Any, np.dtype[np.float32]]:

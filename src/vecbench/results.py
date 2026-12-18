@@ -187,7 +187,7 @@ class Measured(BaseModel):
     values: list[float]
 
     @classmethod
-    def of(cls, values: Sequence[float]) -> "Measured":
+    def of(cls, values: Sequence[float]) -> Self:
         s = summarize(values)
         return cls(median=s.median, min=s.min, max=s.max, values=[float(v) for v in values])
 

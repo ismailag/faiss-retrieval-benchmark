@@ -277,12 +277,13 @@ def _search_table(result: BenchmarkResult) -> list[str]:
         for case in index.searches:
             lat = case.latency_us
             dist = case.distance_computations_per_query
+            computed = f"{n_base:,} (all)" if dist is None else _ranged(dist, lambda v: f"{v:,.0f}")
             lines.append(
                 f"| {index.label} | {setting(case)} "
                 f"| {_ranged(case.recall_at_k, lambda v: f'{v:.3f}')} | {_ranged(lat.p50)} "
                 f"| {_ranged(lat.p95)} | {_ranged(lat.p99)} | {_ranged(lat.mean)} "
                 f"| {_ranged(case.qps, lambda v: f'{v:,.0f}')} "
-                f"| {_ranged(dist, lambda v: f'{v:,.0f}') if dist else f'{n_base:,} (all)'} |"
+                f"| {computed} |"
             )
     return lines
 

@@ -198,10 +198,16 @@ def _import_ann_benchmarks(args: argparse.Namespace) -> int:
         )
     except (OSError, ValueError) as error:
         return _fail(f"cannot import {spec.name}: {error}")
+    agreement = manifest.ground_truth_agreement
+    neighbors = (
+        "no published neighbors were compared"
+        if agreement is None
+        else f"FAISS exact search agrees with the published neighbors on {agreement:.4f} of the "
+        "top-10 results"
+    )
     print(
         f"imported {manifest.name}: {manifest.n_base:,} base vectors, {manifest.n_queries:,} "
-        f"queries, {manifest.dim}-d; SHA-256 {manifest.sha256}; FAISS exact search agrees with "
-        f"the published neighbors on {manifest.ground_truth_agreement:.4f} of the top-10 results"
+        f"queries, {manifest.dim}-d; SHA-256 {manifest.sha256}; {neighbors}"
     )
     return 0
 

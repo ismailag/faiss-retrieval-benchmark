@@ -177,7 +177,7 @@ class TimingOut(BaseModel):
     max: float
 
     @classmethod
-    def of(cls, summary: Summary) -> "TimingOut":
+    def of(cls, summary: Summary) -> Self:
         return cls(median=summary.median, min=summary.min, max=summary.max)
 
 

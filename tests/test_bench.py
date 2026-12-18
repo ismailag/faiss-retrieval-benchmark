@@ -285,7 +285,7 @@ def test_run_restores_faiss_thread_count(tiny_config: dict[str, Any]) -> None:
 
 # --- datasets --------------------------------------------------------------------------------
 
-PRIVATE = Source(kind="test-import", origin="s3vectors://secret-bucket/index", public=False)
+PRIVATE = Source(kind="s3vectors", origin="s3vectors://secret-bucket/index", public=False)
 PUBLIC = Source(
     kind="ann-benchmarks",
     origin="tiny-angular",
@@ -345,7 +345,7 @@ def test_result_never_names_a_private_origin(tmp_path: Path, tiny_config: dict[s
 
     assert "secret-bucket" not in result.model_dump_json()
     assert result.dataset.origin is None
-    assert result.dataset.source == "test-import"
+    assert result.dataset.source == "s3vectors"
     assert "mine" in result.dataset.description
 
 

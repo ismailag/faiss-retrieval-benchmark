@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 import faiss
 import numpy as np
+from numpy.typing import NDArray
 
 from vecbench.datasets import SyntheticVectors, make_dataset
 from vecbench.metrics import Summary, summarize
@@ -203,7 +204,7 @@ def compare(
     matched = [i for i in exact_ids if i in approx_set]
     cells = _ivf_cells(index, base, point, approx.nprobe) if isinstance(approx, IvfSearch) else None
 
-    def euclidean(squared: np.ndarray) -> list[float]:
+    def euclidean(squared: NDArray[np.float32]) -> list[float]:
         return [float(d) for d in np.sqrt(np.maximum(squared, 0.0))]
 
     return Comparison(

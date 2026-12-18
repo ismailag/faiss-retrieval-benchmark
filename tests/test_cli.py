@@ -235,7 +235,7 @@ def test_bench_rejects_unknown_preset(tmp_path: Path) -> None:
 def _store(root: Path, name: str) -> Manifest:
     # Enough vectors for the smoke preset's 64 IVF lists (FAISS asks for 39 per list).
     data = make_dataset(n_base=2_600, n_queries=40, dim=6, n_clusters=4, spread=0.5, seed=5)
-    source = Source(kind="test", origin="unit test", public=False)
+    source = Source(kind="file", origin="unit test", public=False)
     return write_dataset(root, name, data.base, data.queries, source=source)
 
 
