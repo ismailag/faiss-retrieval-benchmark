@@ -27,9 +27,12 @@ from vecbench.playground import (
     LIMITS,
     MIN_POINTS_PER_CELL,
     TIMING_REPEATS,
+    Bounds,
     HnswSearch,
     IvfSearch,
     PlaygroundDataset,
+    PlaygroundDefaults,
+    PlaygroundLimits,
 )
 from vecbench.results import (
     PUBLICATIONS,
@@ -59,8 +62,8 @@ def _use_request_faiss_threads() -> None:
     faiss.omp_set_num_threads(REQUEST_FAISS_THREADS)
 
 
-def _bounded(name: str) -> Any:
-    return Field(ge=LIMITS[name].min, le=LIMITS[name].max)
+def _bounded(bounds: Bounds) -> Any:
+    return Field(ge=bounds.min, le=bounds.max)
 
 
 FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
@@ -78,9 +81,9 @@ class DatasetParams(BaseModel):
         description="Coordinates per point and query.",
     )
     seed: int = Field(ge=0, le=2**32 - 1)
-    n_points: int = _bounded("n_points")
-    n_clusters: int = _bounded("n_clusters")
-    spread: float = Field(ge=LIMITS["spread"].min, le=LIMITS["spread"].max, allow_inf_nan=False)
+    n_points: int = _bounded(LIMITS.n_points)
+    n_clusters: int = _bounded(LIMITS.n_clusters)
+    spread: float = Field(ge=LIMITS.spread.min, le=LIMITS.spread.max, allow_inf_nan=False)
 
     def dataset(self) -> PlaygroundDataset:
         return PlaygroundDataset(
@@ -95,16 +98,16 @@ class DatasetParams(BaseModel):
 class HnswSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    m: int = _bounded("m")
-    ef_construction: int = _bounded("ef_construction")
-    ef_search: int = _bounded("ef_search")
+    m: int = _bounded(LIMITS.m)
+    ef_construction: int = _bounded(LIMITS.ef_construction)
+    ef_search: int = _bounded(LIMITS.ef_search)
 
 
 class IvfSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    nlist: int = _bounded("nlist")
-    nprobe: int = _bounded("nprobe")
+    nlist: int = _bounded(LIMITS.nlist)
+    nprobe: int = _bounded(LIMITS.nprobe)
 
 
 class SearchRequest(BaseModel):
@@ -116,7 +119,7 @@ class SearchRequest(BaseModel):
         max_length=max(DIMENSIONS),
         description="One coordinate per dimension of the dataset.",
     )
-    k: int = _bounded("k")
+    k: int = _bounded(LIMITS.k)
     hnsw: HnswSettings | None = None
     ivf: IvfSettings | None = None
 
@@ -216,45 +219,6 @@ class PointsResponse(BaseModel):
     cluster_ids: list[int]
 
 
-class LimitOut(BaseModel):
-    min: float
-    max: float
-
-
-class PlaygroundDefaults(BaseModel):
-    """The starting value of every playground parameter."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    dim: int
-    seed: int
-    n_points: int
-    n_clusters: int
-    spread: float
-    k: int
-    m: int
-    ef_construction: int
-    ef_search: int
-    nlist: int
-    nprobe: int
-
-
-class PlaygroundLimits(BaseModel):
-    """The accepted range of every bounded playground parameter."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    n_points: LimitOut
-    n_clusters: LimitOut
-    spread: LimitOut
-    k: LimitOut
-    m: LimitOut
-    ef_construction: LimitOut
-    ef_search: LimitOut
-    nlist: LimitOut
-    nprobe: LimitOut
-
-
 class ConfigResponse(BaseModel):
     defaults: PlaygroundDefaults
     limits: PlaygroundLimits
@@ -328,10 +292,8 @@ def health() -> HealthResponse:
 @router.get("/api/playground/config")
 def config() -> ConfigResponse:
     return ConfigResponse(
-        defaults=PlaygroundDefaults.model_validate(DEFAULTS),
-        limits=PlaygroundLimits.model_validate(
-            {name: LimitOut(min=b.min, max=b.max) for name, b in LIMITS.items()}
-        ),
+        defaults=DEFAULTS,
+        limits=LIMITS,
         metric=Metric.L2,
         timing_repeats=TIMING_REPEATS,
         min_points_per_cell=MIN_POINTS_PER_CELL,

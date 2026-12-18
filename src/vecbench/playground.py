@@ -38,44 +38,78 @@ MIN_POINTS_PER_CELL = 39
 
 @dataclass(frozen=True)
 class Bounds:
+    """The smallest and the largest accepted value of one parameter."""
+
     min: float
     max: float
 
 
+@dataclass(frozen=True)
+class PlaygroundLimits:
+    """The accepted range of every bounded playground parameter."""
+
+    n_points: Bounds
+    n_clusters: Bounds
+    spread: Bounds
+    k: Bounds
+    m: Bounds
+    ef_construction: Bounds
+    ef_search: Bounds
+    nlist: Bounds
+    nprobe: Bounds
+
+
+@dataclass(frozen=True)
+class PlaygroundDefaults:
+    """The starting value of every playground parameter."""
+
+    dim: int
+    seed: int
+    n_points: int
+    n_clusters: int
+    spread: float
+    k: int
+    m: int
+    ef_construction: int
+    ef_search: int
+    nlist: int
+    nprobe: int
+
+
 # Probe P3 (i7-1265U, 1 thread): a request at these upper limits took about 0.5 s, including
 # extra work the API does not do; 20,000 points with M=64 and efConstruction 512 took 5 s.
-LIMITS: dict[str, Bounds] = {
-    "n_points": Bounds(100, 10_000),
-    "n_clusters": Bounds(1, 30),
-    "spread": Bounds(0.02, 1.0),
-    "k": Bounds(1, 50),
-    "m": Bounds(2, 32),
-    "ef_construction": Bounds(2, 200),
-    "ef_search": Bounds(1, 512),
+LIMITS = PlaygroundLimits(
+    n_points=Bounds(100, 10_000),
+    n_clusters=Bounds(1, 30),
+    spread=Bounds(0.02, 1.0),
+    k=Bounds(1, 50),
+    m=Bounds(2, 32),
+    ef_construction=Bounds(2, 200),
+    ef_search=Bounds(1, 512),
     # 256 cells x 39 points fill the largest dataset. A probe at these upper limits (10,000
     # points, nlist 256, nprobe 256, k 50) took 0.12 s for training, adding and the searches.
-    "nlist": Bounds(1, 256),
-    "nprobe": Bounds(1, 256),
-}
+    nlist=Bounds(1, 256),
+    nprobe=Bounds(1, 256),
+)
 
 # One set of defaults for 2-D and 3-D, so switching shows that a third dimension alone causes
 # more misses. Probe (2026-12-16, 200 queries uniform in the bounding box of the points,
 # recall@10): HNSW with these defaults 0.72 in 2-D (a miss on 62% of the queries) and 0.56 in
 # 3-D (90%); M 16 and efConstruction 100 reach 0.997 in both. IVF with 32 cells: nprobe 1 gives
 # 0.81 in 2-D and 0.77 in 3-D, nprobe 2 gives 0.97 and 0.95, nprobe 4 gives 1.00 and 0.99.
-DEFAULTS: dict[str, float] = {
-    "dim": 2,
-    "seed": 7,
-    "n_points": 3_000,
-    "n_clusters": 12,
-    "spread": 0.15,
-    "k": 10,
-    "m": 3,
-    "ef_construction": 8,
-    "ef_search": 10,
-    "nlist": 32,
-    "nprobe": 1,
-}
+DEFAULTS = PlaygroundDefaults(
+    dim=2,
+    seed=7,
+    n_points=3_000,
+    n_clusters=12,
+    spread=0.15,
+    k=10,
+    m=3,
+    ef_construction=8,
+    ef_search=10,
+    nlist=32,
+    nprobe=1,
+)
 
 
 @dataclass(frozen=True)

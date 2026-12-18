@@ -1,4 +1,5 @@
 import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -85,8 +86,8 @@ def test_health_reports_versions_and_single_thread(client: TestClient) -> None:
 def test_config_exposes_defaults_and_limits(client: TestClient) -> None:
     body = client.get("/api/playground/config").json()
 
-    assert body["defaults"] == DEFAULTS
-    assert body["limits"] == {k: {"min": v.min, "max": v.max} for k, v in LIMITS.items()}
+    assert body["defaults"] == asdict(DEFAULTS)
+    assert body["limits"] == asdict(LIMITS)
     assert {"nlist", "nprobe"} <= set(body["defaults"])
     assert body["metric"] == "l2"
     assert body["timing_repeats"] == 25

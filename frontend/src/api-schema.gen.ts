@@ -175,6 +175,16 @@ export interface components {
              */
             status: "ok" | "missing" | "invalid";
         };
+        /**
+         * Bounds
+         * @description The smallest and the largest accepted value of one parameter.
+         */
+        Bounds: {
+            /** Max */
+            max: number;
+            /** Min */
+            min: number;
+        };
         /** ConfigResponse */
         ConfigResponse: {
             defaults: components["schemas"]["PlaygroundDefaults"];
@@ -394,13 +404,6 @@ export interface components {
             p95: components["schemas"]["Measured"];
             p99: components["schemas"]["Measured"];
         };
-        /** LimitOut */
-        LimitOut: {
-            /** Max */
-            max: number;
-            /** Min */
-            min: number;
-        };
         /**
          * Measured
          * @description One metric over repeated runs: per-run values with their median and range.
@@ -458,15 +461,15 @@ export interface components {
          * @description The accepted range of every bounded playground parameter.
          */
         PlaygroundLimits: {
-            ef_construction: components["schemas"]["LimitOut"];
-            ef_search: components["schemas"]["LimitOut"];
-            k: components["schemas"]["LimitOut"];
-            m: components["schemas"]["LimitOut"];
-            n_clusters: components["schemas"]["LimitOut"];
-            n_points: components["schemas"]["LimitOut"];
-            nlist: components["schemas"]["LimitOut"];
-            nprobe: components["schemas"]["LimitOut"];
-            spread: components["schemas"]["LimitOut"];
+            ef_construction: components["schemas"]["Bounds"];
+            ef_search: components["schemas"]["Bounds"];
+            k: components["schemas"]["Bounds"];
+            m: components["schemas"]["Bounds"];
+            n_clusters: components["schemas"]["Bounds"];
+            n_points: components["schemas"]["Bounds"];
+            nlist: components["schemas"]["Bounds"];
+            nprobe: components["schemas"]["Bounds"];
+            spread: components["schemas"]["Bounds"];
         };
         /** PointsResponse */
         PointsResponse: {

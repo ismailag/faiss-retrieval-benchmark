@@ -1,3 +1,5 @@
+from dataclasses import fields
+
 import faiss
 import numpy as np
 import pytest
@@ -246,18 +248,20 @@ def test_compare_rejects_non_finite_query() -> None:
 
 
 def test_defaults_lie_within_limits() -> None:
-    assert set(LIMITS) <= set(DEFAULTS)
-    for name, bounds in LIMITS.items():
-        assert bounds.min <= DEFAULTS[name] <= bounds.max, name
-    assert DEFAULTS["ef_search"] >= DEFAULTS["k"]
-    assert DEFAULTS["nprobe"] <= DEFAULTS["nlist"]
-    assert DEFAULTS["nlist"] * MIN_POINTS_PER_CELL <= DEFAULTS["n_points"]
+    limited = [f.name for f in fields(LIMITS)]
+    assert set(limited) <= {f.name for f in fields(DEFAULTS)}
+    for name in limited:
+        bounds = getattr(LIMITS, name)
+        assert bounds.min <= getattr(DEFAULTS, name) <= bounds.max, name
+    assert DEFAULTS.ef_search >= DEFAULTS.k
+    assert DEFAULTS.nprobe <= DEFAULTS.nlist
+    assert DEFAULTS.nlist * MIN_POINTS_PER_CELL <= DEFAULTS.n_points
 
 
 def test_nlist_limit_fits_the_largest_dataset() -> None:
-    assert LIMITS["nlist"].max * MIN_POINTS_PER_CELL <= LIMITS["n_points"].max
-    assert LIMITS["nprobe"].max <= LIMITS["nlist"].max
+    assert LIMITS.nlist.max * MIN_POINTS_PER_CELL <= LIMITS.n_points.max
+    assert LIMITS.nprobe.max <= LIMITS.nlist.max
 
 
 def test_k_limit_never_exceeds_the_smallest_dataset() -> None:
-    assert LIMITS["k"].max <= LIMITS["n_points"].min
+    assert LIMITS.k.max <= LIMITS.n_points.min
