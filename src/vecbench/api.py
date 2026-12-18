@@ -318,9 +318,14 @@ def points(params: Annotated[DatasetParams, Query()]) -> PointsResponse:
 def search(request: SearchRequest) -> SearchResponse:
     _use_request_faiss_threads()
     approx = request.approx()
-    result = playground.compare(
-        request.dataset.dataset(), request.query, k=request.k, approx=approx
-    )
+    try:
+        result = playground.compare(
+            request.dataset.dataset(), request.query, k=request.k, approx=approx
+        )
+    except ValueError as error:
+        # The request model checks these rules first, with field-level messages; a rule it
+        # misses still reaches the client as an invalid request, not as a server error.
+        raise HTTPException(422, str(error)) from error
     cells = result.cells
     return SearchResponse(
         metric=Metric.L2,

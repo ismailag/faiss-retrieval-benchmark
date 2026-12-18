@@ -63,6 +63,26 @@ def test_health_reads_the_thread_setting_without_changing_it(
     assert client.get("/api/health").status_code == 200
 
 
+def test_search_turns_a_rule_the_request_model_misses_into_422(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise ValueError("nprobe must be between 1 and nlist (4), got 9")
+
+    monkeypatch.setattr("vecbench.api.playground.compare", refuse)
+    body = {
+        "dataset": {"dim": 2, "seed": 7, "n_points": 500, "n_clusters": 4, "spread": 0.2},
+        "query": [0.1, 0.2],
+        "k": 5,
+        "hnsw": {"m": 8, "ef_construction": 20, "ef_search": 10},
+    }
+
+    response = client.post("/api/playground/search", json=body)
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "nprobe must be between 1 and nlist (4), got 9"
+
+
 def test_benchmark_route_declares_its_error_responses(client: TestClient) -> None:
     schema = client.get("/openapi.json").json()
     responses = schema["paths"]["/api/benchmarks/{name}"]["get"]["responses"]
