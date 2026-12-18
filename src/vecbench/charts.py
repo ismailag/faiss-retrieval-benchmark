@@ -89,7 +89,7 @@ def flat_case(result: BenchmarkResult) -> SearchCase:
     return next(i for i in result.indexes if i.kind == "flat").searches[0]
 
 
-def setting(case: SearchCase) -> str:
+def search_setting_label(case: SearchCase) -> str:
     """The search parameter of one case: ``efSearch 64``, ``nprobe 8``, or a dash for Flat."""
     if case.ef_search is not None:
         return f"efSearch {case.ef_search}"
@@ -145,11 +145,11 @@ def _plot_area(height: float) -> tuple[float, float]:
     return BOTTOM_IN / height, (height - BOTTOM_IN - TOP_IN) / height
 
 
-def _plain(value: float, _pos: int | None) -> str:
+def _thousands(value: float, _pos: int | None) -> str:
     return f"{value:,.0f}"
 
 
-def seconds(value: float) -> str:
+def format_seconds(value: float) -> str:
     return f"{value:.3f}" if value < 1 else f"{value:.1f}"
 
 
@@ -192,7 +192,7 @@ def _sweep(ax: Axes, index: IndexResult, theme: Theme, color: str, marker: str) 
 
 def _label_low_end(ax: Axes, case: SearchCase, theme: Theme) -> None:
     ax.annotate(
-        setting(case),
+        search_setting_label(case),
         (case.latency_us.p50.median, case.recall_at_k.median),
         xytext=(6, -12),
         textcoords="offset points",
@@ -269,7 +269,7 @@ def _recall_latency_figure(result: BenchmarkResult, theme: Theme) -> Figure:
     ax.set_yticks([t for t in ax.get_yticks() if lowest <= t <= 1.0])
     ax.set_xscale("log")
     ax.xaxis.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
-    ax.xaxis.set_major_formatter(FuncFormatter(_plain))
+    ax.xaxis.set_major_formatter(FuncFormatter(_thousands))
     ax.xaxis.set_minor_formatter(NullFormatter())
     ax.set_xlabel("p50 latency per query (µs, log scale)")
     ax.set_ylabel(f"recall@{k}")
@@ -298,7 +298,7 @@ def _build_cost_figure(result: BenchmarkResult, theme: Theme) -> Figure:
             "Build time: training + adding, s",
             [i.build_seconds for i in result.indexes],
             1.0,
-            lambda v: f"{seconds(v)} s",
+            lambda v: f"{format_seconds(v)} s",
         ),
         (
             f"Index size, MB (10⁶ bytes); line = raw vectors, {raw_mb:.1f} MB",

@@ -306,9 +306,9 @@ class _CaseRuns:
         self.p95: list[float] = []
         self.p99: list[float] = []
         self.qps: list[float] = []
-        self.ndis: list[float] = []
+        self.distance_computations: list[float] = []
 
-    def result(self, ef_search: int | None, nprobe: int | None) -> SearchCase:
+    def to_search_case(self, ef_search: int | None, nprobe: int | None) -> SearchCase:
         return SearchCase(
             ef_search=ef_search,
             nprobe=nprobe,
@@ -321,7 +321,9 @@ class _CaseRuns:
                 p99=Measured.of(self.p99),
             ),
             qps=Measured.of(self.qps),
-            distance_computations_per_query=Measured.of(self.ndis) if self.ndis else None,
+            distance_computations_per_query=(
+                Measured.of(self.distance_computations) if self.distance_computations else None
+            ),
         )
 
 
@@ -343,7 +345,7 @@ class _BuildRuns:
         self.build.append((built.train_seconds or 0.0) + built.add_seconds)
         self.size.append(float(faiss.serialize_index(built.index).size))
 
-    def result(self, config: BenchConfig) -> IndexResult:
+    def to_index_result(self, config: BenchConfig) -> IndexResult:
         spec = self.spec
         return IndexResult(
             label=_label(spec),
@@ -355,7 +357,7 @@ class _BuildRuns:
             build_seconds=Measured.of(self.build),
             size_bytes=Measured.of(self.size),
             searches=[
-                self.cases[(ef, nprobe)].result(ef, nprobe)
+                self.cases[(ef, nprobe)].to_search_case(ef, nprobe)
                 for ef, nprobe in _search_settings(spec, config)
             ],
         )
@@ -478,7 +480,7 @@ def run_benchmark(
                     runs.p99.append(stats.p99)
 
                     if spec is not None:
-                        runs.ndis.append(
+                        runs.distance_computations.append(
                             mean_distance_computations(
                                 built.index, queries, k=k, ef_search=ef, nprobe=nprobe
                             )
@@ -487,7 +489,7 @@ def run_benchmark(
     finally:
         faiss.omp_set_num_threads(omp_default)
 
-    indexes = [builds[_label(spec)].result(config) for spec in specs]
+    indexes = [builds[_label(spec)].to_index_result(config) for spec in specs]
     environment = _environment(
         config, omp_default=omp_default, load_start=load_start, git=git, started_at=started_at
     )

@@ -8,7 +8,14 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 
-from vecbench.charts import DASH, TIMES, flat_case, seconds, setting, write_charts
+from vecbench.charts import (
+    DASH,
+    TIMES,
+    flat_case,
+    format_seconds,
+    search_setting_label,
+    write_charts,
+)
 from vecbench.files import write_atomically
 from vecbench.results import (
     TIE_TOLERANCE,
@@ -105,7 +112,8 @@ def _headline(result: BenchmarkResult) -> str:
         fastest[kind] = case
         p50 = case.latency_us.p50
         text = (
-            f"**{leads[kind]} fastest {name} setting is {index.label}, {setting(case)}:** "
+            f"**{leads[kind]} fastest {name} setting is {index.label}, "
+            f"{search_setting_label(case)}:** "
             f"recall@{k} {case.recall_at_k.median:.3f}, p50 latency {_num(p50.median)} µs "
             f"against {_num(flat.median)} µs for exact search ({_versus(p50, flat)})."
         )
@@ -190,8 +198,9 @@ def _empty_results(result: BenchmarkResult) -> str | None:
     """A sentence on every case that left result slots empty, or None if no case did."""
     slots = result.dataset.n_queries * result.config.k
     cases = [
-        f"{index.label} at {setting(case)} left {case.missing_ids.median:,.0f} of {slots:,} "
-        f"result slots empty ({case.missing_ids.min:,.0f}{DASH}{case.missing_ids.max:,.0f})"
+        f"{index.label} at {search_setting_label(case)} left {case.missing_ids.median:,.0f} "
+        f"of {slots:,} result slots empty "
+        f"({case.missing_ids.min:,.0f}{DASH}{case.missing_ids.max:,.0f})"
         for index in result.indexes
         for case in index.searches
         if case.missing_ids.max > 0
@@ -279,7 +288,7 @@ def _search_table(result: BenchmarkResult) -> list[str]:
             dist = case.distance_computations_per_query
             computed = f"{n_base:,} (all)" if dist is None else _ranged(dist, lambda v: f"{v:,.0f}")
             lines.append(
-                f"| {index.label} | {setting(case)} "
+                f"| {index.label} | {search_setting_label(case)} "
                 f"| {_ranged(case.recall_at_k, lambda v: f'{v:.3f}')} | {_ranged(lat.p50)} "
                 f"| {_ranged(lat.p95)} | {_ranged(lat.p99)} | {_ranged(lat.mean)} "
                 f"| {_ranged(case.qps, lambda v: f'{v:,.0f}')} "
@@ -301,11 +310,13 @@ def _build_table(result: BenchmarkResult) -> list[str]:
 def _build_row(index: IndexResult, raw_bytes: int) -> str:
     size = index.size_bytes.median
     training = (
-        "not needed" if index.train_seconds is None else _ranged(index.train_seconds, seconds)
+        "not needed"
+        if index.train_seconds is None
+        else _ranged(index.train_seconds, format_seconds)
     )
     return (
-        f"| {index.label} | {training} | {_ranged(index.add_seconds, seconds)} "
-        f"| {_ranged(index.build_seconds, seconds)} | {size / 1e6:.1f} "
+        f"| {index.label} | {training} | {_ranged(index.add_seconds, format_seconds)} "
+        f"| {_ranged(index.build_seconds, format_seconds)} | {size / 1e6:.1f} "
         f"| {size / raw_bytes:.2f}{TIMES} |"
     )
 
