@@ -170,6 +170,7 @@ export interface components {
             name: string;
             /**
              * Status
+             * @description missing: no result file yet (the detail route answers 404); invalid: the file cannot be served (the detail route answers 500).
              * @enum {string}
              */
             status: "ok" | "missing" | "invalid";
@@ -290,6 +291,11 @@ export interface components {
                 [key: string]: string | null;
             };
         };
+        /** ErrorResponse */
+        ErrorResponse: {
+            /** Detail */
+            detail: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -301,7 +307,10 @@ export interface components {
             faiss_version: string;
             /** Numpy Version */
             numpy_version: string;
-            /** Omp Threads */
+            /**
+             * Omp Threads
+             * @description OpenMP threads that every playground request sets for FAISS.
+             */
             omp_threads: number;
             /**
              * Status
@@ -667,6 +676,15 @@ export interface operations {
                     "application/json": components["schemas"]["BenchmarkResult"];
                 };
             };
+            /** @description Not a published name, or no result yet. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -674,6 +692,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The result file is invalid or outdated. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

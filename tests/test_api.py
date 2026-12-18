@@ -51,6 +51,26 @@ def with_changes(base: dict[str, Any] = SEARCH, **changes: Any) -> dict[str, Any
 # --- health and config ---------------------------------------------------------------------
 
 
+def test_health_reads_the_thread_setting_without_changing_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(n: int) -> None:
+        raise AssertionError("GET /api/health must not change the FAISS thread setting")
+
+    monkeypatch.setattr("vecbench.api.faiss.omp_set_num_threads", refuse)
+
+    assert client.get("/api/health").status_code == 200
+
+
+def test_benchmark_route_declares_its_error_responses(client: TestClient) -> None:
+    schema = client.get("/openapi.json").json()
+    responses = schema["paths"]["/api/benchmarks/{name}"]["get"]["responses"]
+
+    for status in ("404", "500"):
+        content = responses[status]["content"]["application/json"]["schema"]
+        assert content == {"$ref": "#/components/schemas/ErrorResponse"}
+
+
 def test_health_reports_versions_and_single_thread(client: TestClient) -> None:
     response = client.get("/api/health")
 

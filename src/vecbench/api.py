@@ -45,15 +45,18 @@ logger = logging.getLogger(__name__)
 RERUN_HINT = "Run `uv run vecbench bench --published --report` to create it."
 
 
-def _use_one_faiss_thread() -> int:
-    """Limit FAISS to one OpenMP thread in the current thread and return the setting.
+REQUEST_FAISS_THREADS = 1
+"""OpenMP threads of every playground request: one keeps HNSW builds reproducible and stops
+concurrent requests from competing for every core."""
+
+
+def _use_request_faiss_threads() -> None:
+    """Set FAISS to ``REQUEST_FAISS_THREADS`` in the current thread.
 
     OpenMP thread settings are per thread, and FastAPI runs each request in a worker thread,
-    so a setting made at startup would not reach the requests. One thread keeps HNSW builds
-    reproducible and stops concurrent requests from competing for every core.
+    so a setting made at startup would not reach the requests.
     """
-    faiss.omp_set_num_threads(1)
-    return faiss.omp_get_max_threads()
+    faiss.omp_set_num_threads(REQUEST_FAISS_THREADS)
 
 
 def _bounded(name: str) -> Any:
@@ -267,12 +270,21 @@ class HealthResponse(BaseModel):
     status: Literal["ok"]
     faiss_version: str
     numpy_version: str
-    omp_threads: int
+    omp_threads: int = Field(
+        description="OpenMP threads that every playground request sets for FAISS."
+    )
+
+
+class ErrorResponse(BaseModel):
+    detail: str
 
 
 class BenchmarkSummaryOut(BaseModel):
     name: str = Field(description="The published preset; GET /api/benchmarks/{name} serves it.")
-    status: Literal["ok", "missing", "invalid"]
+    status: Literal["ok", "missing", "invalid"] = Field(
+        description="missing: no result file yet (the detail route answers 404); invalid: the "
+        "file cannot be served (the detail route answers 500)."
+    )
     dataset: str | None = Field(description="What the run used; null unless status is ok.")
 
 
@@ -309,7 +321,7 @@ def health() -> HealthResponse:
         status="ok",
         faiss_version=faiss.__version__,
         numpy_version=np.__version__,
-        omp_threads=_use_one_faiss_thread(),
+        omp_threads=REQUEST_FAISS_THREADS,
     )
 
 
@@ -338,7 +350,7 @@ def points(params: Annotated[DatasetParams, Query()]) -> PointsResponse:
 
 @router.post("/api/playground/search")
 def search(request: SearchRequest) -> SearchResponse:
-    _use_one_faiss_thread()
+    _use_request_faiss_threads()
     approx = request.approx()
     result = playground.compare(
         request.dataset.dataset(), request.query, k=request.k, approx=approx
@@ -395,7 +407,13 @@ def benchmarks(results_dir: ResultsDir) -> list[BenchmarkSummaryOut]:
     return summaries
 
 
-@router.get("/api/benchmarks/{name}")
+@router.get(
+    "/api/benchmarks/{name}",
+    responses={
+        404: {"model": ErrorResponse, "description": "Not a published name, or no result yet."},
+        500: {"model": ErrorResponse, "description": "The result file is invalid or outdated."},
+    },
+)
 def benchmark(name: str, results_dir: ResultsDir) -> BenchmarkResult:
     publication = next((p for p in PUBLICATIONS if p.preset == name), None)
     if publication is None:
@@ -411,7 +429,7 @@ def benchmark(name: str, results_dir: ResultsDir) -> BenchmarkResult:
 
 
 def create_app(*, results_dir: Path, web_dir: Path | None = None) -> FastAPI:
-    """Build the API. Every request that runs FAISS uses one OpenMP thread.
+    """Build the API. Every request that runs FAISS uses ``REQUEST_FAISS_THREADS`` OpenMP threads.
 
     Only the published results (``vecbench.results.PUBLICATIONS``) in ``results_dir`` are
     served; a request names one by its preset and never names a file.
