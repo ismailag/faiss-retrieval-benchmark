@@ -2,15 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from vecbench.charts import (
-    THEMES,
-    figures,
-    flat_case,
-    format_seconds,
-    search_setting_label,
-    write_charts,
-)
+from vecbench.charts import THEMES, figures, write_charts
 from vecbench.results import BenchmarkResult
+from vecbench.text import flat_case, format_seconds, search_setting_label
 
 
 def _texts(result: BenchmarkResult, name: str) -> list[str]:

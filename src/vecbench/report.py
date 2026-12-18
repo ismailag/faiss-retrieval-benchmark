@@ -8,14 +8,7 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 
-from vecbench.charts import (
-    DASH,
-    TIMES,
-    flat_case,
-    format_seconds,
-    search_setting_label,
-    write_charts,
-)
+from vecbench.charts import write_charts
 from vecbench.files import write_atomically
 from vecbench.results import (
     TIE_TOLERANCE,
@@ -25,6 +18,7 @@ from vecbench.results import (
     Measured,
     SearchCase,
 )
+from vecbench.text import DASH, TIMES, flat_case, format_seconds, search_setting_label
 
 RECALL_TARGET = 0.95
 FAMILIES: tuple[tuple[IndexKind, str], ...] = (("hnsw", "HNSW"), ("ivf", "IVF"))

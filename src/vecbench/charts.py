@@ -18,9 +18,8 @@ from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
 from vecbench.files import write_atomically
 from vecbench.results import BenchmarkResult, IndexResult, Measured, SearchCase
+from vecbench.text import DASH, TIMES, flat_case, format_seconds, search_setting_label
 
-TIMES = "\N{MULTIPLICATION SIGN}"
-DASH = "\N{EN DASH}"
 HNSW_MARKERS = ("o", "s")
 """One marker per HNSW efConstruction value."""
 IVF_MARKERS = ("^", "v")
@@ -89,19 +88,6 @@ def write_charts(result: BenchmarkResult, charts_dir: Path) -> list[Path]:
     return written
 
 
-def flat_case(result: BenchmarkResult) -> SearchCase:
-    return next(i for i in result.indexes if i.kind == "flat").searches[0]
-
-
-def search_setting_label(case: SearchCase) -> str:
-    """The search parameter of one case: ``efSearch 64``, ``nprobe 8``, or a dash for Flat."""
-    if case.ef_search is not None:
-        return f"efSearch {case.ef_search}"
-    if case.nprobe is not None:
-        return f"nprobe {case.nprobe}"
-    return DASH
-
-
 # --- drawing ----------------------------------------------------------------------------------
 
 
@@ -151,10 +137,6 @@ def _plot_area(height: float) -> tuple[float, float]:
 
 def _thousands(value: float, _pos: int | None) -> str:
     return f"{value:,.0f}"
-
-
-def format_seconds(value: float) -> str:
-    return f"{value:.3f}" if value < 1 else f"{value:.1f}"
 
 
 def _error_bars(values: list[Measured], scale: float = 1.0) -> list[list[float]]:
