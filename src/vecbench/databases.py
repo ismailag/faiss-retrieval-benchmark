@@ -129,6 +129,8 @@ def _dense_params(
     config: "VectorsConfig | None", vector_name: str | None, collection: str
 ) -> "VectorParams":
     """The parameters of the one dense vector the import reads."""
+    if not config:  # None, or no named vectors at all
+        raise SourceError(f"collection {collection!r} has no dense vectors")
     if isinstance(config, dict):
         names = ", ".join(sorted(config))
         if vector_name is None:
@@ -146,8 +148,6 @@ def _dense_params(
             raise SourceError(
                 f"collection {collection!r} has one unnamed vector; leave out --vector-name"
             )
-        if config is None:
-            raise SourceError(f"collection {collection!r} has no dense vectors")
         params = config
     if params.multivector_config is not None:
         raise SourceError(f"collection {collection!r} stores multivectors, which are not supported")

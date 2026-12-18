@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import boto3
@@ -271,6 +272,19 @@ def test_qdrant_rejects_a_wrong_vector_name(
 
     with pytest.raises(SourceError, match=message):
         _import_q(client, tmp_path, vector_name=vector_name)
+
+
+@pytest.mark.parametrize("vectors", [None, {}], ids=["none", "empty"])
+@pytest.mark.parametrize("vector_name", [None, "text"])
+def test_qdrant_names_a_collection_without_dense_vectors(
+    tmp_path: Path, vectors: dict[str, Any] | None, vector_name: str | None
+) -> None:
+    class NoDense:
+        def get_collection(self, name: str) -> Any:
+            return SimpleNamespace(config=SimpleNamespace(params=SimpleNamespace(vectors=vectors)))
+
+    with pytest.raises(SourceError, match="has no dense vectors"):
+        _import_q(NoDense(), tmp_path, vector_name=vector_name)
 
 
 def test_qdrant_rejects_multivectors(tmp_path: Path) -> None:

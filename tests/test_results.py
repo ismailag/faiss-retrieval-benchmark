@@ -80,3 +80,15 @@ def test_load_rejects_parameters_that_do_not_match_the_index_kind(
 
     with pytest.raises(ValidationError, match=message):
         load_result(path)
+
+
+def test_load_rejects_a_result_without_exactly_one_flat_index(
+    result: BenchmarkResult, tmp_path: Path
+) -> None:
+    data = json.loads(result.model_dump_json())
+    data["indexes"] = [i for i in data["indexes"] if i["kind"] != "flat"]
+    path = tmp_path / "benchmark.json"
+    path.write_text(json.dumps(data))
+
+    with pytest.raises(ValidationError, match="exactly one flat"):
+        load_result(path)

@@ -1,7 +1,8 @@
 """The result file: its schema, the published results, and reading and writing them.
 
-The format is defined once here (``BenchmarkResult``). ``vecbench.bench`` writes it; the
-report and the API only read it, so they do not depend on the benchmark runner.
+The format is defined once here (``BenchmarkResult``). ``vecbench.bench`` produces a result
+and the CLI writes it with ``write_result``; the report and the API only read it, so they do
+not depend on the benchmark runner.
 """
 
 from collections.abc import Sequence
@@ -297,7 +298,14 @@ class BenchmarkResult(BaseModel):
     raw_vector_bytes: int
     tied_queries: int
     indexes: list[IndexResult]
+    """Exactly one exact (Flat) index, whose search is the ground truth and the baseline."""
     run_order: list[RunStep]
+
+    @model_validator(mode="after")
+    def _one_flat_index(self) -> Self:
+        if sum(index.kind == "flat" for index in self.indexes) != 1:
+            raise ValueError("a result holds exactly one flat (exact) index")
+        return self
 
 
 def write_result(result: BenchmarkResult, path: Path) -> None:
