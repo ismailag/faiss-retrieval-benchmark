@@ -395,11 +395,16 @@ def test_benchmark_missing_file_returns_404_with_the_command(client: TestClient)
     assert "vecbench bench --published" in response.json()["detail"]
 
 
+@pytest.mark.parametrize(
+    "content",
+    [json.dumps({"schema_version": 2}).encode(), b"\xff\xfe\x00 binary"],
+    ids=["old-schema", "not-utf8"],
+)
 def test_benchmark_invalid_file_returns_500_without_paths(
-    client: TestClient, results_dir: Path
+    client: TestClient, results_dir: Path, content: bytes
 ) -> None:
     results_dir.mkdir(parents=True)
-    (results_dir / "benchmark.json").write_text(json.dumps({"schema_version": 2}))
+    (results_dir / "benchmark.json").write_bytes(content)
 
     response = client.get("/api/benchmarks/full")
 

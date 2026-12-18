@@ -89,13 +89,15 @@ def test_report_without_result_file_exits_2(
 
 
 @pytest.mark.parametrize(
-    "content", ['{"schema_version": 2}', "not json"], ids=["old-schema", "not-json"]
+    "content",
+    [b'{"schema_version": 2}', b"not json", b"\xff\xfe\x00 binary"],
+    ids=["old-schema", "not-json", "not-utf8"],
 )
 def test_report_on_an_invalid_result_file_exits_2(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], content: bytes
 ) -> None:
     path = tmp_path / "benchmark.json"
-    path.write_text(content)
+    path.write_bytes(content)
 
     code = main(["report", "--result", str(path)])
 
@@ -106,17 +108,19 @@ def test_report_on_an_invalid_result_file_exits_2(
 
 
 @pytest.mark.parametrize(
-    "content", ['{"schema_version": 2}', "not json"], ids=["old-schema", "not-json"]
+    "content",
+    [b'{"schema_version": 2}', b"not json", b"\xff\xfe\x00 binary"],
+    ids=["old-schema", "not-json", "not-utf8"],
 )
 def test_report_without_arguments_on_an_invalid_published_result_exits_2(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    content: str,
+    content: bytes,
 ) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / "results").mkdir()
-    (tmp_path / "results" / "glove-100.json").write_text(content)
+    (tmp_path / "results" / "glove-100.json").write_bytes(content)
 
     assert main(["report"]) == 2
     err = capsys.readouterr().err

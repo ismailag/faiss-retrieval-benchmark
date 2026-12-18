@@ -311,9 +311,9 @@ def load_result(path: Path) -> BenchmarkResult:
     """Read and validate a result file.
 
     Raises ``FileNotFoundError`` if it is missing and ``pydantic.ValidationError`` (a
-    ``ValueError``) if it is not JSON or does not match the schema.
+    ``ValueError``) if it is not UTF-8 JSON or does not match the schema.
     """
-    return BenchmarkResult.model_validate_json(path.read_text())
+    return BenchmarkResult.model_validate_json(path.read_bytes())
 
 
 class InvalidResultError(ValueError):
