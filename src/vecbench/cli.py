@@ -50,9 +50,21 @@ def _progress(message: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {message}", file=sys.stderr, flush=True)
 
 
+def _fail(message: str) -> int:
+    """Print ``message`` to stderr and return the exit code of a failed command."""
+    print(message, file=sys.stderr)
+    return 2
+
+
+def _is_published(preset: str) -> bool:
+    return any(publication.preset == preset for publication in PUBLICATIONS)
+
+
 def _outputs(preset: str) -> tuple[Path, Path]:
-    """The result file and the chart folder of a preset: fixed for a published preset, so
-    no other run can overwrite a published result."""
+    """The result file and the chart folder of a preset: fixed for a published preset.
+
+    ``_bench`` refuses to write a published preset's file with changed runs or data, so only
+    the published configuration ever lands there."""
     for publication in PUBLICATIONS:
         if publication.preset == preset:
             return DEFAULT_RESULTS_DIR / publication.result_file, publication.charts
@@ -62,9 +74,8 @@ def _outputs(preset: str) -> tuple[Path, Path]:
 def _render(result: BenchmarkResult, charts: Path, readme: Path) -> int:
     try:
         written = render_report(result, charts_dir=charts, readme=readme)
-    except (FileNotFoundError, ValueError) as error:
-        print(f"cannot update the report: {error}", file=sys.stderr)
-        return 2
+    except (OSError, ValueError) as error:
+        return _fail(f"cannot update the report: {error}")
     for path in written:
         print(f"wrote {path}")
     return 0
@@ -73,12 +84,10 @@ def _render(result: BenchmarkResult, charts: Path, readme: Path) -> int:
 def _bench(args: argparse.Namespace) -> int:
     if args.published:
         if args.out is not None or args.charts is not None or args.dataset is not None:
-            print(
+            return _fail(
                 "--published writes every published result to its fixed place; "
-                "it takes no --out, --charts or --dataset",
-                file=sys.stderr,
+                "it takes no --out, --charts or --dataset"
             )
-            return 2
         # Read once: each run writes its result file, which git tracks, and the next run
         # would record that file as a change to the code.
         git = read_git_state()
@@ -99,6 +108,12 @@ def _bench(args: argparse.Namespace) -> int:
         # Reports only after every run: a report rewrites the README, and a run that started
         # after it would record the tree as having uncommitted changes.
         return _render_published(args.readme) if args.report else 0
+    changed = args.runs is not None or args.dataset is not None
+    if changed and args.out is None and _is_published(args.preset):
+        return _fail(
+            f"{args.preset} is a published preset: a run with --runs or --dataset would "
+            "replace its published result; give --out to write it elsewhere"
+        )
     out, charts = _outputs(args.preset)
     return _bench_one(
         args.preset,
@@ -135,11 +150,9 @@ def _bench_one(
         try:
             manifest = read_manifest(data_dir, dataset)
         except FileNotFoundError as error:
-            print(f"cannot use the dataset: {error}. {IMPORT_HINT}", file=sys.stderr)
-            return 2
+            return _fail(f"cannot use the dataset: {error}. {IMPORT_HINT}")
         except ValueError as error:
-            print(f"cannot use the dataset: {error}", file=sys.stderr)
-            return 2
+            return _fail(f"cannot use the dataset: {error}")
         # The whole stored set: the preset's sizes describe its synthetic data.
         changes["dataset"] = StoredDataset(
             name=manifest.name,
@@ -152,19 +165,19 @@ def _bench_one(
         try:
             config = BenchConfig.model_validate({**config.model_dump(), **changes})
         except ValidationError as error:
-            print(f"invalid configuration: {error}", file=sys.stderr)
-            return 2
+            return _fail(f"invalid configuration: {error}")
 
     started = time.perf_counter()
     try:
         result = run_benchmark(config, progress=_progress, data_root=data_dir, git=git)
     except FileNotFoundError as error:
-        print(f"cannot use the dataset: {error}. {IMPORT_HINT}", file=sys.stderr)
-        return 2
+        return _fail(f"cannot use the dataset: {error}. {IMPORT_HINT}")
     except StoredDatasetError as error:
-        print(f"cannot use the dataset: {error}", file=sys.stderr)
-        return 2
-    write_result(result, out)
+        return _fail(f"cannot use the dataset: {error}")
+    try:
+        write_result(result, out)
+    except OSError as error:
+        return _fail(f"cannot write the result {out}: {error}")
     cases = sum(len(index.searches) for index in result.indexes)
     print(
         f"wrote {out}: {len(result.indexes)} indexes, {cases} search cases, "
@@ -184,8 +197,7 @@ def _import_ann_benchmarks(args: argparse.Namespace) -> int:
             progress=_progress,
         )
     except (OSError, ValueError) as error:
-        print(f"cannot import {spec.name}: {error}", file=sys.stderr)
-        return 2
+        return _fail(f"cannot import {spec.name}: {error}")
     print(
         f"imported {manifest.name}: {manifest.n_base:,} base vectors, {manifest.n_queries:,} "
         f"queries, {manifest.dim}-d; SHA-256 {manifest.sha256}; FAISS exact search agrees with "
@@ -218,8 +230,7 @@ def _import_file(args: argparse.Namespace) -> int:
             progress=_progress,
         )
     except (OSError, ValueError) as error:
-        print(f"cannot import {args.path}: {error}", file=sys.stderr)
-        return 2
+        return _fail(f"cannot import {args.path}: {error}")
     return _print_import_summary(manifest)
 
 
@@ -236,8 +247,7 @@ def _import_s3vectors(args: argparse.Namespace) -> int:
             progress=_progress,
         )
     except (OSError, ValueError) as error:
-        print(f"cannot import from S3 Vectors: {error}", file=sys.stderr)
-        return 2
+        return _fail(f"cannot import from S3 Vectors: {error}")
     return _print_import_summary(manifest)
 
 
@@ -254,8 +264,7 @@ def _import_qdrant(args: argparse.Namespace) -> int:
             progress=_progress,
         )
     except (OSError, ValueError) as error:
-        print(f"cannot import from Qdrant: {error}", file=sys.stderr)
-        return 2
+        return _fail(f"cannot import from Qdrant: {error}")
     return _print_import_summary(manifest)
 
 
@@ -291,17 +300,9 @@ def _render_published(readme: Path) -> int:
         try:
             result = load_published(DEFAULT_RESULTS_DIR, publication)
         except FileNotFoundError:
-            print(
-                f"no result file at {path}; run `vecbench bench --published` first",
-                file=sys.stderr,
-            )
-            return 2
+            return _fail(f"no result file at {path}; run `vecbench bench --published` first")
         except InvalidResultError as error:
-            print(
-                f"invalid result file {path}: {error}; run `vecbench bench --published`",
-                file=sys.stderr,
-            )
-            return 2
+            return _fail(f"invalid result file {path}: {error}; run `vecbench bench --published`")
         code = _render(result, publication.charts, readme)
         if code != 0:
             return code
@@ -314,14 +315,9 @@ def _report(args: argparse.Namespace) -> int:
     try:
         result = load_result(args.result)
     except FileNotFoundError:
-        print(f"no result file at {args.result}; run `vecbench bench` first", file=sys.stderr)
-        return 2
+        return _fail(f"no result file at {args.result}; run `vecbench bench` first")
     except ValidationError as error:
-        print(
-            f"invalid result file {args.result}: {error}; run `vecbench bench` again",
-            file=sys.stderr,
-        )
-        return 2
+        return _fail(f"invalid result file {args.result}: {error}; run `vecbench bench` again")
     return _render(result, args.charts or _outputs(result.config.preset)[1], args.readme)
 
 

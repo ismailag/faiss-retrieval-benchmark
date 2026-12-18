@@ -138,6 +138,52 @@ def test_report_without_arguments_rejects_a_result_of_another_preset(
     assert "holds preset 'smoke'" in capsys.readouterr().err
 
 
+def test_bench_reports_a_result_file_it_cannot_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocker = tmp_path / "a-file"
+    blocker.write_text("")
+
+    code = main(["bench", "--preset", "smoke", "--out", str(blocker / "smoke.json")])
+
+    assert code == 2
+    assert "cannot write the result" in capsys.readouterr().err
+
+
+def test_report_reports_charts_it_cannot_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "smoke.json"
+    readme = tmp_path / "README.md"
+    readme.write_text("{}\n{}\n".format(*block_markers("smoke")))
+    assert main(["bench", "--preset", "smoke", "--out", str(out)]) == 0
+    blocker = tmp_path / "a-file"
+    blocker.write_text("")
+
+    code = main(
+        ["report", "--result", str(out), "--charts", str(blocker / "c"), "--readme", str(readme)]
+    )
+
+    assert code == 2
+    assert "cannot update the report" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "change", [["--runs", "6"], ["--dataset", "other"]], ids=["runs", "dataset"]
+)
+def test_bench_does_not_overwrite_a_published_result_with_a_changed_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    change: list[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["bench", "--preset", "full", *change]) == 2
+    assert "--out" in capsys.readouterr().err
+    assert not (tmp_path / "results").exists()
+
+
 def test_openapi_prints_the_api_schema(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["openapi"]) == 0
 
