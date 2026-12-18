@@ -7,7 +7,9 @@ import faiss
 import h5py
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
+from vecbench.api import create_app
 from vecbench.bench import run_benchmark
 from vecbench.datasets import make_dataset
 from vecbench.results import BenchConfig, BenchmarkResult, SyntheticDataset
@@ -80,3 +82,15 @@ def tiny_config() -> dict[str, Any]:
 def result(tiny_config: dict[str, Any]) -> BenchmarkResult:
     """One run of ``tiny_config``; test modules with their own ``result`` fixture override it."""
     return run_benchmark(BenchConfig(**tiny_config))
+
+
+@pytest.fixture
+def results_dir(tmp_path: Path) -> Path:
+    """An empty published-results folder for one API test."""
+    return tmp_path / "results"
+
+
+@pytest.fixture
+def client(results_dir: Path) -> TestClient:
+    """The API, serving the published results in ``results_dir``."""
+    return TestClient(create_app(results_dir=results_dir))
