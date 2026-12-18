@@ -14,6 +14,7 @@ import {
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { PointsResponse, SearchResponse } from "../../api";
 import { palette } from "../../theme";
+import { type Bounds, computeBounds } from "./bounds";
 import {
   type Encoding,
   type Mode,
@@ -71,18 +72,9 @@ const GLIDE_MS = 380;
 /** The query's halo breathes once in this many milliseconds, drawn at about 30 frames a second. */
 const BREATH_MS = 2800;
 const BREATH_FRAME_MS = 33;
+const MS_PER_SECOND = 1000;
 
 type Camera = PerspectiveCamera | OrthographicCamera;
-
-interface Bounds {
-  /** Mean of the points: the orbit center in 3-D. */
-  center: Vec3;
-  /** Middle of the bounding box: the framing center in 2-D. */
-  middle: Vec3;
-  radius: number;
-  min: Vec3;
-  max: Vec3;
-}
 
 export interface ViewElements {
   /** The view's area: takes pointer and keyboard input; the canvas draws behind it. */
@@ -159,29 +151,6 @@ interface Drag {
   start: Vec3;
   from: [number, number];
   vertical: boolean;
-}
-
-function computeBounds(points: number[][]): Bounds {
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  const sum: [number, number, number] = [0, 0, 0];
-  for (const p of points) {
-    const v = vec3(p);
-    for (let i = 0; i < 3; i++) {
-      min[i] = Math.min(min[i] ?? Infinity, v[i] ?? 0);
-      max[i] = Math.max(max[i] ?? -Infinity, v[i] ?? 0);
-      sum[i] = (sum[i] ?? 0) + (v[i] ?? 0);
-    }
-  }
-  const n = Math.max(1, points.length);
-  const center: Vec3 = [sum[0] / n, sum[1] / n, sum[2] / n];
-  const middle: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
-  let radius = 0;
-  for (const p of points) {
-    const v = vec3(p);
-    radius = Math.max(radius, Math.hypot(v[0] - center[0], v[1] - center[1], v[2] - center[2]));
-  }
-  return { center, middle, radius: radius || 1, min, max };
 }
 
 /** Reuse or add `count` spans in `parent`, and hide the rest. */
@@ -923,7 +892,7 @@ export class Engine {
 
   private tick = (time: number): void => {
     this.frame = requestAnimationFrame(this.tick);
-    const dt = this.lastTime ? Math.min(0.1, (time - this.lastTime) / 1000) : 1 / 60;
+    const dt = this.lastTime ? Math.min(0.1, (time - this.lastTime) / MS_PER_SECOND) : 1 / 60;
     this.lastTime = time;
     if (!this.visible) return;
     for (const view of this.views) {
