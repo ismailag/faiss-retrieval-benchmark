@@ -322,7 +322,7 @@ def _report(args: argparse.Namespace) -> int:
         result = load_result(args.result)
     except FileNotFoundError:
         return _fail(f"no result file at {args.result}; run `vecbench bench` first")
-    except ValidationError as error:
+    except InvalidResultError as error:
         return _fail(f"invalid result file {args.result}: {error}; run `vecbench bench` again")
     return _render(result, args.charts or _outputs(result.config.preset)[1], args.readme)
 

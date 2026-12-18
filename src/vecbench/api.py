@@ -4,6 +4,9 @@ Handlers are plain ``def`` functions, so FastAPI runs the CPU-bound FAISS work i
 pool instead of on the event loop. Each playground request builds its own indexes from a seed;
 no index is shared between requests, so concurrent requests cannot affect each other.
 There is no authentication: this is a local, single-user demo, served on 127.0.0.1 by default.
+
+Model names: a whole response body ends in ``Response``, an object inside a body (a list
+item or a nested field) ends in ``Out``, and request bodies and parameters have neither.
 """
 
 import logging
@@ -36,6 +39,7 @@ from vecbench.playground import (
 )
 from vecbench.results import (
     PUBLICATIONS,
+    ApproxKind,
     BenchmarkResult,
     InvalidResultError,
     Publication,
@@ -194,7 +198,7 @@ class SearchResponse(BaseModel):
     metric: Literal[Metric.L2]
     k: int
     query: list[float]
-    approx_index: Literal["hnsw", "ivf"]
+    approx_index: ApproxKind
     exact: NeighborsOut
     approx: NeighborsOut = Field(
         description="Only filled slots: IVF returns fewer than k when its scanned cells do."

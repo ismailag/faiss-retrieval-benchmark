@@ -3,11 +3,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
 
 from vecbench.results import (
     PUBLICATIONS,
     BenchmarkResult,
+    InvalidResultError,
     Publication,
     load_published,
     load_result,
@@ -42,7 +42,7 @@ def test_load_rejects_older_schema_versions(
     data["schema_version"] = version
     path.write_text(json.dumps(data))
 
-    with pytest.raises(ValidationError, match="schema_version"):
+    with pytest.raises(InvalidResultError, match="schema_version"):
         load_result(path)
 
 
@@ -78,7 +78,7 @@ def test_load_rejects_parameters_that_do_not_match_the_index_kind(
     path = tmp_path / "benchmark.json"
     path.write_text(json.dumps(data))
 
-    with pytest.raises(ValidationError, match=message):
+    with pytest.raises(InvalidResultError, match=message):
         load_result(path)
 
 
@@ -90,5 +90,5 @@ def test_load_rejects_a_result_without_exactly_one_flat_index(
     path = tmp_path / "benchmark.json"
     path.write_text(json.dumps(data))
 
-    with pytest.raises(ValidationError, match="exactly one flat"):
+    with pytest.raises(InvalidResultError, match="exactly one flat"):
         load_result(path)

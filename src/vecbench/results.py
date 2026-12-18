@@ -213,6 +213,8 @@ class SearchCase(BaseModel):
 
 
 IndexKind = Literal["flat", "hnsw", "ivf"]
+ApproxKind = Literal["hnsw", "ivf"]
+"""The approximate index families: every IndexKind but exact Flat search."""
 
 
 class IndexResult(BaseModel):
@@ -315,26 +317,26 @@ def write_result(result: BenchmarkResult, path: Path) -> None:
     write_atomically(path, lambda tmp: tmp.write_text(text))
 
 
+class InvalidResultError(ValueError):
+    """A result file exists but cannot be used: it is not UTF-8 JSON, it has another schema,
+    or, for a published result, it holds another preset's result."""
+
+
 def load_result(path: Path) -> BenchmarkResult:
     """Read and validate a result file.
 
-    Raises ``FileNotFoundError`` if it is missing and ``pydantic.ValidationError`` (a
-    ``ValueError``) if it is not UTF-8 JSON or does not match the schema.
+    Raises ``FileNotFoundError`` if it is missing and ``InvalidResultError`` if it is not
+    UTF-8 JSON or does not match the schema.
     """
-    return BenchmarkResult.model_validate_json(path.read_bytes())
-
-
-class InvalidResultError(ValueError):
-    """A published result file exists but cannot be served: it is not JSON, it has another
-    schema, or it holds another preset's result."""
+    try:
+        return BenchmarkResult.model_validate_json(path.read_bytes())
+    except ValidationError as error:
+        raise InvalidResultError(str(error)) from error
 
 
 def load_published(results_dir: Path, publication: Publication) -> BenchmarkResult:
     """Load a published result. Raises ``FileNotFoundError`` or ``InvalidResultError``."""
-    try:
-        result = load_result(results_dir / publication.result_file)
-    except ValidationError as error:
-        raise InvalidResultError(str(error)) from error
+    result = load_result(results_dir / publication.result_file)
     if result.config.preset != publication.preset:
         raise InvalidResultError(
             f"it holds preset {result.config.preset!r}, not {publication.preset!r}"
