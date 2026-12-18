@@ -15,6 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import faiss
 import numpy as np
@@ -54,7 +55,7 @@ from vecbench.search import (
     mean_distance_computations,
     prepare,
 )
-from vecbench.store import DEFAULT_DATA_ROOT, StoredDatasetError, load_dataset
+from vecbench.store import DEFAULT_DATA_ROOT, Manifest, StoredDatasetError, load_dataset
 
 LATENCY_WARMUP_QUERIES = 100
 LATENCY_THREADS = 1
@@ -124,6 +125,30 @@ PRESETS: dict[str, BenchConfig] = {
         search_threads=1,
     ),
 }
+
+
+def configure(
+    preset: str, *, runs: int | None = None, stored: Manifest | None = None
+) -> BenchConfig:
+    """The configuration of ``preset``, with its run count and its data optionally replaced.
+
+    ``stored`` replaces the preset's synthetic data with the whole stored dataset: the
+    preset's sizes describe its synthetic data. Raises ``pydantic.ValidationError`` when the
+    result is not a valid configuration (for example fewer than ``MIN_RUNS`` runs).
+    """
+    changes: dict[str, Any] = {}
+    if runs is not None:
+        changes["runs"] = runs
+    if stored is not None:
+        changes["dataset"] = StoredDataset(
+            name=stored.name,
+            sha256=stored.sha256,
+            n_base=stored.n_base,
+            n_queries=stored.n_queries,
+            seed=0,
+        ).model_dump()
+    config = PRESETS[preset]
+    return BenchConfig.model_validate({**config.model_dump(), **changes}) if changes else config
 
 
 @dataclass(frozen=True)

@@ -327,6 +327,7 @@ def test_bench_published_runs_and_reports_every_published_preset(
         Publication(preset="smoke", result_file="benchmark.json", charts=Path("docs/charts")),
     )
     monkeypatch.setattr("vecbench.cli.PUBLICATIONS", publications)
+    monkeypatch.setattr("vecbench.results.PUBLICATIONS", publications)
     markers = [m for preset in ("smoke-b", "smoke") for m in block_markers(preset)]
     Path("README.md").write_text("\n".join(markers) + "\n")
 
@@ -357,6 +358,7 @@ def test_bench_published_writes_reports_only_after_every_run(
         Publication(preset="smoke", result_file="benchmark.json", charts=Path("docs/charts")),
     )
     monkeypatch.setattr("vecbench.cli.PUBLICATIONS", publications)
+    monkeypatch.setattr("vecbench.results.PUBLICATIONS", publications)
     original = "\n".join(m for preset in ("smoke-b", "smoke") for m in block_markers(preset))
     Path("README.md").write_text(original + "\n")
     seen_at_start: list[str] = []
@@ -388,6 +390,7 @@ def test_bench_published_records_the_tree_as_it_was_before_the_first_run(
         Publication(preset="smoke", result_file="benchmark.json", charts=Path("docs/charts")),
     )
     monkeypatch.setattr("vecbench.cli.PUBLICATIONS", publications)
+    monkeypatch.setattr("vecbench.results.PUBLICATIONS", publications)
     Path("results").mkdir()
     for name in ("b.json", "benchmark.json"):
         (Path("results") / name).write_text("{}\n")

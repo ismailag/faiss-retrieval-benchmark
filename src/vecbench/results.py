@@ -179,6 +179,21 @@ PUBLICATIONS: Final = (
 )
 
 
+def is_published(preset: str) -> bool:
+    return any(publication.preset == preset for publication in PUBLICATIONS)
+
+
+def output_paths(preset: str) -> tuple[Path, Path]:
+    """The result file and the chart folder of a preset: fixed for a published preset.
+
+    The CLI refuses to write a published preset's file with changed runs or data, so only the
+    published configuration ever lands there."""
+    for publication in PUBLICATIONS:
+        if publication.preset == preset:
+            return DEFAULT_RESULTS_DIR / publication.result_file, publication.charts
+    return DEFAULT_RESULTS_DIR / f"{preset}.json", DEFAULT_CHARTS / preset
+
+
 class Measured(BaseModel):
     """One metric over repeated runs: per-run values with their median and range."""
 
