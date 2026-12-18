@@ -14,7 +14,13 @@ from uuid import UUID
 import numpy as np
 from numpy.typing import NDArray
 
-from vecbench.sources import Progress, SourceError, write_held_out
+from vecbench.sources import (
+    DEFAULT_HELD_OUT_QUERIES,
+    DEFAULT_SPLIT_SEED,
+    Progress,
+    SourceError,
+    write_held_out,
+)
 from vecbench.store import Manifest, Source
 
 if TYPE_CHECKING:
@@ -45,8 +51,8 @@ def import_s3vectors(
     region: str | None,
     root: Path,
     name: str,
-    n_queries: int,
-    seed: int,
+    n_queries: int = DEFAULT_HELD_OUT_QUERIES,
+    seed: int = DEFAULT_SPLIT_SEED,
     progress: Progress = lambda _: None,
     client: Any = None,
 ) -> Manifest:
@@ -161,8 +167,8 @@ def import_qdrant(
     vector_name: str | None,
     root: Path,
     name: str,
-    n_queries: int,
-    seed: int,
+    n_queries: int = DEFAULT_HELD_OUT_QUERIES,
+    seed: int = DEFAULT_SPLIT_SEED,
     progress: Progress = lambda _: None,
     client: "QdrantClient | None" = None,
     page_size: int = QDRANT_PAGE,

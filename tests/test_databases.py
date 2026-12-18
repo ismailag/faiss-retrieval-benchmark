@@ -208,6 +208,16 @@ def _import_q(client: Any, root: Path, **changes: Any) -> Any:
     return import_qdrant(**(args | changes))
 
 
+def test_qdrant_holds_out_the_default_sample_without_split_options(tmp_path: Path) -> None:
+    client = _qdrant(_rows(1_020), list(range(1_020)))
+
+    manifest = import_qdrant(
+        url=QDRANT_URL, collection="docs", vector_name=None, root=tmp_path, name="q", client=client
+    )
+
+    assert (manifest.n_queries, manifest.split_seed) == (1_000, 0)
+
+
 def test_qdrant_reads_every_page_and_orders_points_by_id(tmp_path: Path) -> None:
     rows = _rows(30)
     shuffled = np.random.default_rng(0).permutation(30)
