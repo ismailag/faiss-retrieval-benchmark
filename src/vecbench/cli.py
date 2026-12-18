@@ -71,33 +71,38 @@ def _render(result: BenchmarkResult, charts: Path, readme: Path) -> int:
     return 0
 
 
+def _bench_published(args: argparse.Namespace) -> int:
+    """Run every published preset into its fixed result file, then report if asked."""
+    if args.out is not None or args.charts is not None or args.dataset is not None:
+        return _fail(
+            "--published writes every published result to its fixed place; "
+            "it takes no --out, --charts or --dataset"
+        )
+    # Read once: each run writes its result file, which git tracks, and the next run
+    # would record that file as a change to the code.
+    git = read_git_state()
+    for publication in PUBLICATIONS:
+        out, charts = output_paths(publication.preset)
+        code = _bench_one(
+            publication.preset,
+            runs=args.runs,
+            dataset=None,
+            data_dir=args.data_dir,
+            out=out,
+            charts=charts,
+            readme=None,
+            git=git,
+        )
+        if code != 0:
+            return code
+    # Reports only after every run: a report rewrites the README, and a run that started
+    # after it would record the tree as having uncommitted changes.
+    return _render_published(args.readme) if args.report else 0
+
+
 def _bench(args: argparse.Namespace) -> int:
     if args.published:
-        if args.out is not None or args.charts is not None or args.dataset is not None:
-            return _fail(
-                "--published writes every published result to its fixed place; "
-                "it takes no --out, --charts or --dataset"
-            )
-        # Read once: each run writes its result file, which git tracks, and the next run
-        # would record that file as a change to the code.
-        git = read_git_state()
-        for publication in PUBLICATIONS:
-            out, charts = output_paths(publication.preset)
-            code = _bench_one(
-                publication.preset,
-                runs=args.runs,
-                dataset=None,
-                data_dir=args.data_dir,
-                out=out,
-                charts=charts,
-                readme=None,
-                git=git,
-            )
-            if code != 0:
-                return code
-        # Reports only after every run: a report rewrites the README, and a run that started
-        # after it would record the tree as having uncommitted changes.
-        return _render_published(args.readme) if args.report else 0
+        return _bench_published(args)
     changed = args.runs is not None or args.dataset is not None
     if changed and args.out is None and is_published(args.preset):
         return _fail(
