@@ -23,6 +23,7 @@ from vecbench.search import (
     HnswParams,
     IvfParams,
     Metric,
+    Searcher,
     Vectors,
     build_index,
     check_search_output,
@@ -131,11 +132,17 @@ class HnswSearch:
     params: HnswParams
     ef_search: int
 
+    def searcher(self, index: faiss.Index, k: int) -> Searcher:
+        return make_searcher(index, k=k, ef_search=self.ef_search)
+
 
 @dataclass(frozen=True)
 class IvfSearch:
     params: IvfParams
     nprobe: int
+
+    def searcher(self, index: faiss.Index, k: int) -> Searcher:
+        return make_searcher(index, k=k, nprobe=self.nprobe)
 
 
 @dataclass(frozen=True)
@@ -214,11 +221,39 @@ def compare(
     point = prepare(np.array([query], dtype=np.float64), Metric.L2)
     exact_search = make_searcher(build_index(base, Metric.L2).index, k=k)
     index = build_index(base, Metric.L2, approx.params).index
-    if isinstance(approx, HnswSearch):
-        approx_search = make_searcher(index, k=k, ef_search=approx.ef_search)
-    else:
-        approx_search = make_searcher(index, k=k, nprobe=approx.nprobe)
+    approx_search = approx.searcher(index, k)
+    exact_us, approx_us = _time_alternating(exact_search, approx_search, point)
 
+    ivf = isinstance(approx, IvfSearch)
+    exact, found = exact_search(point), approx_search(point)
+    check_search_output(exact.ids, 1, k)
+    # Only IVF may leave slots empty: when the scanned cells hold fewer than k points.
+    empty = check_search_output(found.ids, 1, k, allow_missing=ivf)
+    filled = found.ids[0] >= 0
+    exact_ids = [int(i) for i in exact.ids[0]]
+    approx_ids = [int(i) for i in found.ids[0][filled]]
+    matched, missed, incorrect = _diff_ids(exact_ids, approx_ids)
+    return Comparison(
+        exact=Neighbors(ids=exact_ids, distances=_euclidean(exact.distances[0])),
+        approx=Neighbors(ids=approx_ids, distances=_euclidean(found.distances[0][filled])),
+        matched_ids=matched,
+        missed_ids=missed,
+        incorrect_ids=incorrect,
+        recall=len(matched) / k,
+        empty_slots=empty,
+        cells=_ivf_cells(index, base, point, approx.nprobe)
+        if isinstance(approx, IvfSearch)
+        else None,
+        exact_us=exact_us,
+        approx_us=approx_us,
+        repeats=TIMING_REPEATS,
+    )
+
+
+def _time_alternating(
+    exact_search: Searcher, approx_search: Searcher, point: Vectors
+) -> tuple[Summary, Summary]:
+    """Time each search ``TIMING_REPEATS`` times, alternating them; summaries in µs."""
     exact_ns: list[float] = []
     approx_ns: list[float] = []
     for _ in range(TIMING_REPEATS):
@@ -226,34 +261,25 @@ def compare(
             start = time.perf_counter_ns()
             search(point)
             samples.append(time.perf_counter_ns() - start)
-
-    exact, found = exact_search(point), approx_search(point)
-    check_search_output(exact.ids, 1, k)
-    # Only IVF may leave slots empty: when the scanned cells hold fewer than k points.
-    empty = check_search_output(found.ids, 1, k, allow_missing=isinstance(approx, IvfSearch))
-    filled = found.ids[0] >= 0
-    exact_ids = [int(i) for i in exact.ids[0]]
-    approx_ids = [int(i) for i in found.ids[0][filled]]
-    exact_set, approx_set = set(exact_ids), set(approx_ids)
-    matched = [i for i in exact_ids if i in approx_set]
-    cells = _ivf_cells(index, base, point, approx.nprobe) if isinstance(approx, IvfSearch) else None
-
-    def euclidean(squared: NDArray[np.float32]) -> list[float]:
-        return [float(d) for d in np.sqrt(np.maximum(squared, 0.0))]
-
-    return Comparison(
-        exact=Neighbors(ids=exact_ids, distances=euclidean(exact.distances[0])),
-        approx=Neighbors(ids=approx_ids, distances=euclidean(found.distances[0][filled])),
-        matched_ids=matched,
-        missed_ids=[i for i in exact_ids if i not in approx_set],
-        incorrect_ids=[i for i in approx_ids if i not in exact_set],
-        recall=len(matched) / k,
-        empty_slots=empty,
-        cells=cells,
-        exact_us=summarize([ns / 1_000 for ns in exact_ns]),
-        approx_us=summarize([ns / 1_000 for ns in approx_ns]),
-        repeats=TIMING_REPEATS,
+    return (
+        summarize([ns / 1_000 for ns in exact_ns]),
+        summarize([ns / 1_000 for ns in approx_ns]),
     )
+
+
+def _diff_ids(exact_ids: list[int], approx_ids: list[int]) -> tuple[list[int], ...]:
+    """Matched and missed ids in exact rank order, and incorrect ids in approximate order."""
+    exact_set, approx_set = set(exact_ids), set(approx_ids)
+    return (
+        [i for i in exact_ids if i in approx_set],
+        [i for i in exact_ids if i not in approx_set],
+        [i for i in approx_ids if i not in exact_set],
+    )
+
+
+def _euclidean(squared: NDArray[np.float32]) -> list[float]:
+    """Euclidean distances from FAISS's squared L2 distances (clipped at 0 for rounding)."""
+    return [float(d) for d in np.sqrt(np.maximum(squared, 0.0))]
 
 
 def _ivf_cells(index: faiss.Index, base: Vectors, point: Vectors, nprobe: int) -> IvfCells:
