@@ -13,7 +13,7 @@ import uvicorn
 from pydantic import ValidationError
 
 from vecbench.api import create_app
-from vecbench.bench import DEFAULT_DATA_ROOT, PRESETS, GitState, read_git_state, run_benchmark
+from vecbench.bench import PRESETS, GitState, read_git_state, run_benchmark
 from vecbench.databases import import_qdrant, import_s3vectors
 from vecbench.files import write_atomically
 from vecbench.report import render_report
@@ -36,7 +36,7 @@ from vecbench.sources import (
     import_ann_benchmarks,
     import_file,
 )
-from vecbench.store import Manifest, StoredDatasetError, read_manifest
+from vecbench.store import DEFAULT_DATA_ROOT, Manifest, StoredDatasetError, read_manifest
 
 DEFAULT_README = Path("README.md")
 DEFAULT_WEB = Path("frontend/dist")

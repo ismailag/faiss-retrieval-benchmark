@@ -25,6 +25,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from vecbench.files import CHUNK_BYTES
 
+DEFAULT_DATA_ROOT = Path("data")
+"""Stored datasets, relative to the repository root (git-ignored)."""
 BASE_FILE = "base.npy"
 QUERIES_FILE = "queries.npy"
 MANIFEST_FILE = "manifest.json"

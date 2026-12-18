@@ -54,10 +54,11 @@ from vecbench.search import (
     mean_distance_computations,
     prepare,
 )
-from vecbench.store import StoredDatasetError, load_dataset
+from vecbench.store import DEFAULT_DATA_ROOT, StoredDatasetError, load_dataset
 
 LATENCY_WARMUP_QUERIES = 100
-DEFAULT_DATA_ROOT = Path("data")
+LATENCY_THREADS = 1
+"""Single-query latency is measured on one FAISS thread; the result records this value."""
 
 # Probe on the full dataset (FAISS 1.16.1, i7-1265U): one HNSW build with M=32, efC=200 took
 # 43 s on 1 thread and 30.5 s on 4 threads. One build thread keeps graphs reproducible at a
@@ -383,7 +384,7 @@ def _environment(
         omp_default_threads=omp_default,
         build_threads=config.build_threads,
         search_threads=config.search_threads,
-        latency_threads=1,
+        latency_threads=LATENCY_THREADS,
         thread_env={
             name: os.environ.get(name)
             for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
@@ -470,7 +471,7 @@ def run_benchmark(
                     runs.recall.append(recall_at_k(batch.ids, truth, k=k))
                     runs.missing.append(float(missing))
 
-                    _set_threads(1)
+                    _set_threads(LATENCY_THREADS)
                     samples, single_ids = _time_single_queries(search, singles, k)
                     check_search_output(single_ids, nq, k, allow_missing=allow_missing)
                     stats = latency_stats(samples / 1_000.0)
