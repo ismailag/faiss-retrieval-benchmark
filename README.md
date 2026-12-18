@@ -344,6 +344,7 @@ src/vecbench/
   search.py     metric handling, index builders, validated search
   metrics.py    recall@k, latency percentiles, run summaries
   bench.py      benchmark presets and runner
+  environment.py the machine, software and git state a run records
   results.py    result file format and the published results
   report.py     the README results block
   charts.py     the SVG charts of a result

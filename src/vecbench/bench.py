@@ -6,10 +6,6 @@ never reads the network.
 """
 
 import gc
-import os
-import platform
-import shutil
-import subprocess
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -22,6 +18,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from vecbench.datasets import make_dataset
+from vecbench.environment import GitState, describe_environment, load_average, read_git_state
 from vecbench.metrics import latency_stats, recall_at_k
 from vecbench.results import (
     DEFINITIONS,
@@ -32,7 +29,6 @@ from vecbench.results import (
     BenchmarkResult,
     DatasetConfig,
     DatasetInfo,
-    Environment,
     IndexKind,
     IndexResult,
     LatencyResult,
@@ -252,50 +248,6 @@ def _set_threads(n: int) -> None:
         raise RuntimeError(f"requested {n} FAISS threads, but {actual} are in effect")
 
 
-def _cpu_model() -> str:
-    cpuinfo = Path("/proc/cpuinfo")
-    if cpuinfo.exists():
-        for line in cpuinfo.read_text().splitlines():
-            if line.startswith("model name"):
-                return line.split(":", 1)[1].strip()
-    return platform.processor() or "unknown"
-
-
-def _load_average() -> list[float] | None:
-    try:
-        return [round(x, 2) for x in os.getloadavg()]
-    except OSError:
-        return None
-
-
-def _git(*args: str) -> str | None:
-    """Run git with fixed arguments; None when git is missing or the command fails."""
-    git = shutil.which("git")
-    if git is None:
-        return None
-    try:
-        done = subprocess.run([git, *args], capture_output=True, text=True, timeout=5, check=True)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return done.stdout.strip()
-
-
-@dataclass(frozen=True)
-class GitState:
-    """The code a run used: the checked-out commit, and whether tracked files differed from it.
-    Both are None outside a git checkout."""
-
-    commit: str | None
-    dirty: bool | None
-
-
-def read_git_state() -> GitState:
-    """Read the state of the git checkout in the working directory now."""
-    status = _git("status", "--porcelain", "--untracked-files=no")
-    dirty = None if status is None else status != ""
-    return GitState(commit=_git("rev-parse", "HEAD"), dirty=dirty)
-
-
 IndexSpec = HnswParams | IvfParams | None
 """What to build: HNSW, IVF, or None for exact Flat search."""
 
@@ -389,41 +341,6 @@ class _BuildRuns:
         )
 
 
-def _environment(
-    config: BenchConfig,
-    *,
-    omp_default: int,
-    load_start: list[float] | None,
-    git: GitState,
-    started_at: datetime,
-) -> Environment:
-    """The machine, software and thread settings of a run that ends now."""
-    return Environment(
-        cpu_model=_cpu_model(),
-        logical_cpus=os.cpu_count(),
-        machine=platform.machine(),
-        os=platform.platform(),
-        python=platform.python_version(),
-        faiss=faiss.__version__,
-        numpy=np.__version__,
-        omp_default_threads=omp_default,
-        build_threads=config.build_threads,
-        search_threads=config.search_threads,
-        latency_threads=LATENCY_THREADS,
-        thread_env={
-            name: os.environ.get(name)
-            for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
-        },
-        load_average_start=load_start,
-        load_average_end=_load_average(),
-        cache="warm",
-        git_commit=git.commit,
-        git_dirty=git.dirty,
-        started_at=started_at,
-        finished_at=datetime.now(UTC),
-    )
-
-
 def run_benchmark(
     config: BenchConfig,
     progress: Callable[[str], None] = lambda _: None,
@@ -440,7 +357,7 @@ def run_benchmark(
     run does not record an earlier run's result as a change to the code.
     """
     started_at = datetime.now(UTC)
-    load_start = _load_average()
+    load_start = load_average()
     omp_default = faiss.omp_get_max_threads()
     git = git or read_git_state()
 
@@ -516,8 +433,13 @@ def run_benchmark(
         faiss.omp_set_num_threads(omp_default)
 
     indexes = [builds[_label(spec)].to_index_result(config) for spec in specs]
-    environment = _environment(
-        config, omp_default=omp_default, load_start=load_start, git=git, started_at=started_at
+    environment = describe_environment(
+        config,
+        latency_threads=LATENCY_THREADS,
+        omp_default=omp_default,
+        load_start=load_start,
+        git=git,
+        started_at=started_at,
     )
     return BenchmarkResult(
         schema_version=SCHEMA_VERSION,

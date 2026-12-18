@@ -12,8 +12,9 @@ import uvicorn
 from pydantic import ValidationError
 
 from vecbench.api import create_app
-from vecbench.bench import PRESETS, GitState, configure, read_git_state, run_benchmark
+from vecbench.bench import PRESETS, configure, run_benchmark
 from vecbench.databases import import_qdrant, import_s3vectors
+from vecbench.environment import GitState, read_git_state
 from vecbench.files import write_atomically
 from vecbench.report import render_report
 from vecbench.results import (

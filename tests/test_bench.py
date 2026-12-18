@@ -9,8 +9,9 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from vecbench.bench import PRESETS, GitState, load_vectors, read_git_state, run_benchmark
+from vecbench.bench import PRESETS, load_vectors, run_benchmark
 from vecbench.datasets import make_dataset
+from vecbench.environment import GitState, read_git_state
 from vecbench.results import (
     PUBLICATIONS,
     BenchConfig,
@@ -433,6 +434,6 @@ def test_every_publication_names_a_preset_and_its_own_files() -> None:
 
 
 def test_git_state_is_unknown_without_a_git_executable(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("vecbench.bench.shutil.which", lambda name: None)
+    monkeypatch.setattr("vecbench.environment.shutil.which", lambda name: None)
 
     assert read_git_state() == GitState(commit=None, dirty=None)
