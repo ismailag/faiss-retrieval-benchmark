@@ -61,13 +61,17 @@ THEMES = (
 )
 
 
+def figures(result: BenchmarkResult, theme: Theme) -> dict[str, Figure]:
+    """The charts of ``result`` in one theme, by file name stem."""
+    return {
+        "recall_latency": _recall_latency_figure(result, theme),
+        "build_cost": _build_cost_figure(result, theme),
+    }
+
+
 def write_charts(result: BenchmarkResult, charts_dir: Path) -> list[Path]:
     """Draw every chart of ``result`` in the light and the dark theme as SVG files."""
     charts_dir.mkdir(parents=True, exist_ok=True)
-    figures: dict[str, Callable[[BenchmarkResult, Theme], Figure]] = {
-        "recall_latency": _recall_latency_figure,
-        "build_cost": _build_cost_figure,
-    }
     written: list[Path] = []
     with matplotlib.rc_context(
         {
@@ -78,9 +82,9 @@ def write_charts(result: BenchmarkResult, charts_dir: Path) -> list[Path]:
         }
     ):
         for theme in THEMES:
-            for name, draw in figures.items():
+            for name, figure in figures(result, theme).items():
                 path = charts_dir / f"{name}-{theme.name}.svg"
-                write_atomically(path, partial(_save_svg, draw(result, theme)))
+                write_atomically(path, partial(_save_svg, figure))
                 written.append(path)
     return written
 
