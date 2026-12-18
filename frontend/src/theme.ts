@@ -1,7 +1,7 @@
 /**
  * Every color of the web app, in one place: navy surfaces, text inks, the benchmark chart
  * series and the playground's semantic colors. `applyTheme` writes them as CSS custom
- * properties (`surface2` becomes `--surface-2`), so styles.css, the ECharts options and the
+ * properties (`surface2` becomes `--surface-2`), so styles/base.css, the ECharts options and the
  * WebGL shaders all read these values and none repeats a hex code.
  *
  * Chart series: the validated hues of the README charts (src/vecbench/report.py, dark mode);
