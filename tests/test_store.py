@@ -1,12 +1,14 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
 import pytest
 
-from vecbench.store import Source, load_dataset, write_dataset
+from vecbench import store
+from vecbench.store import Source, load_dataset, sample_dataset, write_dataset
 
 SOURCE = Source(kind="file", origin="unit test", public=False)
 
@@ -213,3 +215,79 @@ def test_the_split_seed_is_set_exactly_for_a_held_out_split(
         )
 
     assert not (tmp_path / "bad").exists()
+
+
+def test_sample_reads_seeded_rows_of_the_stored_arrays(tmp_path: Path) -> None:
+    base, queries = _vectors(500), _vectors(40, seed=1)
+    write_dataset(tmp_path, "big", base, queries, source=SOURCE)
+
+    sample = sample_dataset(tmp_path, "big", n_base=50, n_queries=10, seed=3)
+
+    assert sample.base.shape == (50, 4)
+    assert sample.queries.shape == (10, 4)
+    assert sample.base.dtype == np.float32
+    assert sample.base.flags.c_contiguous
+    assert len(set(sample.base_ids.tolist())) == 50
+    assert np.array_equal(sample.base, base[sample.base_ids])
+    assert np.array_equal(sample.queries, queries[sample.query_ids])
+    assert sample.manifest == load_dataset(tmp_path, "big").manifest
+
+
+def test_sample_is_deterministic_per_seed(tmp_path: Path) -> None:
+    write_dataset(tmp_path, "seeded", _vectors(500), _vectors(40, seed=1), source=SOURCE)
+
+    first = sample_dataset(tmp_path, "seeded", n_base=50, n_queries=10, seed=3)
+    again = sample_dataset(tmp_path, "seeded", n_base=50, n_queries=10, seed=3)
+    other = sample_dataset(tmp_path, "seeded", n_base=50, n_queries=10, seed=4)
+
+    assert np.array_equal(first.base_ids, again.base_ids)
+    assert np.array_equal(first.query_ids, again.query_ids)
+    assert not np.array_equal(first.base_ids, other.base_ids)
+
+
+def test_sample_is_capped_at_the_stored_rows(tmp_path: Path) -> None:
+    base, queries = _vectors(30), _vectors(5, seed=1)
+    write_dataset(tmp_path, "small", base, queries, source=SOURCE)
+
+    sample = sample_dataset(tmp_path, "small", n_base=1_000, n_queries=1_000, seed=0)
+
+    assert sorted(sample.base_ids.tolist()) == list(range(30))
+    assert sorted(sample.query_ids.tolist()) == list(range(5))
+
+
+def test_sample_detects_files_changed_after_import(tmp_path: Path) -> None:
+    write_dataset(tmp_path, "edited", _vectors(40), _vectors(4), source=SOURCE)
+    sample_dataset(tmp_path, "edited", n_base=10, n_queries=2, seed=0)
+    base_file = tmp_path / "edited" / "base.npy"
+    before = base_file.stat().st_mtime_ns
+    np.save(base_file, _vectors(40, seed=9))
+    # The digest cache keys on the file's modification time, which this file system stores in
+    # steps of a few milliseconds: give the rewrite the later time a real edit would have.
+    os.utime(base_file, ns=(before + 1_000_000_000, before + 1_000_000_000))
+
+    with pytest.raises(ValueError, match="changed after the import"):
+        sample_dataset(tmp_path, "edited", n_base=10, n_queries=2, seed=0)
+
+
+def test_sample_hashes_unchanged_files_only_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_dataset(tmp_path, "cached", _vectors(40), _vectors(4), source=SOURCE)
+    calls: list[Path] = []
+    real = store._digest
+
+    def counting(folder: Path) -> str:
+        calls.append(folder)
+        return real(folder)
+
+    monkeypatch.setattr(store, "_digest", counting)
+
+    for seed in range(3):
+        sample_dataset(tmp_path, "cached", n_base=10, n_queries=2, seed=seed)
+
+    assert len(calls) == 1
+
+
+def test_sample_missing_dataset_names_it(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="absent"):
+        sample_dataset(tmp_path, "absent", n_base=10, n_queries=2, seed=0)
