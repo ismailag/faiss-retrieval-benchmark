@@ -238,20 +238,24 @@ class Projection:
 
 
 def fit_pca(x: NDArray[Any], n_components: int) -> Projection:
-    """Principal components of the rows of ``x``, by SVD of the centered rows.
+    """Principal components of the rows of ``x``: eigenvectors of their covariance matrix.
 
+    The covariance matrix is dim x dim, so the rows add only one matrix product to the cost; an
+    SVD of the rows themselves also computes a left factor as large as the rows.
     Each component's sign makes its largest loading positive, so a refit on the same data never
-    mirrors the map. Components that ``x`` lacks (fewer dimensions or rows than asked) are zero
-    rows with no variance.
+    mirrors the map. Components that ``x`` lacks (fewer dimensions than asked) are zero rows
+    with no variance.
     """
     x64 = np.asarray(x, dtype=np.float64)
     mean = x64.mean(axis=0)
-    _, singular, vt = np.linalg.svd(x64 - mean, full_matrices=False)
-    variance = singular**2
+    centered = x64 - mean
+    eigenvalues, eigenvectors = np.linalg.eigh(centered.T @ centered)
+    order = np.argsort(eigenvalues)[::-1]
+    variance = np.maximum(eigenvalues[order], 0.0)
     total = float(variance.sum())
-    kept = min(n_components, len(vt))
+    kept = min(n_components, len(order))
     components = np.zeros((n_components, x64.shape[1]))
-    components[:kept] = vt[:kept]
+    components[:kept] = eigenvectors[:, order[:kept]].T
     largest = components[np.arange(kept), np.abs(components[:kept]).argmax(axis=1)]
     components[:kept] *= np.where(largest < 0, -1.0, 1.0)[:, None]
     explained = [float(v) / total if total > 0 else 0.0 for v in variance[:kept]]
