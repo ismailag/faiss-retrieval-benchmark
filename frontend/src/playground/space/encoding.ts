@@ -119,7 +119,7 @@ export function encode(
     .filter((id) => shown(categoryOf.get(id) ?? "correct"))
     .map((id) => ({ key: `link:${id}`, id, from: center, to: vec3(points.points[id]) }));
 
-  const radius = result.exact.distances[result.exact.distances.length - 1] ?? 0;
+  const radius = result.exact.scores[result.exact.scores.length - 1] ?? 0;
   return {
     marks,
     links,
@@ -139,8 +139,8 @@ export function describePoint(
   if (!result) return lines;
   const exactRank = result.exact.ids.indexOf(id);
   const approxRank = result.approx.ids.indexOf(id);
-  const at = (list: { distances: number[] }, rank: number) =>
-    (list.distances[rank] ?? Number.NaN).toFixed(4);
+  const at = (list: { scores: number[] }, rank: number) =>
+    (list.scores[rank] ?? Number.NaN).toFixed(4);
   const name = INDEX_NAME[result.approx_index];
 
   if (mode === "exact" && exactRank >= 0) {

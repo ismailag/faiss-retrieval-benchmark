@@ -172,7 +172,7 @@ def test_search_returns_exact_neighbors_and_classification(client: TestClient) -
     dist = np.linalg.norm(base - np.array(SEARCH["query"]), axis=1)
     expected = np.argsort(dist, kind="stable")[:10]
     assert body["exact"]["ids"] == expected.tolist()
-    np.testing.assert_allclose(body["exact"]["distances"], dist[expected], rtol=1e-5, atol=1e-6)
+    np.testing.assert_allclose(body["exact"]["scores"], dist[expected], rtol=1e-5, atol=1e-6)
     assert body["recall"] == len(body["matched_ids"]) / 10
     assert set(body["matched_ids"]) | set(body["missed_ids"]) == set(body["exact"]["ids"])
     assert body["timing_us"]["repeats"] == 25
@@ -210,7 +210,7 @@ def test_ivf_search_with_empty_slots_returns_only_filled_slots(client: TestClien
     with_empty = [b for b in bodies if b["empty_slots"] > 0]
     assert with_empty, "small cells should leave some result slots empty"
     for body in with_empty:
-        assert len(body["approx"]["ids"]) == len(body["approx"]["distances"])
+        assert len(body["approx"]["ids"]) == len(body["approx"]["scores"])
         assert len(body["approx"]["ids"]) == 50 - body["empty_slots"]
         assert len(body["missed_ids"]) == len(body["incorrect_ids"]) + body["empty_slots"]
 

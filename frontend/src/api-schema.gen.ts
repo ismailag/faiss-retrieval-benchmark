@@ -72,6 +72,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/playground/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Datasets
+         * @description Stored datasets, by name. Never their origin: a private source names a host or bucket.
+         */
+        get: operations["datasets_api_playground_datasets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/playground/points": {
         parameters: {
             query?: never;
@@ -100,6 +120,40 @@ export interface paths {
         put?: never;
         /** Search */
         post: operations["search_api_playground_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playground/stored/{name}/points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stored Points */
+        get: operations["stored_points_api_playground_stored__name__points_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playground/stored/{name}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stored Search */
+        post: operations["stored_search_api_playground_stored__name__search_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -371,7 +425,7 @@ export interface components {
             cell_of_point: number[];
             /**
              * Centroids
-             * @description Cell centers, by cell id, with one coordinate per dimension.
+             * @description Cell centers, by cell id, with one coordinate per dimension of the view (PCA coordinates for a stored dataset).
              */
             centroids: number[][];
             /**
@@ -418,15 +472,20 @@ export interface components {
             /** Values */
             values: number[];
         };
+        /**
+         * Metric
+         * @enum {string}
+         */
+        Metric: "cosine" | "l2";
         /** NeighborsOut */
         NeighborsOut: {
-            /**
-             * Distances
-             * @description Euclidean distances, nearest first.
-             */
-            distances: number[];
             /** Ids */
             ids: number[];
+            /**
+             * Scores
+             * @description Nearest first: Euclidean distances (metric l2) or cosine similarities (metric cosine).
+             */
+            scores: number[];
         };
         /**
          * PlaygroundDefaults
@@ -543,17 +602,17 @@ export interface components {
             k: number;
             /** Matched Ids */
             matched_ids: number[];
-            /**
-             * Metric
-             * @constant
-             */
-            metric: "l2";
+            /** @description l2 for synthetic data; cosine, in the vectors' full dimension, for a stored dataset. */
+            metric: components["schemas"]["Metric"];
             /**
              * Missed Ids
              * @description True neighbors that the approximate search did not return.
              */
             missed_ids: number[];
-            /** Query */
+            /**
+             * Query
+             * @description The query on the view: itself for synthetic data, its PCA position for a stored dataset.
+             */
             query: number[];
             /**
              * Recall
@@ -587,6 +646,80 @@ export interface components {
             seed: number;
             /** Sha256 */
             sha256: string;
+        };
+        /** StoredDatasetOut */
+        StoredDatasetOut: {
+            /**
+             * Dim
+             * @description Dimension of the vectors.
+             */
+            dim: number;
+            /** N Base */
+            n_base: number;
+            /** N Queries */
+            n_queries: number;
+            /** Name */
+            name: string;
+        };
+        /** StoredPointsResponse */
+        StoredPointsResponse: {
+            /**
+             * Dataset Dim
+             * @description Dimension of the vectors, in which the search runs.
+             */
+            dataset_dim: number;
+            /**
+             * Explained Variance
+             * @description The share of the variance of the normalized sample each map axis keeps.
+             */
+            explained_variance: number[];
+            /**
+             * Metric
+             * @constant
+             */
+            metric: "cosine";
+            /**
+             * Points
+             * @description The sampled base vectors on the PCA map; search result ids index this list.
+             */
+            points: number[][];
+            /**
+             * Query Points
+             * @description The sampled queries on the PCA map; query_index indexes this list.
+             */
+            query_points: number[][];
+        };
+        /** StoredSearchRequest */
+        StoredSearchRequest: {
+            dataset: components["schemas"]["StoredViewParams"];
+            hnsw?: components["schemas"]["HnswSettings"] | null;
+            ivf?: components["schemas"]["IvfSettings"] | null;
+            /** K */
+            k: number;
+            /**
+             * Query Index
+             * @description Index into query_points of the points response: the query to search.
+             */
+            query_index: number;
+        };
+        /** StoredViewParams */
+        StoredViewParams: {
+            /**
+             * Dim
+             * @description Dimensions of the PCA map; the search uses every dimension of the vectors.
+             * @default 2
+             */
+            dim: number;
+            /**
+             * N Points
+             * @description Base vectors to sample; capped at the dataset's size.
+             */
+            n_points: number;
+            /**
+             * Seed
+             * @description Seed of the base and query sample.
+             */
+            seed: number;
         };
         /** SyntheticDataset */
         SyntheticDataset: {
@@ -748,6 +881,26 @@ export interface operations {
             };
         };
     };
+    datasets_api_playground_datasets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredDatasetOut"][];
+                };
+            };
+        };
+    };
     points_api_playground_points_get: {
         parameters: {
             query: {
@@ -813,6 +966,117 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stored_points_api_playground_stored__name__points_get: {
+        parameters: {
+            query: {
+                /** @description Dimensions of the PCA map; the search uses every dimension of the vectors. */
+                dim?: number;
+                /** @description Seed of the base and query sample. */
+                seed: number;
+                /** @description Base vectors to sample; capped at the dataset's size. */
+                n_points: number;
+            };
+            header?: never;
+            path: {
+                /** @description A stored dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredPointsResponse"];
+                };
+            };
+            /** @description No stored dataset has this name. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The dataset's files changed after the import. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    stored_search_api_playground_stored__name__search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A stored dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StoredSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            /** @description No stored dataset has this name. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The dataset's files changed after the import. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

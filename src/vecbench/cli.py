@@ -326,13 +326,13 @@ def _serve(args: argparse.Namespace) -> int:
             "that network",
             file=sys.stderr,
         )
-    app = create_app(results_dir=args.results_dir, web_dir=args.web)
+    app = create_app(results_dir=args.results_dir, data_dir=args.data_dir, web_dir=args.web)
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
 
 def _openapi(args: argparse.Namespace) -> int:
-    schema = create_app(results_dir=DEFAULT_RESULTS_DIR).openapi()
+    schema = create_app(results_dir=DEFAULT_RESULTS_DIR, data_dir=DEFAULT_DATA_ROOT).openapi()
     text = json.dumps(schema, indent=2, sort_keys=True) + "\n"
     if args.out is None:
         sys.stdout.write(text)
@@ -400,6 +400,12 @@ def _add_serve_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPar
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument(
         "--results-dir", type=Path, default=DEFAULT_RESULTS_DIR, help="published results folder"
+    )
+    serve.add_argument(
+        "--data-dir",
+        type=Path,
+        default=DEFAULT_DATA_ROOT,
+        help="stored datasets the playground may use (read only)",
     )
     serve.add_argument("--web", type=Path, default=DEFAULT_WEB, help="built frontend folder")
     serve.set_defaults(handler=_serve)

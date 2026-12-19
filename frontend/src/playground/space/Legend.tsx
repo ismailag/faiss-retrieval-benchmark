@@ -81,7 +81,7 @@ export interface LegendProps {
 
 export function Legend({ dim, result, approx, hidden, onToggle, method }: LegendProps) {
   const region = dim === 3 ? "sphere" : "circle";
-  const radius = result?.exact.distances[result.exact.distances.length - 1];
+  const radius = result?.exact.scores[result.exact.scores.length - 1];
   const items: Item[] = [
     { icon: ICONS.query, label: "Query" },
     { icon: ICONS.vector, label: "Vector" },

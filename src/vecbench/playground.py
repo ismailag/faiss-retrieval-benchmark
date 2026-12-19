@@ -200,6 +200,9 @@ class IvfCells:
 @dataclass(frozen=True)
 class Comparison:
     metric: Metric
+    query: tuple[float, ...]
+    """The query on the view: itself for synthetic data, its PCA position for a stored
+    dataset."""
     exact: Neighbors
     approx: Neighbors
     """Only the filled result slots: IVF returns fewer than k when the scanned cells hold
@@ -311,7 +314,8 @@ def compare_stored(
             f"the sample has {len(base)} points"
         )
     point = prepare(sample.queries[query_index : query_index + 1], Metric.COSINE)
-    result = _compare(base, point, Metric.COSINE, k=k, approx=approx)
+    on_view = projection.apply(point)[0]
+    result = _compare(base, point, Metric.COSINE, k=k, approx=approx, on_view=on_view)
     if result.cells is None:
         return result
     centroids = projection.apply(np.array(result.cells.centroids))
@@ -351,13 +355,22 @@ def compare(
         )
     base = prepare(generate(spec).base, Metric.L2)
     point = prepare(np.array([query], dtype=np.float64), Metric.L2)
-    return _compare(base, point, Metric.L2, k=k, approx=approx)
+    return _compare(base, point, Metric.L2, k=k, approx=approx, on_view=tuple(query))
 
 
 def _compare(
-    base: Vectors, point: Vectors, metric: Metric, *, k: int, approx: HnswSearch | IvfSearch
+    base: Vectors,
+    point: Vectors,
+    metric: Metric,
+    *,
+    k: int,
+    approx: HnswSearch | IvfSearch,
+    on_view: Sequence[float],
 ) -> Comparison:
-    """Search ``point`` with an exact index and the approximate index on ``base``."""
+    """Search ``point`` with an exact index and the approximate index on ``base``.
+
+    ``on_view`` is where the view draws the query.
+    """
     exact_search = make_searcher(build_index(base, metric).index, k=k)
     index = build_index(base, metric, approx.params).index
     approx_search = approx.searcher(index, k)
@@ -374,6 +387,7 @@ def _compare(
     matched, missed, incorrect = _diff_ids(exact_ids, approx_ids)
     return Comparison(
         metric=metric,
+        query=tuple(float(v) for v in on_view),
         exact=Neighbors(ids=exact_ids, scores=_scores(exact.distances[0], metric)),
         approx=Neighbors(ids=approx_ids, scores=_scores(found.distances[0][filled], metric)),
         matched_ids=matched,

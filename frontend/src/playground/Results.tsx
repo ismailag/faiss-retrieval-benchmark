@@ -107,7 +107,7 @@ export function NeighborTable({ result }: { result: SearchResponse }) {
               <tr key={i}>
                 <td>{i + 1}</td>
                 <td>{id}</td>
-                <td>{result.exact.distances[i]?.toFixed(4)}</td>
+                <td>{result.exact.scores[i]?.toFixed(4)}</td>
                 <td className="text">
                   {missed.has(id) ? (
                     <span className="status missed">missed</span>
@@ -116,7 +116,7 @@ export function NeighborTable({ result }: { result: SearchResponse }) {
                   )}
                 </td>
                 <td>{approxId ?? "–"}</td>
-                <td>{result.approx.distances[i]?.toFixed(4) ?? "–"}</td>
+                <td>{result.approx.scores[i]?.toFixed(4) ?? "–"}</td>
                 <td className="text">
                   {approxId === undefined ? (
                     <span className="status empty">empty</span>
