@@ -288,6 +288,29 @@ def test_sample_hashes_unchanged_files_only_once(
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize(
+    ("stored", "message"),
+    [
+        (_vectors(60).astype(np.float64), "holds float64"),
+        (np.asfortranarray(_vectors(40)), "C-ordered"),
+        (_vectors(60), r"shape \(60, 4\)"),
+    ],
+    ids=["float64", "fortran-order", "other-shape"],
+)
+def test_sample_refuses_arrays_that_disagree_with_the_manifest(
+    tmp_path: Path, stored: np.ndarray[Any, Any], message: str
+) -> None:
+    write_dataset(tmp_path, "shape", _vectors(40), _vectors(4), source=SOURCE)
+    folder = tmp_path / "shape"
+    np.save(folder / "base.npy", stored)
+    manifest = json.loads((folder / "manifest.json").read_text())
+    manifest["sha256"] = _sha256_of(folder / "base.npy", folder / "queries.npy")
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+
+    with pytest.raises(ValueError, match=message):
+        sample_dataset(tmp_path, "shape", n_base=10, n_queries=2, seed=0)
+
+
 def test_sample_missing_dataset_names_it(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="absent"):
         sample_dataset(tmp_path, "absent", n_base=10, n_queries=2, seed=0)

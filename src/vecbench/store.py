@@ -6,8 +6,8 @@ records where the vectors came from and one SHA-256 over both array files, so a 
 name the exact bytes it ran on and refuse files that changed after the import.
 
 Stored datasets serve the cosine-similarity benchmark: a zero vector has no direction, so the
-import drops zero rows and counts them. The playground reads a seeded sample of rows through a
-memory map, so its memory use does not grow with the dataset.
+import drops zero rows and counts them. The playground reads only a seeded sample of rows, so
+its memory use does not grow with the dataset.
 """
 
 import functools
@@ -230,20 +230,45 @@ def _check_digest(name: str, actual: str, manifest: Manifest) -> None:
         )
 
 
-def _open_array(folder: Path, file: str, rows: int, manifest: Manifest, *, mmap: bool) -> Any:
-    """The array in ``file``, after checking its dtype, shape and order against the manifest.
-
-    With ``mmap`` the array stays on disk (a read-only memory map) and its values are not
-    checked here: the caller checks the rows it reads.
-    """
-    x = np.load(folder / file, allow_pickle=False, mmap_mode="r" if mmap else None)
+def _check_layout(
+    file: str, manifest: Manifest, rows: int, dtype: np.dtype[Any], shape: Any, c_order: bool
+) -> None:
     expected = (rows, manifest.dim)
-    if x.dtype != np.float32 or x.shape != expected or not x.flags.c_contiguous:
+    if dtype != np.float32 or shape != expected or not c_order:
         raise StoredDatasetError(
-            f"{file} of dataset {manifest.name!r} holds {x.dtype} with shape {x.shape}, "
+            f"{file} of dataset {manifest.name!r} holds {dtype} with shape {shape}, "
             f"expected C-ordered float32 with shape {expected}"
         )
-    return x
+
+
+def _read_rows(
+    folder: Path, file: str, rows: int, manifest: Manifest, ids: NDArray[np.int64]
+) -> NDArray[np.float32]:
+    """Rows ``ids`` of an array file, read one by one after checking its header.
+
+    One read per row keeps memory at the size of the rows: a memory map would also map the
+    pages around each row into the process (fault-around), which for a sparse sample of a
+    large file is most of the file.
+    """
+    with (folder / file).open("rb") as f:
+        version = np.lib.format.read_magic(f)
+        if version == (1, 0):
+            shape, fortran, dtype = np.lib.format.read_array_header_1_0(f)
+        elif version == (2, 0):
+            shape, fortran, dtype = np.lib.format.read_array_header_2_0(f)
+        else:
+            raise StoredDatasetError(
+                f"{file} of dataset {manifest.name!r} has .npy version {version}"
+            )
+        _check_layout(file, manifest, rows, dtype, shape, not fortran or manifest.dim == 1)
+        offset, row_bytes = f.tell(), manifest.dim * 4
+        out = np.empty((len(ids), manifest.dim), dtype=np.float32)
+        for i, row in enumerate(ids):
+            data = os.pread(f.fileno(), row_bytes, offset + int(row) * row_bytes)
+            if len(data) != row_bytes:
+                raise StoredDatasetError(f"{file} of dataset {manifest.name!r} is truncated")
+            out[i] = np.frombuffer(data, dtype=np.float32)
+    return out
 
 
 def _check_finite(x: NDArray[np.float32], file: str, name: str) -> NDArray[np.float32]:
@@ -266,7 +291,9 @@ def load_dataset(root: Path, name: str, *, expect_sha256: str | None = None) -> 
         raise StoredDatasetError(f"dataset {name!r} has SHA-256 {actual}, expected {expect_sha256}")
 
     def array(file: str, rows: int) -> NDArray[np.float32]:
-        return _check_finite(_open_array(folder, file, rows, manifest, mmap=False), file, name)
+        x: NDArray[np.float32] = np.load(folder / file, allow_pickle=False)
+        _check_layout(file, manifest, rows, x.dtype, x.shape, x.flags.c_contiguous)
+        return _check_finite(x, file, name)
 
     return StoredVectors(
         base=array(BASE_FILE, manifest.n_base),
@@ -295,8 +322,8 @@ def sample_dataset(
 ) -> StoredSample:
     """A seeded sample of ``n_base`` base rows and ``n_queries`` query rows of a stored dataset.
 
-    Each count is capped at the stored rows. Only the sampled rows are read, through a memory
-    map, so memory use does not grow with the dataset. The files are checked against the
+    Each count is capped at the stored rows. Only the sampled rows are read, so memory use
+    does not grow with the dataset. The files are checked against the
     manifest's SHA-256 like ``load_dataset``, but the digest is computed once per process for
     files whose device, inode, modification time and size did not change: the playground
     would otherwise hash a dataset of hundreds of megabytes on every request.
@@ -310,8 +337,7 @@ def sample_dataset(
 
     def rows(file: str, stored: int, wanted: int, rng: np.random.Generator) -> tuple[Any, Any]:
         ids = np.sort(rng.choice(stored, size=min(wanted, stored), replace=False)).astype(np.int64)
-        mapped = _open_array(folder, file, stored, manifest, mmap=True)
-        return _check_finite(np.ascontiguousarray(mapped[ids]), file, name), ids
+        return _check_finite(_read_rows(folder, file, stored, manifest, ids), file, name), ids
 
     base, base_ids = rows(BASE_FILE, manifest.n_base, n_base, base_rng)
     queries, query_ids = rows(QUERIES_FILE, manifest.n_queries, n_queries, query_rng)
