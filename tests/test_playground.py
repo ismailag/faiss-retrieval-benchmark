@@ -1,21 +1,29 @@
 from dataclasses import fields
+from pathlib import Path
 
 import faiss
 import numpy as np
 import pytest
 
+from vecbench.datasets import make_dataset
 from vecbench.playground import (
     DEFAULTS,
     LIMITS,
     MIN_POINTS_PER_CELL,
+    QUERY_MARKERS,
     TIMING_REPEATS,
     HnswSearch,
     IvfSearch,
     PlaygroundDataset,
+    StoredPlayground,
     compare,
+    compare_stored,
+    fit_pca,
     generate,
+    stored_view,
 )
-from vecbench.search import HnswParams, IvfParams, Metric, build_index, prepare
+from vecbench.search import HnswParams, IvfParams, Metric, build_index, normalize_rows, prepare
+from vecbench.store import Source, sample_dataset, write_dataset
 
 SPEC = PlaygroundDataset(seed=7, n_points=2000, n_clusters=8, spread=0.15)
 WEAK = HnswParams(m=2, ef_construction=4)
@@ -49,7 +57,7 @@ def test_exact_neighbors_match_numpy_brute_force() -> None:
     result = compare(SPEC, query, k=10, approx=hnsw(STRONG, 50))
 
     assert result.exact.ids == expected.tolist()
-    np.testing.assert_allclose(result.exact.distances, dist[expected], rtol=1e-5, atol=1e-6)
+    np.testing.assert_allclose(result.exact.scores, dist[expected], rtol=1e-5, atol=1e-6)
 
 
 def test_neighbor_sets_partition_exactly() -> None:
@@ -76,8 +84,8 @@ def test_strong_settings_find_every_neighbor() -> None:
 def test_approximate_distances_are_never_below_exact_kth_distance() -> None:
     r = compare(SPEC, (0.3, 0.3), k=10, approx=hnsw(WEAK, 10))
 
-    assert min(r.approx.distances) >= r.exact.distances[0] - 1e-6
-    assert r.exact.distances == sorted(r.exact.distances)
+    assert min(r.approx.scores) >= r.exact.scores[0] - 1e-6
+    assert r.exact.scores == sorted(r.exact.scores)
 
 
 def test_compare_reports_a_timing_summary() -> None:
@@ -143,7 +151,7 @@ def test_ivf_empty_slots_are_counted() -> None:
     with_empty = [r for r in results if r.empty_slots]
     assert with_empty, "small cells should leave some result slots empty"
     for r in with_empty:
-        assert len(r.approx.ids) == len(r.approx.distances) == 50 - r.empty_slots
+        assert len(r.approx.ids) == len(r.approx.scores) == 50 - r.empty_slots
         assert len(r.missed_ids) == len(r.incorrect_ids) + r.empty_slots
         assert r.recall == len(r.matched_ids) / 50
 
@@ -177,7 +185,7 @@ def test_exact_neighbors_match_numpy_brute_force_in_3d() -> None:
     result = compare(SPEC_3D, query, k=10, approx=hnsw(STRONG, 50))
 
     assert result.exact.ids == expected.tolist()
-    np.testing.assert_allclose(result.exact.distances, dist[expected], rtol=1e-5, atol=1e-6)
+    np.testing.assert_allclose(result.exact.scores, dist[expected], rtol=1e-5, atol=1e-6)
     assert result.recall == 1.0
 
 
@@ -265,3 +273,156 @@ def test_nlist_limit_fits_the_largest_dataset() -> None:
 
 def test_k_limit_never_exceeds_the_smallest_dataset() -> None:
     assert LIMITS.k.max <= LIMITS.n_points.min
+
+
+# --- PCA map ---------------------------------------------------------------------------------
+
+
+def test_pca_recovers_known_axes_with_fixed_signs() -> None:
+    # Points at +-3 along x, +-1 along y and +-2 along z around an offset: variance 18, 2 and 8
+    # (times 1/6), so the components are exactly x, then z, then y.
+    axes = np.diag([3.0, 1.0, 2.0])
+    x = np.vstack([axes, -axes]) + np.array([5.0, -1.0, 2.0])
+
+    projection = fit_pca(x, 3)
+
+    np.testing.assert_allclose(projection.components, np.eye(3)[[0, 2, 1]], atol=1e-12)
+    # The largest loading of every component is positive, so the map never flips.
+    rows = np.arange(3)
+    largest = projection.components[rows, np.abs(projection.components).argmax(axis=1)]
+    assert (largest > 0).all()
+    np.testing.assert_allclose(projection.explained, [9 / 14, 4 / 14, 1 / 14], rtol=1e-12)
+    np.testing.assert_allclose(projection.apply(x).mean(axis=0), 0.0, atol=1e-12)
+
+
+def test_pca_explained_shares_sum_to_one_over_every_axis() -> None:
+    x = np.random.default_rng(1).standard_normal((300, 6))
+
+    shown, every = fit_pca(x, 2), fit_pca(x, 6)
+
+    assert all(0.0 <= share <= 1.0 for share in shown.explained)
+    assert sum(every.explained) == pytest.approx(1.0)
+    assert shown.explained == every.explained[:2]
+
+
+def test_pca_pads_axes_a_low_dimensional_dataset_lacks() -> None:
+    x = np.random.default_rng(2).standard_normal((50, 2))
+
+    projection = fit_pca(x, 3)
+
+    assert projection.apply(x).shape == (50, 3)
+    assert projection.explained[2] == 0.0
+    np.testing.assert_allclose(projection.apply(x)[:, 2], 0.0)
+
+
+# --- stored datasets: full-dimension cosine search, PCA map ----------------------------------
+
+STORED_DIM = 16
+
+
+@pytest.fixture(scope="module")
+def data_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("data")
+    vectors = make_dataset(
+        n_base=3_000, n_queries=60, dim=STORED_DIM, n_clusters=10, spread=0.6, seed=5
+    )
+    write_dataset(
+        root,
+        "mine",
+        vectors.base,
+        vectors.queries,
+        source=Source(kind="file", origin="unit test", public=False),
+    )
+    return root
+
+
+def stored(root: Path, n_points: int = 2_000, dim: int = 2) -> StoredPlayground:
+    return StoredPlayground(root=root, name="mine", seed=3, n_points=n_points, dim=dim)
+
+
+@pytest.mark.parametrize("dim", [2, 3])
+def test_stored_view_projects_the_sample_with_pca(data_root: Path, dim: int) -> None:
+    view = stored_view(stored(data_root, dim=dim))
+    sample = sample_dataset(data_root, "mine", n_base=2_000, n_queries=QUERY_MARKERS, seed=3)
+    projection = fit_pca(normalize_rows(sample.base), dim)
+
+    assert view.points.shape == (2_000, dim)
+    assert view.queries.shape == (60, dim)
+    np.testing.assert_allclose(view.points, projection.apply(normalize_rows(sample.base)))
+    np.testing.assert_allclose(view.queries, projection.apply(normalize_rows(sample.queries)))
+    assert view.explained == projection.explained
+    assert view.dataset_dim == STORED_DIM
+
+
+def test_stored_exact_neighbors_match_numpy_cosine_in_full_dimension(data_root: Path) -> None:
+    spec = stored(data_root)
+    sample = sample_dataset(data_root, "mine", n_base=2_000, n_queries=QUERY_MARKERS, seed=3)
+    base, query = normalize_rows(sample.base), normalize_rows(sample.queries[4:5])[0]
+    similarity = base.astype(np.float64) @ query
+    expected = np.argsort(-similarity, kind="stable")[:10]
+
+    result = compare_stored(spec, query_index=4, k=10, approx=hnsw(STRONG, 64))
+
+    assert result.metric is Metric.COSINE
+    assert result.exact.ids == expected.tolist()
+    np.testing.assert_allclose(result.exact.scores, similarity[expected], rtol=1e-5, atol=1e-6)
+    assert result.exact.scores == sorted(result.exact.scores, reverse=True)
+
+
+def test_stored_strong_settings_find_every_neighbor(data_root: Path) -> None:
+    spec = stored(data_root)
+
+    for query_index in range(0, 60, 12):
+        assert compare_stored(spec, query_index=query_index, k=10, approx=ivf(16, 16)).recall == 1
+        hnsw_result = compare_stored(spec, query_index=query_index, k=10, approx=hnsw(STRONG, 200))
+        assert hnsw_result.recall == 1
+
+
+def test_stored_weak_settings_miss_neighbors(data_root: Path) -> None:
+    spec = stored(data_root)
+
+    results = [
+        compare_stored(spec, query_index=q, k=10, approx=ivf(32, 1)) for q in range(0, 60, 6)
+    ]
+
+    assert any(r.missed_ids for r in results)
+
+
+def test_stored_ivf_cells_are_the_projected_faiss_centroids(data_root: Path) -> None:
+    spec = stored(data_root)
+    sample = sample_dataset(data_root, "mine", n_base=2_000, n_queries=QUERY_MARKERS, seed=3)
+    base = prepare(sample.base, Metric.COSINE)
+    index = build_index(base, Metric.COSINE, IvfParams(nlist=16)).index
+    assert isinstance(index, faiss.IndexIVF)
+    centroids = index.quantizer.reconstruct_n(0, 16)
+
+    result = compare_stored(spec, query_index=0, k=10, approx=ivf(16, 2))
+
+    assert result.cells is not None
+    projection = fit_pca(np.asarray(base), 2)
+    np.testing.assert_allclose(
+        np.array(result.cells.centroids), projection.apply(centroids), atol=1e-5
+    )
+    assert len(result.cells.cell_of_point) == 2_000
+
+
+def test_stored_sample_is_capped_at_the_dataset(data_root: Path) -> None:
+    view = stored_view(stored(data_root, n_points=10_000))
+
+    assert view.points.shape == (3_000, 2)
+
+
+@pytest.mark.parametrize(
+    ("query_index", "approx", "message"),
+    [
+        (60, hnsw(STRONG, 20), "query_index must be between 0 and 59"),
+        (-1, hnsw(STRONG, 20), "query_index must be between 0 and 59"),
+        (0, ivf(52, 1), "at least 39 points per cell"),
+    ],
+    ids=["query-past-end", "negative-query", "too-many-cells"],
+)
+def test_compare_stored_rejects_invalid_parameters(
+    data_root: Path, query_index: int, approx: HnswSearch | IvfSearch, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        compare_stored(stored(data_root), query_index=query_index, k=10, approx=approx)

@@ -7,11 +7,20 @@ circle. HNSW finds neighbors far more easily in 2-D and 3-D than in 100-D, so mi
 only with small ``M`` and ``efConstruction``; the defaults are chosen so that some misses are
 visible. IVF misses a true neighbor whenever it lies in a cell that the search does not scan:
 the defaults scan one of 32 cells.
+
+A stored dataset (``vecbench data import``) works the other way round: the search runs on a
+seeded sample of its real vectors, in their full dimension and with cosine similarity, like the
+benchmark. Only the picture is 2-D or 3-D: a PCA projection of the normalized vectors. Near on
+the map is then not always near in the search, and the share of the variance the map keeps says
+how much it leaves out.
 """
 
+import dataclasses
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 import faiss
 import numpy as np
@@ -30,11 +39,14 @@ from vecbench.search import (
     make_searcher,
     prepare,
 )
+from vecbench.store import StoredSample, sample_dataset
 
 TIMING_REPEATS = 25
 DIMENSIONS = (2, 3)
 MIN_POINTS_PER_CELL = 39
 """FAISS k-means asks for at least this many training points per IVF cell."""
+QUERY_MARKERS = 200
+"""Queries of a stored dataset drawn on the map; the user picks one of them."""
 
 
 @dataclass(frozen=True)
@@ -128,6 +140,23 @@ class PlaygroundDataset:
 
 
 @dataclass(frozen=True)
+class StoredPlayground:
+    """A seeded sample of a stored dataset, drawn in ``dim`` (2 or 3) PCA dimensions."""
+
+    root: Path
+    name: str
+    seed: int
+    n_points: int
+    """Base vectors to sample; capped at the dataset's size."""
+    dim: int = 2
+    """2 or 3: the dimensions of the map, not of the vectors."""
+
+    def __post_init__(self) -> None:
+        if self.dim not in DIMENSIONS:
+            raise ValueError(f"dim must be 2 or 3, got {self.dim}")
+
+
+@dataclass(frozen=True)
 class HnswSearch:
     params: HnswParams
     ef_search: int
@@ -148,8 +177,8 @@ class IvfSearch:
 @dataclass(frozen=True)
 class Neighbors:
     ids: list[int]
-    distances: list[float]
-    """Euclidean distances, nearest first."""
+    scores: list[float]
+    """Nearest first: Euclidean distances (L2) or cosine similarities (cosine)."""
 
 
 @dataclass(frozen=True)
@@ -157,7 +186,8 @@ class IvfCells:
     """The k-means cells of an IVF index, as FAISS stores and scans them."""
 
     centroids: list[tuple[float, ...]]
-    """Cell centers, indexed by cell id, with one coordinate per dimension."""
+    """Cell centers, indexed by cell id, with one coordinate per dimension of the view (PCA
+    coordinates for a stored dataset)."""
     cell_of_point: list[int]
     """The cell (inverted list) that holds each point."""
     searched_cells: list[int]
@@ -169,6 +199,7 @@ class IvfCells:
 
 @dataclass(frozen=True)
 class Comparison:
+    metric: Metric
     exact: Neighbors
     approx: Neighbors
     """Only the filled result slots: IVF returns fewer than k when the scanned cells hold
@@ -187,6 +218,107 @@ class Comparison:
     exact_us: Summary
     approx_us: Summary
     repeats: int
+
+
+@dataclass(frozen=True)
+class Projection:
+    """A PCA projection: ``(x - mean) @ components.T``."""
+
+    mean: NDArray[np.float64]
+    components: NDArray[np.float64]
+    """Shape (n_components, dim): unit rows, largest variance first."""
+    explained: list[float]
+    """The share of the total variance along each component."""
+
+    def apply(self, x: NDArray[Any]) -> NDArray[np.float64]:
+        return (np.asarray(x, dtype=np.float64) - self.mean) @ self.components.T
+
+
+def fit_pca(x: NDArray[Any], n_components: int) -> Projection:
+    """Principal components of the rows of ``x``, by SVD of the centered rows.
+
+    Each component's sign makes its largest loading positive, so a refit on the same data never
+    mirrors the map. Components that ``x`` lacks (fewer dimensions or rows than asked) are zero
+    rows with no variance.
+    """
+    x64 = np.asarray(x, dtype=np.float64)
+    mean = x64.mean(axis=0)
+    _, singular, vt = np.linalg.svd(x64 - mean, full_matrices=False)
+    variance = singular**2
+    total = float(variance.sum())
+    kept = min(n_components, len(vt))
+    components = np.zeros((n_components, x64.shape[1]))
+    components[:kept] = vt[:kept]
+    largest = components[np.arange(kept), np.abs(components[:kept]).argmax(axis=1)]
+    components[:kept] *= np.where(largest < 0, -1.0, 1.0)[:, None]
+    explained = [float(v) / total if total > 0 else 0.0 for v in variance[:kept]]
+    return Projection(
+        mean=mean, components=components, explained=explained + [0.0] * (n_components - kept)
+    )
+
+
+@dataclass(frozen=True)
+class StoredView:
+    points: NDArray[np.float64]
+    """The sampled base vectors on the map: shape (n, dim of the view)."""
+    queries: NDArray[np.float64]
+    """The sampled queries on the map, by query index."""
+    explained: list[float]
+    """The share of the variance each map axis keeps."""
+    dataset_dim: int
+    """The dimension of the vectors, in which the search runs."""
+
+
+def _stored_sample(spec: StoredPlayground) -> tuple[StoredSample, Vectors, Projection]:
+    """The sample, its normalized base vectors and the PCA fitted on them."""
+    sample = sample_dataset(
+        spec.root, spec.name, n_base=spec.n_points, n_queries=QUERY_MARKERS, seed=spec.seed
+    )
+    base = prepare(sample.base, Metric.COSINE)
+    return sample, base, fit_pca(base, spec.dim)
+
+
+def stored_view(spec: StoredPlayground) -> StoredView:
+    """The map of a stored-dataset sample: base vectors and queries in PCA coordinates."""
+    sample, base, projection = _stored_sample(spec)
+    return StoredView(
+        points=projection.apply(base),
+        queries=projection.apply(prepare(sample.queries, Metric.COSINE)),
+        explained=projection.explained,
+        dataset_dim=sample.manifest.dim,
+    )
+
+
+def compare_stored(
+    spec: StoredPlayground,
+    *,
+    query_index: int,
+    k: int,
+    approx: HnswSearch | IvfSearch,
+) -> Comparison:
+    """Search one sampled query of a stored dataset over the sampled base vectors.
+
+    Exact and approximate search run in the vectors' full dimension with cosine similarity.
+    IVF cell centers are returned in the map's PCA coordinates.
+    """
+    sample, base, projection = _stored_sample(spec)
+    n_queries = len(sample.queries)
+    if not 0 <= query_index < n_queries:
+        raise ValueError(f"query_index must be between 0 and {n_queries - 1}, got {query_index}")
+    if isinstance(approx, IvfSearch) and approx.params.nlist * MIN_POINTS_PER_CELL > len(base):
+        raise ValueError(
+            f"nlist {approx.params.nlist} needs at least {MIN_POINTS_PER_CELL} points per cell; "
+            f"the sample has {len(base)} points"
+        )
+    point = prepare(sample.queries[query_index : query_index + 1], Metric.COSINE)
+    result = _compare(base, point, Metric.COSINE, k=k, approx=approx)
+    if result.cells is None:
+        return result
+    centroids = projection.apply(np.array(result.cells.centroids))
+    cells = dataclasses.replace(
+        result.cells, centroids=[tuple(float(v) for v in c) for c in centroids]
+    )
+    return dataclasses.replace(result, cells=cells)
 
 
 def generate(spec: PlaygroundDataset) -> SyntheticVectors:
@@ -219,8 +351,15 @@ def compare(
         )
     base = prepare(generate(spec).base, Metric.L2)
     point = prepare(np.array([query], dtype=np.float64), Metric.L2)
-    exact_search = make_searcher(build_index(base, Metric.L2).index, k=k)
-    index = build_index(base, Metric.L2, approx.params).index
+    return _compare(base, point, Metric.L2, k=k, approx=approx)
+
+
+def _compare(
+    base: Vectors, point: Vectors, metric: Metric, *, k: int, approx: HnswSearch | IvfSearch
+) -> Comparison:
+    """Search ``point`` with an exact index and the approximate index on ``base``."""
+    exact_search = make_searcher(build_index(base, metric).index, k=k)
+    index = build_index(base, metric, approx.params).index
     approx_search = approx.searcher(index, k)
     exact_us, approx_us = _time_alternating(exact_search, approx_search, point)
 
@@ -234,8 +373,9 @@ def compare(
     approx_ids = [int(i) for i in found.ids[0][filled]]
     matched, missed, incorrect = _diff_ids(exact_ids, approx_ids)
     return Comparison(
-        exact=Neighbors(ids=exact_ids, distances=_euclidean(exact.distances[0])),
-        approx=Neighbors(ids=approx_ids, distances=_euclidean(found.distances[0][filled])),
+        metric=metric,
+        exact=Neighbors(ids=exact_ids, scores=_scores(exact.distances[0], metric)),
+        approx=Neighbors(ids=approx_ids, scores=_scores(found.distances[0][filled], metric)),
         matched_ids=matched,
         missed_ids=missed,
         incorrect_ids=incorrect,
@@ -277,9 +417,12 @@ def _diff_ids(exact_ids: list[int], approx_ids: list[int]) -> tuple[list[int], .
     )
 
 
-def _euclidean(squared: NDArray[np.float32]) -> list[float]:
-    """Euclidean distances from FAISS's squared L2 distances (clipped at 0 for rounding)."""
-    return [float(d) for d in np.sqrt(np.maximum(squared, 0.0))]
+def _scores(faiss_scores: NDArray[np.float32], metric: Metric) -> list[float]:
+    """Cosine similarities as FAISS returns them; Euclidean distances from FAISS's squared L2
+    distances (clipped at 0 for rounding)."""
+    if metric is Metric.COSINE:
+        return [float(d) for d in faiss_scores]
+    return [float(d) for d in np.sqrt(np.maximum(faiss_scores, 0.0))]
 
 
 def _ivf_cells(index: faiss.Index, base: Vectors, point: Vectors, nprobe: int) -> IvfCells:
