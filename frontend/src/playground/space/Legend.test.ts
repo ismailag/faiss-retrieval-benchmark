@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { mapNote } from "./Legend";
 
-describe("PCA map note", () => {
-  it("states the variance the map keeps and where the search runs", () => {
-    const note = mapNote(2, { datasetDim: 100, explained: [0.029, 0.0268] });
-    expect(note).toContain("2-D PCA projection of the normalized 100-D vectors");
-    expect(note).toContain("keep 5.6% of their variance");
+describe("UMAP map note", () => {
+  it("names the map and says how far nearness on it can be trusted", () => {
+    const note = mapNote({ datasetDim: 100, neighborsKept: 0.102 });
+    expect(note).toContain("UMAP map of the normalized 100-D vectors");
+    expect(note).toContain("10% of a vector's 10 nearest neighbors are also among its 10 nearest dots");
     expect(note).toContain("all 100 dimensions with cosine similarity");
     expect(note).toContain(
       "Rings are queries you can pick: the dataset's own query vectors, kept apart from the vectors that are searched.",

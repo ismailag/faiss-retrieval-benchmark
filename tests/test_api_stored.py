@@ -61,7 +61,7 @@ def test_datasets_is_empty_without_a_data_folder(tmp_path: Path) -> None:
     assert client.get("/api/playground/datasets").json() == []
 
 
-def test_points_are_the_pca_map_of_the_sample(stored_client: TestClient, data_dir: Path) -> None:
+def test_points_are_the_map_of_the_sample(stored_client: TestClient, data_dir: Path) -> None:
     response = stored_client.get("/api/playground/stored/mine/points", params=VIEW)
     view = stored_view(StoredPlayground(root=data_dir, name="mine", seed=3, n_points=1_200))
 
@@ -69,7 +69,7 @@ def test_points_are_the_pca_map_of_the_sample(stored_client: TestClient, data_di
     body = response.json()
     np.testing.assert_allclose(body["points"], view.points)
     np.testing.assert_allclose(body["query_points"], view.queries)
-    assert body["explained_variance"] == view.explained
+    assert body["neighbors_kept"] == view.neighbors_kept
     assert body["dataset_dim"] == 12
     assert body["metric"] == "cosine"
     assert stored_client.get("/api/playground/stored/mine/points", params=VIEW).json() == body
@@ -79,7 +79,7 @@ def test_points_in_3d(stored_client: TestClient) -> None:
     body = stored_client.get("/api/playground/stored/mine/points", params={**VIEW, "dim": 3}).json()
 
     assert {len(p) for p in body["points"]} == {3}
-    assert len(body["explained_variance"]) == 3
+    assert 0.0 < body["neighbors_kept"] <= 1.0
 
 
 def test_search_matches_the_playground_comparison(

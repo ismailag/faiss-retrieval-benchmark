@@ -178,7 +178,7 @@ class StoredViewParams(BaseModel):
         default=2,
         ge=min(DIMENSIONS),
         le=max(DIMENSIONS),
-        description="Dimensions of the PCA map; the search uses every dimension of the vectors.",
+        description="Dimensions of the UMAP map; the search uses every dimension of the vectors.",
     )
     seed: int = Field(ge=0, le=2**32 - 1, description="Seed of the base and query sample.")
     n_points: int = Field(
@@ -224,7 +224,7 @@ class NeighborsOut(BaseModel):
 class IvfCellsOut(BaseModel):
     centroids: list[list[float]] = Field(
         description="Cell centers, by cell id, with one coordinate per dimension of the view "
-        "(PCA coordinates for a stored dataset)."
+        "(map coordinates for a stored dataset)."
     )
     cell_of_point: list[int] = Field(description="The cell that holds each point.")
     searched_cells: list[int] = Field(
@@ -258,7 +258,7 @@ class SearchResponse(BaseModel):
     )
     k: int
     query: list[float] = Field(
-        description="The query on the view: itself for synthetic data, its PCA position for a "
+        description="The query on the view: itself for synthetic data, its place on the map for a "
         "stored dataset."
     )
     approx_index: ApproxKind
@@ -296,13 +296,15 @@ class StoredDatasetOut(BaseModel):
 class StoredPointsResponse(BaseModel):
     metric: Literal[Metric.COSINE]
     points: list[list[float]] = Field(
-        description="The sampled base vectors on the PCA map; search result ids index this list."
+        description="The sampled base vectors on the UMAP map; search result ids index this list."
     )
     query_points: list[list[float]] = Field(
-        description="The sampled queries on the PCA map; query_index indexes this list."
+        description="The sampled queries on the UMAP map; query_index indexes this list."
     )
-    explained_variance: list[float] = Field(
-        description="The share of the variance of the normalized sample each map axis keeps."
+    neighbors_kept: float = Field(
+        description="The share of a sampled vector's 10 nearest neighbors (cosine, full "
+        "dimension) that are also among its 10 nearest dots on the map, over up to 500 vectors: "
+        "how far nearness on the map can be trusted."
     )
     dataset_dim: int = Field(description="Dimension of the vectors, in which the search runs.")
 
@@ -472,6 +474,7 @@ def _stored_error(error: Exception) -> HTTPException:
 def stored_points(
     name: DatasetName, params: Annotated[StoredViewParams, Query()], data_dir: DataDir
 ) -> StoredPointsResponse:
+    _use_request_faiss_threads()
     try:
         view = playground.stored_view(_stored(data_dir, name, params))
     except (FileNotFoundError, ValueError) as error:
@@ -480,7 +483,7 @@ def stored_points(
         metric=Metric.COSINE,
         points=view.points.tolist(),
         query_points=view.queries.tolist(),
-        explained_variance=view.explained,
+        neighbors_kept=view.neighbors_kept,
         dataset_dim=view.dataset_dim,
     )
 

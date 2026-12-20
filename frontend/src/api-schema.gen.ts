@@ -425,7 +425,7 @@ export interface components {
             cell_of_point: number[];
             /**
              * Centroids
-             * @description Cell centers, by cell id, with one coordinate per dimension of the view (PCA coordinates for a stored dataset).
+             * @description Cell centers, by cell id, with one coordinate per dimension of the view (map coordinates for a stored dataset).
              */
             centroids: number[][];
             /**
@@ -611,7 +611,7 @@ export interface components {
             missed_ids: number[];
             /**
              * Query
-             * @description The query on the view: itself for synthetic data, its PCA position for a stored dataset.
+             * @description The query on the view: itself for synthetic data, its place on the map for a stored dataset.
              */
             query: number[];
             /**
@@ -669,23 +669,23 @@ export interface components {
              */
             dataset_dim: number;
             /**
-             * Explained Variance
-             * @description The share of the variance of the normalized sample each map axis keeps.
-             */
-            explained_variance: number[];
-            /**
              * Metric
              * @constant
              */
             metric: "cosine";
             /**
+             * Neighbors Kept
+             * @description The share of a sampled vector's 10 nearest neighbors (cosine, full dimension) that are also among its 10 nearest dots on the map, over up to 500 vectors: how far nearness on the map can be trusted.
+             */
+            neighbors_kept: number;
+            /**
              * Points
-             * @description The sampled base vectors on the PCA map; search result ids index this list.
+             * @description The sampled base vectors on the UMAP map; search result ids index this list.
              */
             points: number[][];
             /**
              * Query Points
-             * @description The sampled queries on the PCA map; query_index indexes this list.
+             * @description The sampled queries on the UMAP map; query_index indexes this list.
              */
             query_points: number[][];
         };
@@ -706,7 +706,7 @@ export interface components {
         StoredViewParams: {
             /**
              * Dim
-             * @description Dimensions of the PCA map; the search uses every dimension of the vectors.
+             * @description Dimensions of the UMAP map; the search uses every dimension of the vectors.
              * @default 2
              */
             dim: number;
@@ -973,7 +973,7 @@ export interface operations {
     stored_points_api_playground_stored__name__points_get: {
         parameters: {
             query: {
-                /** @description Dimensions of the PCA map; the search uses every dimension of the vectors. */
+                /** @description Dimensions of the UMAP map; the search uses every dimension of the vectors. */
                 dim?: number;
                 /** @description Seed of the base and query sample. */
                 seed: number;

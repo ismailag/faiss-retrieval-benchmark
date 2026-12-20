@@ -1,15 +1,20 @@
+import os
 from dataclasses import fields
 from pathlib import Path
+from typing import Any
 
 import faiss
 import numpy as np
 import pytest
 
+from vecbench import playground
 from vecbench.datasets import make_dataset
 from vecbench.playground import (
     DEFAULTS,
     LIMITS,
     MIN_POINTS_PER_CELL,
+    NEIGHBORS_KEPT_K,
+    NEIGHBORS_KEPT_PROBES,
     QUERY_MARKERS,
     TIMING_REPEATS,
     HnswSearch,
@@ -18,12 +23,11 @@ from vecbench.playground import (
     StoredPlayground,
     compare,
     compare_stored,
-    fit_pca,
     generate,
     stored_view,
 )
 from vecbench.search import HnswParams, IvfParams, Metric, build_index, normalize_rows, prepare
-from vecbench.store import Source, sample_dataset, write_dataset
+from vecbench.store import Source, StoredDatasetError, sample_dataset, write_dataset
 
 SPEC = PlaygroundDataset(seed=7, n_points=2000, n_clusters=8, spread=0.15)
 WEAK = HnswParams(m=2, ef_construction=4)
@@ -275,47 +279,7 @@ def test_k_limit_never_exceeds_the_smallest_dataset() -> None:
     assert LIMITS.k.max <= LIMITS.n_points.min
 
 
-# --- PCA map ---------------------------------------------------------------------------------
-
-
-def test_pca_recovers_known_axes_with_fixed_signs() -> None:
-    # Points at +-3 along x, +-1 along y and +-2 along z around an offset: variance 18, 2 and 8
-    # (times 1/6), so the components are exactly x, then z, then y.
-    axes = np.diag([3.0, 1.0, 2.0])
-    x = np.vstack([axes, -axes]) + np.array([5.0, -1.0, 2.0])
-
-    projection = fit_pca(x, 3)
-
-    np.testing.assert_allclose(projection.components, np.eye(3)[[0, 2, 1]], atol=1e-12)
-    # The largest loading of every component is positive, so the map never flips.
-    rows = np.arange(3)
-    largest = projection.components[rows, np.abs(projection.components).argmax(axis=1)]
-    assert (largest > 0).all()
-    np.testing.assert_allclose(projection.explained, [9 / 14, 4 / 14, 1 / 14], rtol=1e-12)
-    np.testing.assert_allclose(projection.apply(x).mean(axis=0), 0.0, atol=1e-12)
-
-
-def test_pca_explained_shares_sum_to_one_over_every_axis() -> None:
-    x = np.random.default_rng(1).standard_normal((300, 6))
-
-    shown, every = fit_pca(x, 2), fit_pca(x, 6)
-
-    assert all(0.0 <= share <= 1.0 for share in shown.explained)
-    assert sum(every.explained) == pytest.approx(1.0)
-    assert shown.explained == every.explained[:2]
-
-
-def test_pca_pads_axes_a_low_dimensional_dataset_lacks() -> None:
-    x = np.random.default_rng(2).standard_normal((50, 2))
-
-    projection = fit_pca(x, 3)
-
-    assert projection.apply(x).shape == (50, 3)
-    assert projection.explained[2] == 0.0
-    np.testing.assert_allclose(projection.apply(x)[:, 2], 0.0)
-
-
-# --- stored datasets: full-dimension cosine search, PCA map ----------------------------------
+# --- stored datasets: full-dimension cosine search, UMAP map ---------------------------------
 
 STORED_DIM = 16
 
@@ -340,18 +304,70 @@ def stored(root: Path, n_points: int = 2_000, dim: int = 2) -> StoredPlayground:
     return StoredPlayground(root=root, name="mine", seed=3, n_points=n_points, dim=dim)
 
 
+def nearest(rows: np.ndarray[Any, Any], of: np.ndarray[Any, Any], k: int) -> list[set[int]]:
+    """The k entries of each row of ``rows`` with the largest values, leaving out index ``of``."""
+    rows = rows.copy()
+    rows[np.arange(len(of)), of] = -np.inf
+    return [set(np.argsort(-row, kind="stable")[:k].tolist()) for row in rows]
+
+
 @pytest.mark.parametrize("dim", [2, 3])
-def test_stored_view_projects_the_sample_with_pca(data_root: Path, dim: int) -> None:
+def test_stored_view_draws_every_sampled_vector_and_query(data_root: Path, dim: int) -> None:
     view = stored_view(stored(data_root, dim=dim))
-    sample = sample_dataset(data_root, "mine", n_base=2_000, n_queries=QUERY_MARKERS, seed=3)
-    projection = fit_pca(normalize_rows(sample.base), dim)
 
     assert view.points.shape == (2_000, dim)
     assert view.queries.shape == (60, dim)
-    np.testing.assert_allclose(view.points, projection.apply(normalize_rows(sample.base)))
-    np.testing.assert_allclose(view.queries, projection.apply(normalize_rows(sample.queries)))
-    assert view.explained == projection.explained
+    assert np.isfinite(view.points).all()
+    assert np.isfinite(view.queries).all()
     assert view.dataset_dim == STORED_DIM
+
+
+def test_stored_map_is_the_same_for_the_same_seed(data_root: Path) -> None:
+    first = stored_view(stored(data_root))
+    playground._umap_map.cache_clear()
+
+    again = stored_view(stored(data_root))
+
+    np.testing.assert_array_equal(first.points, again.points)
+    np.testing.assert_array_equal(first.queries, again.queries)
+
+
+def test_neighbors_kept_is_the_share_of_true_neighbors_among_the_nearest_dots(
+    data_root: Path,
+) -> None:
+    view = stored_view(stored(data_root))
+    sample = sample_dataset(data_root, "mine", n_base=2_000, n_queries=QUERY_MARKERS, seed=3)
+    base = normalize_rows(sample.base).astype(np.float64)
+    probes = np.arange(NEIGHBORS_KEPT_PROBES)
+    true = nearest(base[probes] @ base.T, probes, NEIGHBORS_KEPT_K)
+    gaps = view.points[probes, None, :] - view.points[None, :, :]
+    on_map = nearest(-np.linalg.norm(gaps, axis=2), probes, NEIGHBORS_KEPT_K)
+    expected = np.mean([len(t & m) / NEIGHBORS_KEPT_K for t, m in zip(true, on_map, strict=True)])
+
+    # A neighbor tied at rank 10 may sort differently in float32 (FAISS) and float64 (here).
+    assert view.neighbors_kept == pytest.approx(expected, abs=1e-3)
+    assert 0.0 < view.neighbors_kept <= 1.0
+
+
+def test_true_neighbors_sit_closer_to_the_query_on_the_map_than_other_vectors(
+    data_root: Path,
+) -> None:
+    spec = stored(data_root)
+    view = stored_view(spec)
+
+    for query_index in range(0, 60, 6):
+        result = compare_stored(spec, query_index=query_index, k=10, approx=hnsw(STRONG, 64))
+        gaps = np.linalg.norm(view.points - np.array(result.query), axis=1)
+        assert np.median(gaps[result.exact.ids]) < np.median(gaps)
+
+
+def test_compare_stored_draws_the_query_where_the_view_draws_it(data_root: Path) -> None:
+    spec = stored(data_root)
+
+    result = compare_stored(spec, query_index=7, k=10, approx=hnsw(STRONG, 64))
+
+    # Equal, not close: the web app compares them to tell a current result from an old one.
+    assert result.query == tuple(stored_view(spec).queries[7].tolist())
 
 
 def test_stored_exact_neighbors_match_numpy_cosine_in_full_dimension(data_root: Path) -> None:
@@ -388,28 +404,50 @@ def test_stored_weak_settings_miss_neighbors(data_root: Path) -> None:
     assert any(r.missed_ids for r in results)
 
 
-def test_stored_ivf_cells_are_the_projected_faiss_centroids(data_root: Path) -> None:
+def test_stored_ivf_cell_centers_sit_among_their_own_points_on_the_map(data_root: Path) -> None:
     spec = stored(data_root)
-    sample = sample_dataset(data_root, "mine", n_base=2_000, n_queries=QUERY_MARKERS, seed=3)
-    base = prepare(sample.base, Metric.COSINE)
-    index = build_index(base, Metric.COSINE, IvfParams(nlist=16)).index
-    assert isinstance(index, faiss.IndexIVF)
-    centroids = index.quantizer.reconstruct_n(0, 16)
+    view = stored_view(spec)
 
     result = compare_stored(spec, query_index=0, k=10, approx=ivf(16, 2))
 
     assert result.cells is not None
-    projection = fit_pca(np.asarray(base), 2)
-    np.testing.assert_allclose(
-        np.array(result.cells.centroids), projection.apply(centroids), atol=1e-5
-    )
-    assert len(result.cells.cell_of_point) == 2_000
+    centers = np.array(result.cells.centroids)
+    assert centers.shape == (16, 2)
+    cell_of_point = np.array(result.cells.cell_of_point)
+    assert len(cell_of_point) == 2_000
+    for cell, center in enumerate(centers):
+        gaps = np.linalg.norm(view.points - center, axis=1)
+        assert np.median(gaps[cell_of_point == cell]) < np.median(gaps), cell
 
 
 def test_stored_sample_is_capped_at_the_dataset(data_root: Path) -> None:
     view = stored_view(stored(data_root, n_points=10_000))
 
     assert view.points.shape == (3_000, 2)
+
+
+def test_a_cached_map_is_not_used_after_the_files_change(tmp_path: Path) -> None:
+    vectors = make_dataset(n_base=200, n_queries=5, dim=8, n_clusters=3, spread=0.5, seed=0)
+    source = Source(kind="file", origin="unit test", public=False)
+    write_dataset(tmp_path, "edited", vectors.base, vectors.queries, source=source)
+    spec = StoredPlayground(root=tmp_path, name="edited", seed=0, n_points=200)
+    stored_view(spec)
+    base_file = tmp_path / "edited" / "base.npy"
+    later = base_file.stat().st_mtime_ns + 1_000_000_000
+    np.save(base_file, vectors.base[::-1].copy())
+    os.utime(base_file, ns=(later, later))
+
+    with pytest.raises(StoredDatasetError, match="changed after the import"):
+        stored_view(spec)
+
+
+def test_a_map_needs_more_vectors_than_umap_neighbors(tmp_path: Path) -> None:
+    vectors = make_dataset(n_base=12, n_queries=3, dim=8, n_clusters=2, spread=0.5, seed=0)
+    source = Source(kind="file", origin="unit test", public=False)
+    write_dataset(tmp_path, "few", vectors.base, vectors.queries, source=source)
+
+    with pytest.raises(ValueError, match="more than 15 vectors"):
+        stored_view(StoredPlayground(root=tmp_path, name="few", seed=0, n_points=100))
 
 
 @pytest.mark.parametrize(

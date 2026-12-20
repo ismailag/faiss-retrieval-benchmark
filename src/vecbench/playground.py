@@ -10,17 +10,21 @@ the defaults scan one of 32 cells.
 
 A stored dataset (``vecbench data import``) works the other way round: the search runs on a
 seeded sample of its real vectors, in their full dimension and with cosine similarity, like the
-benchmark. Only the picture is 2-D or 3-D: a PCA projection of the normalized vectors. Near on
-the map is then not always near in the search, and the share of the variance the map keeps says
-how much it leaves out.
+benchmark. Only the picture is 2-D or 3-D: a UMAP map of the normalized vectors, which places
+vectors that are near in their full dimension near each other where it can. Vectors of 64 or 100
+dimensions do not fit into 2 or 3 without loss, so the map keeps only part of each vector's
+nearest neighbors among its nearest dots, and reports that share: near on the map is a hint, not
+the search.
 """
 
 import dataclasses
+import functools
+import threading
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 import faiss
 import numpy as np
@@ -41,12 +45,23 @@ from vecbench.search import (
 )
 from vecbench.store import StoredSample, sample_dataset
 
+if TYPE_CHECKING:
+    from umap import UMAP
+
 TIMING_REPEATS = 25
 DIMENSIONS = (2, 3)
 MIN_POINTS_PER_CELL = 39
 """FAISS k-means asks for at least this many training points per IVF cell."""
 QUERY_MARKERS = 200
 """Queries of a stored dataset drawn on the map; the user picks one of them."""
+UMAP_NEIGHBORS = 15
+"""UMAP's neighborhood size (its default). A map needs more vectors than this."""
+NEIGHBORS_KEPT_K = 10
+NEIGHBORS_KEPT_PROBES = 500
+"""A map's quality: the share of each probe's ``NEIGHBORS_KEPT_K`` nearest vectors that are also
+among its nearest dots, over the first ``NEIGHBORS_KEPT_PROBES`` sampled vectors."""
+MAP_CACHE_SIZE = 4
+"""UMAP maps kept in memory, so that each search does not refit the map it is drawn on."""
 
 
 @dataclass(frozen=True)
@@ -186,7 +201,7 @@ class IvfCells:
     """The k-means cells of an IVF index, as FAISS stores and scans them."""
 
     centroids: list[tuple[float, ...]]
-    """Cell centers, indexed by cell id, with one coordinate per dimension of the view (PCA
+    """Cell centers, indexed by cell id, with one coordinate per dimension of the view (map
     coordinates for a stored dataset)."""
     cell_of_point: list[int]
     """The cell (inverted list) that holds each point."""
@@ -201,7 +216,7 @@ class IvfCells:
 class Comparison:
     metric: Metric
     query: tuple[float, ...]
-    """The query on the view: itself for synthetic data, its PCA position for a stored
+    """The query on the view: itself for synthetic data, its place on the map for a stored
     dataset."""
     exact: Neighbors
     approx: Neighbors
@@ -224,76 +239,110 @@ class Comparison:
 
 
 @dataclass(frozen=True)
-class Projection:
-    """A PCA projection: ``(x - mean) @ components.T``."""
-
-    mean: NDArray[np.float64]
-    components: NDArray[np.float64]
-    """Shape (n_components, dim): unit rows, largest variance first."""
-    explained: list[float]
-    """The share of the total variance along each component."""
-
-    def apply(self, x: NDArray[Any]) -> NDArray[np.float64]:
-        return (np.asarray(x, dtype=np.float64) - self.mean) @ self.components.T
-
-
-def fit_pca(x: NDArray[Any], n_components: int) -> Projection:
-    """Principal components of the rows of ``x``: eigenvectors of their covariance matrix.
-
-    The covariance matrix is dim x dim, so the rows add only one matrix product to the cost; an
-    SVD of the rows themselves also computes a left factor as large as the rows.
-    Each component's sign makes its largest loading positive, so a refit on the same data never
-    mirrors the map. Components that ``x`` lacks (fewer dimensions than asked) are zero rows
-    with no variance.
-    """
-    x64 = np.asarray(x, dtype=np.float64)
-    mean = x64.mean(axis=0)
-    centered = x64 - mean
-    eigenvalues, eigenvectors = np.linalg.eigh(centered.T @ centered)
-    order = np.argsort(eigenvalues)[::-1]
-    variance = np.maximum(eigenvalues[order], 0.0)
-    total = float(variance.sum())
-    kept = min(n_components, len(order))
-    components = np.zeros((n_components, x64.shape[1]))
-    components[:kept] = eigenvectors[:, order[:kept]].T
-    largest = components[np.arange(kept), np.abs(components[:kept]).argmax(axis=1)]
-    components[:kept] *= np.where(largest < 0, -1.0, 1.0)[:, None]
-    explained = [float(v) / total if total > 0 else 0.0 for v in variance[:kept]]
-    return Projection(
-        mean=mean, components=components, explained=explained + [0.0] * (n_components - kept)
-    )
-
-
-@dataclass(frozen=True)
 class StoredView:
     points: NDArray[np.float64]
     """The sampled base vectors on the map: shape (n, dim of the view)."""
     queries: NDArray[np.float64]
     """The sampled queries on the map, by query index."""
-    explained: list[float]
-    """The share of the variance each map axis keeps."""
+    neighbors_kept: float
+    """The share of a vector's 10 nearest neighbors (cosine, full dimension) that are also among
+    its 10 nearest dots on the map: how far nearness on the map can be trusted."""
     dataset_dim: int
     """The dimension of the vectors, in which the search runs."""
 
 
-def _stored_sample(spec: StoredPlayground) -> tuple[StoredSample, Vectors, Projection]:
-    """The sample, its normalized base vectors and the PCA fitted on them."""
-    sample = sample_dataset(
+@dataclass(frozen=True)
+class _StoredMap:
+    sample: StoredSample
+    base: Vectors
+    """The sampled base vectors, normalized: what the searches run on."""
+    view: StoredView
+    reducer: "UMAP"
+    """The fitted map, which places IVF cell centers on it."""
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    """Held while ``reducer`` places points: concurrent requests share a cached map."""
+
+
+def _sample(spec: StoredPlayground) -> StoredSample:
+    return sample_dataset(
         spec.root, spec.name, n_base=spec.n_points, n_queries=QUERY_MARKERS, seed=spec.seed
     )
+
+
+def _stored_map(spec: StoredPlayground) -> _StoredMap:
+    """The UMAP map of a stored-dataset sample.
+
+    The sample is read on every call, which checks the files against the manifest's SHA-256
+    (see ``sample_dataset``); only the UMAP fit is cached, keyed by that SHA-256.
+    """
+    return _umap_map(spec, _sample(spec).manifest.sha256)
+
+
+@functools.lru_cache(maxsize=MAP_CACHE_SIZE)
+def _umap_map(spec: StoredPlayground, sha256: str) -> _StoredMap:
+    """Fit UMAP on one sample. ``sha256``, the dataset's version, only keys the cache.
+
+    UMAP runs with ``n_jobs=1`` and the sample's seed, so the same sample always gives the same
+    map.
+    """
+    # Imported here: numba, llvmlite and scikit-learn load only when a map is drawn, never in a
+    # benchmark run.
+    import umap
+
+    sample = _sample(spec)
     base = prepare(sample.base, Metric.COSINE)
-    return sample, base, fit_pca(base, spec.dim)
+    if len(base) <= UMAP_NEIGHBORS:
+        raise ValueError(
+            f"a UMAP map needs more than {UMAP_NEIGHBORS} vectors; the sample has {len(base)}"
+        )
+    reducer = umap.UMAP(
+        n_components=spec.dim,
+        n_neighbors=UMAP_NEIGHBORS,
+        metric="cosine",
+        random_state=spec.seed,
+        n_jobs=1,
+        compatibility_layout=False,
+    )
+    points = np.asarray(reducer.fit_transform(base), dtype=np.float64)
+    queries = reducer.transform(prepare(sample.queries, Metric.COSINE))
+    view = StoredView(
+        points=points,
+        queries=np.asarray(queries, dtype=np.float64),
+        neighbors_kept=_neighbors_kept(base, points),
+        dataset_dim=sample.manifest.dim,
+    )
+    return _StoredMap(sample=sample, base=base, view=view, reducer=reducer)
+
+
+def _neighbors_kept(base: Vectors, points: NDArray[np.float64]) -> float:
+    """``StoredView.neighbors_kept``, over the first ``NEIGHBORS_KEPT_PROBES`` sampled vectors.
+
+    The sample is a seeded random draw of the dataset's rows, so these probes are a random
+    subset of it.
+    """
+    probes = min(NEIGHBORS_KEPT_PROBES, len(base))
+    on_map = np.ascontiguousarray(points, dtype=np.float32)
+    true = _nearest_others(faiss.IndexFlatIP(base.shape[1]), base, probes)
+    drawn = _nearest_others(faiss.IndexFlatL2(on_map.shape[1]), on_map, probes)
+    return float(np.mean([len(t & d) / NEIGHBORS_KEPT_K for t, d in zip(true, drawn, strict=True)]))
+
+
+def _nearest_others(index: faiss.Index, x: NDArray[np.float32], probes: int) -> list[set[int]]:
+    """The ``NEIGHBORS_KEPT_K`` nearest rows of each of the first ``probes`` rows, itself left
+    out."""
+    index.add(x)
+    _, ids = index.search(x[:probes], NEIGHBORS_KEPT_K + 1)
+    return [
+        {int(i) for i in row if i != probe}
+        if probe in row
+        else {int(i) for i in row[:NEIGHBORS_KEPT_K]}
+        for probe, row in enumerate(ids)
+    ]
 
 
 def stored_view(spec: StoredPlayground) -> StoredView:
-    """The map of a stored-dataset sample: base vectors and queries in PCA coordinates."""
-    sample, base, projection = _stored_sample(spec)
-    return StoredView(
-        points=projection.apply(base),
-        queries=projection.apply(prepare(sample.queries, Metric.COSINE)),
-        explained=projection.explained,
-        dataset_dim=sample.manifest.dim,
-    )
+    """The UMAP map of a stored-dataset sample: its vectors and queries as dots."""
+    return _stored_map(spec).view
 
 
 def compare_stored(
@@ -306,23 +355,24 @@ def compare_stored(
     """Search one sampled query of a stored dataset over the sampled base vectors.
 
     Exact and approximate search run in the vectors' full dimension with cosine similarity.
-    IVF cell centers are returned in the map's PCA coordinates.
+    The query and the IVF cell centers are returned at their places on the map.
     """
-    sample, base, projection = _stored_sample(spec)
-    n_queries = len(sample.queries)
-    if not 0 <= query_index < n_queries:
-        raise ValueError(f"query_index must be between 0 and {n_queries - 1}, got {query_index}")
+    stored = _stored_map(spec)
+    queries, base = stored.sample.queries, stored.base
+    if not 0 <= query_index < len(queries):
+        raise ValueError(f"query_index must be between 0 and {len(queries) - 1}, got {query_index}")
     if isinstance(approx, IvfSearch) and approx.params.nlist * MIN_POINTS_PER_CELL > len(base):
         raise ValueError(
             f"nlist {approx.params.nlist} needs at least {MIN_POINTS_PER_CELL} points per cell; "
             f"the sample has {len(base)} points"
         )
-    point = prepare(sample.queries[query_index : query_index + 1], Metric.COSINE)
-    on_view = projection.apply(point)[0]
+    point = prepare(queries[query_index : query_index + 1], Metric.COSINE)
+    on_view = stored.view.queries[query_index]
     result = _compare(base, point, Metric.COSINE, k=k, approx=approx, on_view=on_view)
     if result.cells is None:
         return result
-    centroids = projection.apply(np.array(result.cells.centroids))
+    with stored.lock:
+        centroids = stored.reducer.transform(np.array(result.cells.centroids, dtype=np.float32))
     cells = dataclasses.replace(
         result.cells, centroids=[tuple(float(v) for v in c) for c in centroids]
     )

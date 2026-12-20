@@ -161,6 +161,12 @@ export function Playground({ config }: { config: ConfigResponse }) {
   return (
     <div className="playground">
       {error && <div className="banner">Request failed: {error}</div>}
+      {stored && !shown && !error && (
+        <p className="note">
+          Drawing the UMAP map of {stored.name}: a few seconds. The first map after UMAP is installed takes about a
+          minute, while UMAP compiles its code.
+        </p>
+      )}
       {shown && (
         <Suspense fallback={<p className="note">Loading the vector space…</p>}>
           <VectorSpace
@@ -184,7 +190,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
                 hidden={hidden}
                 onToggle={toggle}
                 method={method(params)}
-                map={map && { datasetDim: map.dataset_dim, explained: map.explained_variance }}
+                map={map && { datasetDim: map.dataset_dim, neighborsKept: map.neighbors_kept }}
               />
             }
           />

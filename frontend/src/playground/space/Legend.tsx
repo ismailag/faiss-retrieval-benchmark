@@ -82,19 +82,20 @@ export interface LegendProps {
   onToggle: (toggle: Toggle) => void;
   /** How the approximate index searches, in one sentence. */
   method: string;
-  /** Set for a stored dataset: the view is a PCA map, not the vectors themselves. */
-  map?: { datasetDim: number; explained: number[] };
+  /** Set for a stored dataset: the view is a UMAP map, not the vectors themselves. */
+  map?: { datasetDim: number; neighborsKept: number };
 }
 
 /** Under the legend for a stored dataset: what the map keeps and what it does not show. */
-export function mapNote(dim: 2 | 3, map: { datasetDim: number; explained: number[] }): string {
-  const kept = map.explained.reduce((sum, share) => sum + share, 0);
+export function mapNote(map: { datasetDim: number; neighborsKept: number }): string {
   return (
-    `The map is a ${dim}-D PCA projection of the normalized ${map.datasetDim}-D vectors; its axes keep ` +
-    `${(kept * 100).toFixed(1)}% of their variance. The search runs in all ${map.datasetDim} dimensions ` +
-    "with cosine similarity over the sampled vectors, so a true neighbor can lie far from the query on " +
-    "the map. Rings are queries you can pick: the dataset's own query vectors, kept apart from the " +
-    "vectors that are searched. Click one to search from it."
+    `This is a UMAP map of the normalized ${map.datasetDim}-D vectors: it places vectors that are ` +
+    `near each other in all ${map.datasetDim} dimensions near each other where it can. ` +
+    `${Math.round(map.neighborsKept * 100)}% of a vector's 10 nearest neighbors are also among its 10 ` +
+    "nearest dots: nearness on the map is a hint, and its axes have no units. The search runs in " +
+    `all ${map.datasetDim} dimensions with cosine similarity over the sampled vectors. Rings are ` +
+    "queries you can pick: the dataset's own query vectors, kept apart from the vectors that are " +
+    "searched. Click one to search from it."
   );
 }
 
@@ -145,7 +146,7 @@ export function Legend({ dim, result, approx, hidden, onToggle, method, map }: L
       </ul>
       {map ? (
         <p className="legend-note">
-          {mapNote(dim, map)} {method}
+          {mapNote(map)} {method}
         </p>
       ) : (
         <p className="legend-note">
