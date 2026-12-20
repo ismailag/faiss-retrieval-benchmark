@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Params } from "./Controls";
-import { approxLabel, approxRequest, method, nearestQuery } from "./Playground";
+import { approxLabel, approxRequest, loadingMessage, method, nearestQuery } from "./Playground";
 
 const PARAMS: Params = {
   approx: "hnsw",
@@ -56,5 +56,16 @@ describe("stored-dataset query", () => {
 
   it("snaps in 3-D too", () => {
     expect(nearestQuery([[0, 0, 0], [0, 0, 1]], [0, 0, 0.8])).toBe(1);
+  });
+});
+
+describe("loading message", () => {
+  it("names the stored dataset whose UMAP map is being drawn", () => {
+    expect(loadingMessage("glove")).toContain("Drawing the UMAP map of glove");
+    expect(loadingMessage("glove")).toContain("about a minute");
+  });
+
+  it("says points for synthetic data", () => {
+    expect(loadingMessage(undefined)).toBe("Loading the points…");
   });
 });

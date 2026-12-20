@@ -22,6 +22,8 @@ export interface SpacePoints {
 export type Vec3 = readonly [number, number, number];
 export type Mode = "exact" | "approx";
 
+export const TITLES: Record<Mode, string> = { exact: "Exact search", approx: "Approximate search" };
+
 /** What a mark stands for. Every true neighbor in the exact view counts as "correct". */
 export type Category = "correct" | "missed" | "approxOnly" | "cell" | "cellScanned" | "queryOption";
 

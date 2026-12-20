@@ -1,0 +1,32 @@
+import { TITLES } from "./encoding";
+
+/**
+ * The vector space's frame while its points, its UMAP map or three.js load: both views with
+ * faint placeholder dots under a slow sweep, and one status line that says what is loading.
+ * It imports nothing from three.js, so it can show before three.js arrives.
+ */
+export function SpaceSkeleton({ message }: { message: string }) {
+  return (
+    <section className="space space-skeleton" aria-label="Vector space" aria-busy="true">
+      <header className="space-head">
+        <h2>Vector space</h2>
+        <span className="skeleton-bar" aria-hidden="true" />
+      </header>
+      <div className="space-stage">
+        {(["exact", "approx"] as const).map((mode) => (
+          <div key={mode} className="space-view skeleton-view">
+            <div className="skeleton-cloud" aria-hidden="true" />
+            <div className="space-view-head">
+              <h3>{TITLES[mode]}</h3>
+            </div>
+          </div>
+        ))}
+      </div>
+      <footer className="space-foot">
+        <p className="note skeleton-status" role="status">
+          {message}
+        </p>
+      </footer>
+    </section>
+  );
+}

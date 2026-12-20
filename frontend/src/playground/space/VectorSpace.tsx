@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { SearchResponse } from "../../api";
 import { palette } from "../../theme";
-import type { Mode, SpacePoints, Toggle } from "./encoding";
+import { type Mode, type SpacePoints, TITLES, type Toggle } from "./encoding";
 import { Engine, type ViewElements } from "./engine";
 
 /**
@@ -29,9 +29,9 @@ export interface VectorSpaceProps {
   onQuery: (query: number[]) => void;
   /** Drawn under the views: the legend. */
   footer?: ReactNode;
+  /** Set while a new map of the same dataset loads: the old one dims under this message. */
+  redrawing?: string;
 }
-
-const TITLES: Record<Mode, string> = { exact: "Exact search", approx: "Approximate search" };
 
 const AXES = [
   { name: "x", color: palette.axisX },
@@ -90,6 +90,7 @@ export default function VectorSpace({
   onSync,
   onQuery,
   footer,
+  redrawing,
 }: VectorSpaceProps) {
   const stage = useRef<HTMLDivElement | null>(null);
   const parts = useRef<Record<Mode, Partial<ViewElements>>>({ exact: {}, approx: {} });
@@ -169,7 +170,12 @@ export default function VectorSpace({
           </button>
         </div>
       </header>
-      <div className="space-stage" ref={stage}>
+      <div className="space-stage" ref={stage} data-redrawing={redrawing ? "" : undefined}>
+        {redrawing && (
+          <p className="space-redrawing" role="status">
+            {redrawing}
+          </p>
+        )}
         {(["exact", "approx"] as const).map((mode) => (
           <div
             key={mode}

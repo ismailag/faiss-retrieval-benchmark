@@ -13,6 +13,7 @@ import { useRequest } from "../useRequest";
 import { Controls, type Dimension, type Params, consistent, paramsFrom } from "./Controls";
 import { MetricsBar, NeighborTable } from "./Results";
 import { Legend } from "./space/Legend";
+import { SpaceSkeleton } from "./space/SpaceSkeleton";
 import type { Toggle } from "./space/encoding";
 
 // three.js loads with the vector space, the first time the playground draws it, so the
@@ -44,6 +45,13 @@ export function method(params: Params): string {
   return params.approx === "hnsw"
     ? `HNSW walks a proximity graph from an entry point and keeps the efSearch best candidates, so it can stop before it reaches a true neighbor.`
     : `IVF compares the query only with the points in the ${params.nprobe === 1 ? "cell whose center is" : `${params.nprobe} cells whose centers are`} nearest to it (brighter points, filled squares).`;
+}
+
+/** What the vector space's skeleton says while the first points of a dataset load. */
+export function loadingMessage(stored: string | undefined): string {
+  return stored
+    ? `Drawing the UMAP map of ${stored}: a few seconds. The first map after UMAP is installed takes about a minute, while UMAP compiles its code.`
+    : "Loading the points…";
 }
 
 /** The query marker nearest to a picked spot, by distance on the map. */
@@ -161,19 +169,19 @@ export function Playground({ config }: { config: ConfigResponse }) {
   return (
     <div className="playground">
       {error && <div className="banner">Request failed: {error}</div>}
-      {stored && !shown && !error && (
-        <p className="note">
-          Drawing the UMAP map of {stored.name}: a few seconds. The first map after UMAP is installed takes about a
-          minute, while UMAP compiles its code.
-        </p>
-      )}
+      {!shown && !error && <SpaceSkeleton message={loadingMessage(stored?.name)} />}
       {shown && (
-        <Suspense fallback={<p className="note">Loading the vector space…</p>}>
+        <Suspense fallback={<SpaceSkeleton message="Loading the vector space…" />}>
           <VectorSpace
             key={`${source ?? ""}:${params.dim}`}
             dim={params.dim}
             points={shown}
             metric={map ? "cosine" : "l2"}
+            redrawing={
+              map && points.dataKey !== pointsKey && !points.error && stored
+                ? `Drawing the new UMAP map of ${stored.name}…`
+                : undefined
+            }
             result={result}
             pending={search.dataKey !== searchKey}
             query={query}
