@@ -13,6 +13,7 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.32",
     "h5py>=3.12",
+    "umap-learn>=0.6.1",
 ]
 
 [project.scripts]
