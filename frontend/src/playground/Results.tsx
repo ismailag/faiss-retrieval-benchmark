@@ -7,8 +7,11 @@ const INDEX = {
   ivf: { name: "IVF", faiss: "IndexIVFFlat" },
 } as const;
 
+const EXACT_INDEX = { l2: "IndexFlatL2", cosine: "IndexFlatIP" } as const;
+
 export function MetricsBar({ result, loading }: { result: SearchResponse; loading: boolean }) {
   const { exact, approx, repeats } = result.timing_us;
+  const cosine = result.metric === "cosine";
   const index = INDEX[result.approx_index];
   const cells = result.ivf;
   return (
@@ -53,7 +56,7 @@ export function MetricsBar({ result, loading }: { result: SearchResponse; loadin
         </div>
       )}
       <div className="metric">
-        <div className="label">Exact search (IndexFlatL2)</div>
+        <div className="label">Exact search ({EXACT_INDEX[result.metric]})</div>
         <div className="value">{micro(exact.median)} µs</div>
         <div className="range">
           {micro(exact.min)}–{micro(exact.max)} µs
@@ -70,8 +73,9 @@ export function MetricsBar({ result, loading }: { result: SearchResponse; loadin
       </div>
       <p className="note" style={{ flexBasis: "100%", margin: 0 }}>
         Latency: one query on the server, median and min–max of {repeats} alternating repeats.
-        Not a benchmark: tiny 2-D and 3-D searches are dominated by call overhead. Measured numbers are in
-        the Benchmarks tab.
+        {cosine
+          ? " Not a benchmark: one query over the sampled vectors only. Measured numbers are in the Benchmarks tab."
+          : " Not a benchmark: tiny 2-D and 3-D searches are dominated by call overhead. Measured numbers are in the Benchmarks tab."}
         {cells &&
           ` IVF distances: every cell center (${cells.centroids.length}) plus every point in the ${cells.searched_cells.length} scanned cells.`}
         {result.empty_slots > 0 &&
@@ -85,18 +89,24 @@ export function NeighborTable({ result }: { result: SearchResponse }) {
   const missed = new Set(result.missed_ids);
   const matched = new Set(result.matched_ids);
   const name = INDEX[result.approx_index].name;
+  const score = result.metric === "cosine" ? "similarity" : "distance";
   return (
     <div className="card scroll">
-      <h3>Top-{result.k}, nearest first (Euclidean distance)</h3>
+      <h3>
+        Top-{result.k}, nearest first (
+        {result.metric === "cosine" ? "cosine similarity, higher is closer" : "Euclidean distance"})
+      </h3>
       <table>
         <thead>
           <tr>
             <th>Rank</th>
             <th>Exact id</th>
-            <th>Exact distance</th>
+            <th>Exact {score}</th>
             <th className="text">Found by {name}?</th>
             <th>{name} id</th>
-            <th>{name} distance</th>
+            <th>
+              {name} {score}
+            </th>
             <th className="text">{name} result</th>
           </tr>
         </thead>

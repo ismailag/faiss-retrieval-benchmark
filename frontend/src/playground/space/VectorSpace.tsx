@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { PointsResponse, SearchResponse } from "../../api";
+import type { SearchResponse } from "../../api";
 import { palette } from "../../theme";
-import type { Mode, Toggle } from "./encoding";
+import type { Mode, SpacePoints, Toggle } from "./encoding";
 import { Engine, type ViewElements } from "./engine";
 
 /**
@@ -11,7 +11,10 @@ import { Engine, type ViewElements } from "./engine";
 
 export interface VectorSpaceProps {
   dim: 2 | 3;
-  points: PointsResponse;
+  points: SpacePoints;
+  /** l2: synthetic points, searched where they are drawn. cosine: a stored dataset, searched in
+   * its full dimension and drawn on a PCA map; the query is one of its query markers. */
+  metric: "l2" | "cosine";
   result: SearchResponse | undefined;
   /** The drawn result belongs to an earlier request (other query or parameters); it dims. */
   pending: boolean;
@@ -77,6 +80,7 @@ const ResetIcon = () => (
 export default function VectorSpace({
   dim,
   points,
+  metric,
   result,
   pending,
   query,
@@ -188,7 +192,7 @@ export default function VectorSpace({
             <div className="space-view-head">
               <h3>{TITLES[mode]}</h3>
               <div className="space-index">
-                <span>{mode === "exact" ? "IndexFlatL2" : approx.index}</span>
+                <span>{mode === "exact" ? (metric === "cosine" ? "IndexFlatIP" : "IndexFlatL2") : approx.index}</span>
                 <small>{mode === "exact" ? "every point compared" : approx.detail}</small>
                 {mode === "approx" && result && (
                   <small className="space-recall" data-pending={pending || undefined}>
@@ -215,9 +219,11 @@ export default function VectorSpace({
       <footer className="space-foot">
         {footer}
         <p className="space-hint">
-          {dim === 3
-            ? "Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and down) · click a point to search from it"
-            : "Drag to pan · scroll to zoom · drag the query to move it · click anywhere to search from there"}
+          {metric === "cosine"
+            ? `${dim === 3 ? "Drag to rotate · right-drag to pan" : "Drag to pan"} · scroll to zoom · click a query marker (ring) to search from it · drag the query onto another marker`
+            : dim === 3
+              ? "Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and down) · click a point to search from it"
+              : "Drag to pan · scroll to zoom · drag the query to move it · click anywhere to search from there"}
         </p>
       </footer>
     </section>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Params } from "./Controls";
-import { approxLabel, approxRequest, method } from "./Playground";
+import { approxLabel, approxRequest, method, nearestQuery } from "./Playground";
 
 const PARAMS: Params = {
   approx: "hnsw",
@@ -38,5 +38,23 @@ describe("playground request", () => {
     expect(method({ ...PARAMS, approx: "ivf", nprobe: 1 })).toContain("the cell whose center is nearest");
     expect(method({ ...PARAMS, approx: "ivf", nprobe: 4 })).toContain("the 4 cells whose centers are nearest");
     expect(method(PARAMS)).toContain("proximity graph");
+  });
+});
+
+describe("stored-dataset query", () => {
+  const markers = [
+    [0, 0],
+    [1, 0],
+    [0, 2],
+  ];
+
+  it("snaps a picked spot to the nearest query marker", () => {
+    expect(nearestQuery(markers, [0.9, 0.2])).toBe(1);
+    expect(nearestQuery(markers, [0.1, 1.5])).toBe(2);
+    expect(nearestQuery(markers, [-3, -3])).toBe(0);
+  });
+
+  it("snaps in 3-D too", () => {
+    expect(nearestQuery([[0, 0, 0], [0, 0, 1]], [0, 0, 0.8])).toBe(1);
   });
 });

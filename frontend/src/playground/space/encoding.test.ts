@@ -236,3 +236,38 @@ describe("isStale", () => {
     expect(isStale({ ...fresh, query: [0.1, 0.2] })).toBe(true);
   });
 });
+
+describe("stored datasets: cosine on a PCA map", () => {
+  const COSINE: SearchResponse = {
+    ...RESULT,
+    metric: "cosine",
+    exact: { ids: [0, 1, 2], scores: [0.99, 0.95, 0.9] },
+    approx: { ids: [0, 1, 4], scores: [0.99, 0.95, 0.8] },
+  };
+  const MAP = {
+    ...POINTS,
+    query_points: [
+      [0.1, 0.2, 0.3],
+      [3, 3, 3],
+    ],
+  };
+
+  it("draws no search sphere: map distance is not the search's similarity", () => {
+    expect(encode("exact", MAP, COSINE, new Set()).sphere).toBeNull();
+  });
+
+  it("draws every sampled query as a marker the user can pick", () => {
+    const options = encode("approx", MAP, COSINE, new Set()).marks.filter((m) => m.category === "queryOption");
+    expect(options.map((m) => [m.id, m.position])).toEqual([
+      [0, [0.1, 0.2, 0.3]],
+      [1, [3, 3, 3]],
+    ]);
+    const hidden = encode("approx", MAP, COSINE, new Set<Toggle>(["queries"])).marks;
+    expect(hidden.some((m) => m.category === "queryOption")).toBe(false);
+  });
+
+  it("names similarities, and gives no browser distance on the map", () => {
+    expect(describePoint("exact", MAP, COSINE, 1)).toEqual(["id 1", "rank 2 of 3 · similarity 0.9500", "true neighbor"]);
+    expect(describePoint("approx", MAP, COSINE, 5)).toEqual(["id 5", "not in the top-3"]);
+  });
+});

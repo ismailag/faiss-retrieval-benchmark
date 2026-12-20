@@ -12,12 +12,13 @@ import {
   WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { PointsResponse, SearchResponse } from "../../api";
+import type { SearchResponse } from "../../api";
 import { palette } from "../../theme";
 import { type Bounds, computeBounds } from "./bounds";
 import {
   type Encoding,
   type Mode,
+  type SpacePoints,
   type Toggle,
   type Vec3,
   describeCell,
@@ -179,7 +180,7 @@ export class Engine {
   /** The view the reader last used: it leads when the cameras sync again. */
   private active: View | null = null;
   private bounds: Bounds | null = null;
-  private points: PointsResponse | null = null;
+  private points: SpacePoints | null = null;
   private positions: BufferAttribute | null = null;
   private result: SearchResponse | undefined;
   private pending = false;
@@ -368,7 +369,7 @@ export class Engine {
 
   // --- data ---------------------------------------------------------------------------------
 
-  setPoints(points: PointsResponse): void {
+  setPoints(points: SpacePoints): void {
     if (points === this.points) return;
     this.points = points;
     const n = points.points.length;
@@ -446,8 +447,8 @@ export class Engine {
         position: m.position,
         color: m.color,
         shape: m.shape,
-        // Unscanned cell centers stay in the background: there are many of them.
-        alpha: m.category === "cell" ? 0.6 : 1,
+        // Unscanned cell centers and query markers stay in the background: there are many.
+        alpha: m.category === "cell" || m.category === "queryOption" ? 0.6 : 1,
         size: m.category.startsWith("cell") ? CELL_SIZE : MARK_SIZE,
       }));
       view.markFader.set(marks, now, snap);
@@ -807,6 +808,13 @@ export class Engine {
       return;
     }
     this.ensureProjected(view);
+    // A stored dataset's query marker under the pointer wins: the search runs from it.
+    const markHit = pick(view.markXY, new Float32Array(0), x, y, PICK_RADIUS_PX);
+    const option = markHit ? view.encoding?.marks[markHit.index] : undefined;
+    if (option?.category === "queryOption") {
+      this.submit(option.position);
+      return;
+    }
     const hit = pick(new Float32Array(0), view.cloudXY, x, y, PICK_RADIUS_PX);
     const point = hit ? this.points?.points[hit.index] : undefined;
     if (point) this.submit(vec3(point));
@@ -943,9 +951,12 @@ export class Engine {
         if (mark && this.result) {
           const cell = mark.category === "cell" || mark.category === "cellScanned";
           key = `${view.mode}:${mark.key}`;
-          lines = cell
-            ? describeCell(this.result, mark.id)
-            : describePoint(view.mode, this.points, this.result, mark.id);
+          lines =
+            mark.category === "queryOption"
+              ? [`query ${mark.id} of the sample`, "click to search from it"]
+              : cell
+                ? describeCell(this.result, mark.id)
+                : describePoint(view.mode, this.points, this.result, mark.id);
           at = mark.position;
         } else if (hit?.kind === "point") {
           key = `${view.mode}:point:${hit.index}`;

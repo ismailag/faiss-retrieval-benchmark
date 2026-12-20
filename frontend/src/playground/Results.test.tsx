@@ -80,3 +80,22 @@ describe("NeighborTable", () => {
     expect(text(renderToStaticMarkup(<NeighborTable result={HNSW} />))).toContain("approx-only");
   });
 });
+
+describe("cosine results on a stored dataset", () => {
+  const COSINE: SearchResponse = { ...HNSW, metric: "cosine" };
+
+  it("labels similarities, not distances, and names the inner-product index", () => {
+    const table = renderToStaticMarkup(<NeighborTable result={COSINE} />);
+    expect(table).toContain("cosine similarity, higher is closer");
+    expect(table).toContain("Exact similarity");
+    expect(table).not.toContain("Euclidean");
+    const bar = renderToStaticMarkup(<MetricsBar result={COSINE} loading={false} />);
+    expect(bar).toContain("IndexFlatIP");
+    expect(bar).not.toContain("2-D and 3-D searches");
+  });
+
+  it("keeps Euclidean labels for synthetic data", () => {
+    expect(renderToStaticMarkup(<NeighborTable result={HNSW} />)).toContain("Euclidean distance");
+    expect(renderToStaticMarkup(<MetricsBar result={HNSW} loading={false} />)).toContain("IndexFlatL2");
+  });
+});

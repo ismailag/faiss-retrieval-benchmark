@@ -1,4 +1,4 @@
-import type { ConfigResponse } from "../api";
+import type { ConfigResponse, StoredDataset } from "../api";
 
 export type ApproxIndex = "hnsw" | "ivf";
 
@@ -43,7 +43,7 @@ export function paramsFrom(defaults: ConfigResponse["defaults"]): Params {
  * least k (FAISS returns missing ids otherwise), at least `minPointsPerCell` points per IVF
  * cell (FAISS k-means asks for them), and nprobe at most nlist.
  */
-function consistent(params: Params, minPointsPerCell: number): Params {
+export function consistent(params: Params, minPointsPerCell: number): Params {
   const nlist = Math.max(1, Math.min(params.nlist, Math.floor(params.n_points / minPointsPerCell)));
   return {
     ...params,
@@ -102,12 +102,20 @@ function Slider({
 
 const INDEX_NAMES: Record<ApproxIndex, string> = { hnsw: "HNSW", ivf: "IVF" };
 
+/** One line per stored dataset in the dataset menu. */
+export function datasetLabel(d: StoredDataset): string {
+  return `${d.name} · ${d.dim}-D · ${d.n_base.toLocaleString("en-US")} vectors`;
+}
+
 export function Controls({
   params,
   limits,
   minPointsPerCell,
   dimensions,
   onChange,
+  datasets,
+  source,
+  onSource,
 }: {
   params: Params;
   limits: ConfigResponse["limits"];
@@ -115,9 +123,15 @@ export function Controls({
   /** The values the API accepts for the dataset's dimension. */
   dimensions: number[];
   onChange: (params: Params) => void;
+  /** Stored datasets the playground can use instead of synthetic clusters. */
+  datasets: StoredDataset[];
+  /** The chosen stored dataset's name; null for synthetic clusters. */
+  source: string | null;
+  onSource: (name: string | null) => void;
 }) {
   const shared = { params, limits, minPointsPerCell, onChange };
   const ivf = params.approx === "ivf";
+  const stored = datasets.find((d) => d.name === source);
   return (
     <section className="controls card" aria-label="Playground parameters">
       <fieldset className="controls-index">
@@ -150,12 +164,31 @@ export function Controls({
       </fieldset>
       <fieldset className="controls-dataset">
         <legend>Dataset</legend>
-        <Slider name="n_points" label="Points" step={100} {...shared} />
-        <Slider name="n_clusters" label="Clusters" {...shared} />
-        <Slider name="spread" label="Cluster spread" step={0.01} {...shared} />
+        <div className="control">
+          <label htmlFor="source">
+            <span>Vectors</span>
+          </label>
+          <select id="source" value={source ?? ""} onChange={(event) => onSource(event.target.value || null)}>
+            <option value="">Synthetic clusters (seeded)</option>
+            {datasets.map((d) => (
+              <option key={d.name} value={d.name}>
+                {datasetLabel(d)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <Slider
+          name="n_points"
+          label={stored ? "Sampled vectors" : "Points"}
+          step={100}
+          max={stored?.n_base}
+          {...shared}
+        />
+        {!stored && <Slider name="n_clusters" label="Clusters" {...shared} />}
+        {!stored && <Slider name="spread" label="Cluster spread" step={0.01} {...shared} />}
         <div className="control">
           <label htmlFor="seed">
-            <span>Seed</span>
+            <span>{stored ? "Sample seed" : "Seed"}</span>
           </label>
           <input
             id="seed"
@@ -196,9 +229,14 @@ export function Controls({
         </fieldset>
       )}
       <p className="note controls-note">
+        {stored
+          ? `The search runs on ${params.n_points.toLocaleString("en-US")} sampled vectors of ${stored.name}, in all ${stored.dim} dimensions, with cosine similarity, as in the Benchmarks tab. `
+          : ""}
         {ivf
           ? `IVF scans only the nprobe cells nearest to the query, so a true neighbor just across a cell border is missed. Raise nprobe to scan more cells. With small cells and nprobe 1, some result slots stay empty. Each cell needs at least ${minPointsPerCell} points, which caps nlist.`
-          : "In two and three dimensions HNSW misses only with a weak graph: raise M or efConstruction and the misses vanish. The same settings miss more often in 3-D than in 2-D, and far more often at 100 dimensions; see the Benchmarks tab."}
+          : stored
+            ? "HNSW misses when the graph is weak or the search keeps too few candidates: raise M, efConstruction or efSearch. The map's dimension does not change the search."
+            : "In two and three dimensions HNSW misses only with a weak graph: raise M or efConstruction and the misses vanish. The same settings miss more often in 3-D than in 2-D, and far more often at 100 dimensions; see the Benchmarks tab."}
       </p>
     </section>
   );

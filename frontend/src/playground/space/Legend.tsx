@@ -24,6 +24,11 @@ const ICONS = {
       <circle cx={8} cy={8} r={2.2} fill={palette.query} />
     </Icon>
   ),
+  queryOption: (
+    <Icon>
+      <circle cx={8} cy={8} r={3.6} fill="none" stroke={palette.query} strokeWidth={1.5} opacity={0.6} />
+    </Icon>
+  ),
   vector: (
     <Icon>
       <circle cx={8} cy={8} r={2.4} fill={palette.vector} opacity={0.9} />
@@ -77,13 +82,27 @@ export interface LegendProps {
   onToggle: (toggle: Toggle) => void;
   /** How the approximate index searches, in one sentence. */
   method: string;
+  /** Set for a stored dataset: the view is a PCA map, not the vectors themselves. */
+  map?: { datasetDim: number; explained: number[] };
 }
 
-export function Legend({ dim, result, approx, hidden, onToggle, method }: LegendProps) {
+/** Under the legend for a stored dataset: what the map keeps and what it does not show. */
+export function mapNote(dim: 2 | 3, map: { datasetDim: number; explained: number[] }): string {
+  const kept = map.explained.reduce((sum, share) => sum + share, 0);
+  return (
+    `The map is a ${dim}-D PCA projection of the normalized ${map.datasetDim}-D vectors; its axes keep ` +
+    `${(kept * 100).toFixed(1)}% of their variance. The search runs in all ${map.datasetDim} dimensions ` +
+    "with cosine similarity over the sampled vectors, so a true neighbor can lie far from the query on " +
+    "the map. Rings are the sampled queries: pick one to search from it."
+  );
+}
+
+export function Legend({ dim, result, approx, hidden, onToggle, method, map }: LegendProps) {
   const region = dim === 3 ? "sphere" : "circle";
   const radius = result?.exact.scores[result.exact.scores.length - 1];
   const items: Item[] = [
     { icon: ICONS.query, label: "Query" },
+    ...(map ? [{ icon: ICONS.queryOption, label: "Other query", toggle: "queries" as const }] : []),
     { icon: ICONS.vector, label: "Vector" },
     ...(approx === "ivf" ? [{ icon: ICONS.scanned, label: "In a scanned cell" }] : []),
     { icon: ICONS.correct, label: "Correct match", count: result?.matched_ids.length, toggle: "correct" },
@@ -94,7 +113,7 @@ export function Legend({ dim, result, approx, hidden, onToggle, method }: Legend
       count: result?.incorrect_ids.length,
       toggle: "approxOnly",
     },
-    { icon: ICONS.sphere, label: `Search ${region}`, toggle: "sphere" },
+    ...(map ? [] : [{ icon: ICONS.sphere, label: `Search ${region}`, toggle: "sphere" as const }]),
     ...(approx === "ivf" ? [{ icon: ICONS.cells, label: "Cell center", toggle: "cells" as const }] : []),
   ];
   return (
@@ -123,13 +142,19 @@ export function Legend({ dim, result, approx, hidden, onToggle, method }: Legend
           </li>
         ))}
       </ul>
-      <p className="legend-note">
-        The coordinates are the {dim}-D vectors themselves, not a projection; distances are Euclidean.
-        The {region} reaches the {result ? ordinal(result.k) : "k-th"} true neighbor
-        {radius !== undefined && ` (distance ${radius.toFixed(4)})`}, the same in both views: every
-        true neighbor, correct or missed, lies within it; an approximate-only result lies on or
-        outside it. {method}
-      </p>
+      {map ? (
+        <p className="legend-note">
+          {mapNote(dim, map)} {method}
+        </p>
+      ) : (
+        <p className="legend-note">
+          The coordinates are the {dim}-D vectors themselves, not a projection; distances are Euclidean.
+          The {region} reaches the {result ? ordinal(result.k) : "k-th"} true neighbor
+          {radius !== undefined && ` (distance ${radius.toFixed(4)})`}, the same in both views: every
+          true neighbor, correct or missed, lies within it; an approximate-only result lies on or
+          outside it. {method}
+        </p>
+      )}
     </div>
   );
 }
