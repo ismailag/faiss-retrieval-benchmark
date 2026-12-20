@@ -13,6 +13,7 @@ class UMAP:
         self,
         n_neighbors: float = ...,
         n_components: int = ...,
+        min_dist: float = ...,
         metric: str = ...,
         n_jobs: int = ...,
         random_state: int | None = ...,

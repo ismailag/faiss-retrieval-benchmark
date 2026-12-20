@@ -298,6 +298,9 @@ def _umap_map(spec: StoredPlayground, sha256: str) -> _StoredMap:
     reducer = umap.UMAP(
         n_components=spec.dim,
         n_neighbors=UMAP_NEIGHBORS,
+        # Lets dots pack tightly, so islands pull apart: on a 10,000-vector GloVe-100 sample,
+        # 14 islands instead of 11 at UMAP's default 0.1, and more nearest neighbors kept.
+        min_dist=0.0,
         metric="cosine",
         random_state=spec.seed,
         n_jobs=1,
