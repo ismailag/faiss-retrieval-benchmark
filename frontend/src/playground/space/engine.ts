@@ -953,7 +953,7 @@ export class Engine {
           key = `${view.mode}:${mark.key}`;
           lines =
             mark.category === "queryOption"
-              ? [`query ${mark.id} of the sample`, "click to search from it"]
+              ? [`query you can pick (${mark.id})`, "click to search from it"]
               : cell
                 ? describeCell(this.result, mark.id)
                 : describePoint(view.mode, this.points, this.result, mark.id);

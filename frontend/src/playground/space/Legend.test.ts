@@ -7,5 +7,8 @@ describe("PCA map note", () => {
     expect(note).toContain("2-D PCA projection of the normalized 100-D vectors");
     expect(note).toContain("keep 5.6% of their variance");
     expect(note).toContain("all 100 dimensions with cosine similarity");
+    expect(note).toContain(
+      "Rings are queries you can pick: the dataset's own query vectors, kept apart from the vectors that are searched.",
+    );
   });
 });
