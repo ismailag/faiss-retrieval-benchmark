@@ -164,7 +164,7 @@ export function Controls({
       </fieldset>
       <fieldset className="controls-dataset">
         <legend>Dataset</legend>
-        <div className="control">
+        <div className="control control-wide">
           <label htmlFor="source">
             <span>Vectors</span>
           </label>

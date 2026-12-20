@@ -102,7 +102,7 @@ export function Legend({ dim, result, approx, hidden, onToggle, method, map }: L
   const radius = result?.exact.scores[result.exact.scores.length - 1];
   const items: Item[] = [
     { icon: ICONS.query, label: "Query" },
-    ...(map ? [{ icon: ICONS.queryOption, label: "Other query", toggle: "queries" as const }] : []),
+    ...(map ? [{ icon: ICONS.queryOption, label: "Other dataset query", toggle: "queries" as const }] : []),
     { icon: ICONS.vector, label: "Vector" },
     ...(approx === "ivf" ? [{ icon: ICONS.scanned, label: "In a scanned cell" }] : []),
     { icon: ICONS.correct, label: "Correct match", count: result?.matched_ids.length, toggle: "correct" },
