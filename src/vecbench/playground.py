@@ -316,7 +316,8 @@ def _tsne_map(spec: StoredPlayground, sha256: str) -> _StoredMap:
         random_state=spec.seed,
         n_jobs=TSNE_THREADS,
     ).fit(base)
-    points = np.asarray(embedding, dtype=np.float64)
+    # A copy: openTSNE's ``transform`` moves ``embedding`` in place (see ``compare_stored``).
+    points = np.array(embedding, dtype=np.float64)
     view = StoredView(
         points=points,
         neighbors_kept=_neighbors_kept(base, points),
@@ -403,9 +404,11 @@ def compare_stored(
     if result.cells is None:
         return result
     with stored.lock:
-        centroids = np.asarray(
-            stored.embedding.transform(np.array(result.cells.centroids, dtype=np.float32))
-        )
+        placed = stored.embedding.transform(np.array(result.cells.centroids, dtype=np.float32))
+        # openTSNE 1.0.4's ``transform`` first centers the fitted map on its bounding box, in
+        # place, and places the new points in that frame. Shift them back to where the map's
+        # dots were drawn: the move is one translation of every row.
+        centroids = np.asarray(placed) + (stored.view.points[0] - stored.embedding[0])
     cells = dataclasses.replace(
         result.cells, centroids=[tuple(float(v) for v in c) for c in centroids]
     )

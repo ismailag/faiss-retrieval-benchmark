@@ -515,6 +515,25 @@ def test_stored_ivf_cell_centers_sit_among_their_own_points_on_the_map(data_root
         assert np.median(gaps[cell_of_point == cell]) < np.median(gaps), cell
 
 
+def test_an_ivf_search_leaves_the_stored_map_where_the_client_drew_it(data_root: Path) -> None:
+    # openTSNE's transform, which places the cell centers, moves its own map in place.
+    playground._tsne_map.cache_clear()
+    spec = stored(data_root)
+    drawn = stored_view(spec).points.copy()  # what the client received
+
+    result = compare_stored(spec, clicks(spec)[0], k=10, approx=ivf(16, 16))
+
+    np.testing.assert_array_equal(stored_view(spec).points, drawn)
+    # The cell centers sit among the dots the client drew, not shifted beside them. A cell split
+    # over two islands has its center between them, so the test takes the median.
+    assert result.cells is not None
+    centers = np.array(result.cells.centroids)
+    own = np.array(result.cells.cell_of_point)
+    offsets = [drawn[own == c].mean(axis=0) - centers[c] for c in range(16)]
+    radius = np.linalg.norm(drawn - drawn.mean(axis=0), axis=1).max()
+    assert np.linalg.norm(np.median(offsets, axis=0)) < 0.02 * radius
+
+
 def test_stored_sample_is_capped_at_the_dataset(data_root: Path) -> None:
     view = stored_view(stored(data_root, n_points=10_000))
 
