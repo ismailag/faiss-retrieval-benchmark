@@ -13,7 +13,7 @@ export interface VectorSpaceProps {
   dim: 2 | 3;
   points: SpacePoints;
   /** l2: synthetic points, searched where they are drawn. cosine: a stored dataset, searched in
-   * its full dimension and drawn on a UMAP map; the server builds the query's full vector from
+   * its full dimension and drawn on a t-SNE map; the server builds the query's full vector from
    * the dots around the picked spot. */
   metric: "l2" | "cosine";
   result: SearchResponse | undefined;

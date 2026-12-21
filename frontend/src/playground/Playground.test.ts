@@ -63,9 +63,9 @@ describe("stored-dataset query", () => {
 });
 
 describe("loading message", () => {
-  it("names the stored dataset whose UMAP map is being drawn", () => {
-    expect(loadingMessage("glove")).toContain("Drawing the UMAP map of glove");
-    expect(loadingMessage("glove")).toContain("about a minute");
+  it("names the stored dataset whose t-SNE map is being drawn, and how long it can take", () => {
+    expect(loadingMessage("glove")).toContain("Drawing the t-SNE map of glove");
+    expect(loadingMessage("glove")).toContain("up to about 2 minutes for 10,000 vectors in 3-D");
   });
 
   it("says points for synthetic data", () => {

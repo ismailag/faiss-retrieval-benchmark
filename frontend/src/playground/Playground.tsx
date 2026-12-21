@@ -50,7 +50,7 @@ export function method(params: Params): string {
 /** What the vector space's skeleton says while the first points of a dataset load. */
 export function loadingMessage(stored: string | undefined): string {
   return stored
-    ? `Drawing the UMAP map of ${stored}: a few seconds. The first map after UMAP is installed takes about a minute, while UMAP compiles its code.`
+    ? `Drawing the t-SNE map of ${stored}: about 10 to 40 s for 3,000 vectors, up to about 2 minutes for 10,000 vectors in 3-D.`
     : "Loading the points…";
 }
 
@@ -74,7 +74,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
   const [queries, setQueries] = useState(START_QUERY);
 
   // A stored dataset instead of synthetic clusters: searched in full dimension with cosine,
-  // drawn on a UMAP map, from the spot the user picks on it.
+  // drawn on a t-SNE map, from the spot the user picks on it.
   const datasets = useRequest("datasets", () => api.datasets(), 0);
   const [source, setSource] = useState<string | null>(null);
   const stored = datasets.data?.find((d) => d.name === source);
@@ -179,7 +179,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
             points={shown}
             metric={map ? "cosine" : "l2"}
             redrawing={
-              redrawing && !points.error && stored ? `Drawing the new UMAP map of ${stored.name}…` : undefined
+              redrawing && !points.error && stored ? `Drawing the new t-SNE map of ${stored.name}…` : undefined
             }
             result={result}
             pending={search.dataKey !== searchKey}

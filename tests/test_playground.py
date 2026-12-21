@@ -280,7 +280,7 @@ def test_k_limit_never_exceeds_the_smallest_dataset() -> None:
     assert LIMITS.k.max <= LIMITS.n_points.min
 
 
-# --- stored datasets: full-dimension cosine search, UMAP map ---------------------------------
+# --- stored datasets: full-dimension cosine search, t-SNE map --------------------------------
 
 STORED_DIM = 16
 
@@ -409,7 +409,7 @@ def test_stored_view_draws_every_sampled_vector(data_root: Path, dim: int) -> No
 
 def test_stored_map_is_the_same_for_the_same_seed(data_root: Path) -> None:
     first = stored_view(stored(data_root))
-    playground._umap_map.cache_clear()
+    playground._tsne_map.cache_clear()
 
     again = stored_view(stored(data_root))
 
@@ -535,12 +535,14 @@ def test_a_cached_map_is_not_used_after_the_files_change(tmp_path: Path) -> None
         stored_view(spec)
 
 
-def test_a_map_needs_more_vectors_than_umap_neighbors(tmp_path: Path) -> None:
-    vectors = make_dataset(n_base=12, n_queries=3, dim=8, n_clusters=2, spread=0.5, seed=0)
+def test_a_map_needs_more_vectors_than_three_times_the_perplexity(tmp_path: Path) -> None:
+    vectors = make_dataset(n_base=90, n_queries=3, dim=8, n_clusters=2, spread=0.5, seed=0)
     source = Source(kind="file", origin="unit test", public=False)
     write_dataset(tmp_path, "few", vectors.base, vectors.queries, source=source)
 
-    with pytest.raises(ValueError, match="more than 15 vectors"):
+    with pytest.raises(
+        ValueError, match="a t-SNE map needs more than 90 vectors; the sample has 90"
+    ):
         stored_view(StoredPlayground(root=tmp_path, name="few", seed=0, n_points=100))
 
 

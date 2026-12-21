@@ -4,7 +4,7 @@ import { SpaceSkeleton } from "./SpaceSkeleton";
 import VectorSpace from "./VectorSpace";
 
 describe("vector space skeleton", () => {
-  const html = renderToStaticMarkup(<SpaceSkeleton message="Drawing the UMAP map of glove." />);
+  const html = renderToStaticMarkup(<SpaceSkeleton message="Drawing the t-SNE map of glove." />);
 
   it("keeps the vector space's frame, marked busy", () => {
     expect(html).toContain('aria-busy="true"');
@@ -14,7 +14,7 @@ describe("vector space skeleton", () => {
   });
 
   it("says what is loading in a status line", () => {
-    expect(html).toMatch(/role="status"[^>]*>Drawing the UMAP map of glove\.</);
+    expect(html).toMatch(/role="status"[^>]*>Drawing the t-SNE map of glove\.</);
   });
 
   it("hides the placeholder shapes from screen readers", () => {
@@ -39,9 +39,9 @@ describe("vector space while a new map is drawn", () => {
   };
 
   it("dims the old map and says that a new one is coming", () => {
-    const html = renderToStaticMarkup(<VectorSpace {...props} redrawing="Drawing the new UMAP map…" />);
+    const html = renderToStaticMarkup(<VectorSpace {...props} redrawing="Drawing the new t-SNE map…" />);
     expect(html).toContain("data-redrawing");
-    expect(html).toMatch(/role="status"[^>]*>Drawing the new UMAP map…</);
+    expect(html).toMatch(/role="status"[^>]*>Drawing the new t-SNE map…</);
   });
 
   it("shows no such label otherwise", () => {

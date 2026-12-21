@@ -7,7 +7,7 @@ import { palette } from "../../theme";
  * are copied from the API, never computed; classes come only from the API's id lists. 2-D
  * points get z = 0.
  *
- * On a stored dataset the search is cosine in the vectors' full dimension and the view is a UMAP
+ * On a stored dataset the search is cosine in the vectors' full dimension and the view is a t-SNE
  * map, so map distance says nothing exact about the search: no search sphere, and no distance
  * computed in the browser.
  */

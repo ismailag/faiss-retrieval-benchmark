@@ -77,14 +77,14 @@ export interface LegendProps {
   onToggle: (toggle: Toggle) => void;
   /** How the approximate index searches, in one sentence. */
   method: string;
-  /** Set for a stored dataset: the view is a UMAP map, not the vectors themselves. */
+  /** Set for a stored dataset: the view is a t-SNE map, not the vectors themselves. */
   map?: { datasetDim: number; neighborsKept: number };
 }
 
 /** Under the legend for a stored dataset: what the map keeps and what it does not show. */
 export function mapNote(map: { datasetDim: number; neighborsKept: number }): string {
   return (
-    `This is a UMAP map of the normalized ${map.datasetDim}-D vectors: it places vectors that are ` +
+    `This is a t-SNE map of the normalized ${map.datasetDim}-D vectors: it places vectors that are ` +
     `near each other in all ${map.datasetDim} dimensions near each other where it can. ` +
     `${Math.round(map.neighborsKept * 100)}% of a vector's 10 nearest neighbors are also among its 10 ` +
     "nearest dots: nearness on the map is a hint, and its axes have no units. The search runs in " +

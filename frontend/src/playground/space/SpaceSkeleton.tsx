@@ -1,7 +1,7 @@
 import { TITLES } from "./encoding";
 
 /**
- * The vector space's frame while its points, its UMAP map or three.js load: both views with
+ * The vector space's frame while its points, its t-SNE map or three.js load: both views with
  * faint placeholder dots under a slow sweep, and one status line that says what is loading.
  * It imports nothing from three.js, so it can show before three.js arrives.
  */

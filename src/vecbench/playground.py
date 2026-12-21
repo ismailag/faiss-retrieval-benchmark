@@ -10,13 +10,13 @@ the defaults scan one of 32 cells.
 
 A stored dataset (``vecbench data import``) works the other way round: the search runs on a
 seeded sample of its real vectors, in their full dimension and with cosine similarity, like the
-benchmark. Only the picture is 2-D or 3-D: a UMAP map of the normalized vectors, which places
-vectors that are near in their full dimension near each other where it can. Vectors of 64 or 100
-dimensions do not fit into 2 or 3 without loss, so the map keeps only part of each vector's
-nearest neighbors among its nearest dots, and reports that share: near on the map is a hint, not
-the search. The user clicks any spot on the map; the query is a full vector built from the dots
-around that spot (``query_vector_at``), so it is a guess at what lies there, and the search from
-it is exact.
+benchmark. Only the picture is 2-D or 3-D: a t-SNE map (openTSNE) of the normalized vectors,
+which places vectors that are near in their full dimension near each other where it can.
+Vectors of 64 or 100 dimensions do not fit into 2 or 3 without loss, so the map keeps only part
+of each vector's nearest neighbors among its nearest dots, and reports that share: near on the
+map is a hint, not the search. The user clicks any spot on the map; the query is a full vector
+built from the dots around that spot (``query_vector_at``), so it is a guess at what lies there,
+and the search from it is exact.
 """
 
 import dataclasses
@@ -48,16 +48,21 @@ from vecbench.search import (
 from vecbench.store import StoredSample, sample_dataset
 
 if TYPE_CHECKING:
-    from umap import UMAP
+    from openTSNE import TSNEEmbedding
 
 TIMING_REPEATS = 25
 DIMENSIONS = (2, 3)
 MIN_POINTS_PER_CELL = 39
 """FAISS k-means asks for at least this many training points per IVF cell."""
-UMAP_NEIGHBORS = 15
-"""UMAP's neighborhood size (its default). A map needs more vectors than this."""
+TSNE_PERPLEXITY = 30
+"""t-SNE's neighborhood size (openTSNE's default). t-SNE weighs about three times as many
+neighbors of each vector, so a map needs more vectors than ``3 * TSNE_PERPLEXITY``."""
+TSNE_THREADS = 4
+"""Threads openTSNE fits a map with. Probe (2026-12-21, GloVe-100, 3,000 vectors, 2-D and 3-D):
+1 and 4 threads each gave the same map twice for the same seed. On 10,000 vectors in 3-D, 4
+threads took about 80 s and 1 thread 154 s."""
 QUERY_DOTS_SHARE = 0.01
-QUERY_DOTS_MIN = UMAP_NEIGHBORS
+QUERY_DOTS_MIN = 15
 """A clicked spot's query vector averages the ``max(QUERY_DOTS_MIN, QUERY_DOTS_SHARE * n)`` dots
 nearest to it. Probe (2026-12-20, GloVe-100, 200 held-out queries placed on the map by UMAP's
 ``transform``, 2-D and 3-D): the share of the real query's 10 nearest neighbors that the built
@@ -71,7 +76,7 @@ NEIGHBORS_KEPT_PROBES = 500
 """A map's quality: the share of each probe's ``NEIGHBORS_KEPT_K`` nearest vectors that are also
 among its nearest dots, over the first ``NEIGHBORS_KEPT_PROBES`` sampled vectors."""
 MAP_CACHE_SIZE = 4
-"""UMAP maps kept in memory, so that each search does not refit the map it is drawn on."""
+"""t-SNE maps kept in memory, so that each search does not refit the map it is drawn on."""
 
 
 @dataclass(frozen=True)
@@ -166,7 +171,7 @@ class PlaygroundDataset:
 
 @dataclass(frozen=True)
 class StoredPlayground:
-    """A seeded sample of a stored dataset, drawn on a ``dim``-D (2 or 3) UMAP map."""
+    """A seeded sample of a stored dataset, drawn on a ``dim``-D (2 or 3) t-SNE map."""
 
     root: Path
     name: str
@@ -265,10 +270,10 @@ class _StoredMap:
     base: Vectors
     """The sampled base vectors, normalized: what the searches run on."""
     view: StoredView
-    reducer: "UMAP"
+    embedding: "TSNEEmbedding"
     """The fitted map, which places IVF cell centers on it."""
     lock: threading.Lock = field(default_factory=threading.Lock)
-    """Held while ``reducer`` places points: concurrent requests share a cached map."""
+    """Held while ``embedding`` places points: concurrent requests share a cached map."""
 
 
 def _sample(spec: StoredPlayground) -> StoredSample:
@@ -276,49 +281,49 @@ def _sample(spec: StoredPlayground) -> StoredSample:
 
 
 def _stored_map(spec: StoredPlayground) -> _StoredMap:
-    """The UMAP map of a stored-dataset sample.
+    """The t-SNE map of a stored-dataset sample.
 
     The sample is read on every call, which checks the files against the manifest's SHA-256
-    (see ``sample_dataset``); only the UMAP fit is cached, keyed by that SHA-256.
+    (see ``sample_dataset``); only the t-SNE fit is cached, keyed by that SHA-256.
     """
-    return _umap_map(spec, _sample(spec).manifest.sha256)
+    return _tsne_map(spec, _sample(spec).manifest.sha256)
 
 
 @functools.lru_cache(maxsize=MAP_CACHE_SIZE)
-def _umap_map(spec: StoredPlayground, sha256: str) -> _StoredMap:
-    """Fit UMAP on one sample. ``sha256``, the dataset's version, only keys the cache.
+def _tsne_map(spec: StoredPlayground, sha256: str) -> _StoredMap:
+    """Fit t-SNE (openTSNE) on one sample. ``sha256``, the dataset's version, only keys the cache.
 
-    UMAP runs with ``n_jobs=1`` and the sample's seed, so the same sample always gives the same
-    map.
+    openTSNE starts from the vectors' PCA and runs with cosine distance, the sample's seed and
+    ``TSNE_THREADS`` threads, so the same sample always gives the same map. It uses Barnes-Hut,
+    which handles 3-D too (FFT stops at 2-D). Probe (2026-12-21, GloVe-100, 2-D, seeds 7 and 11):
+    Barnes-Hut took 2-3 s for 1,000 vectors, 9 s for 3,000 and 29 s for 9,000, FFT 15-24, 25 and
+    32-33 s; the neighbors kept differed by at most 0.013, either way.
     """
-    # Imported here: numba, llvmlite and scikit-learn load only when a map is drawn, never in a
-    # benchmark run.
-    import umap
+    # Imported here: openTSNE loads only when a map is drawn, never in a benchmark run.
+    from openTSNE import TSNE
 
     sample = _sample(spec)
     base = prepare(sample.base, Metric.COSINE)
-    if len(base) <= UMAP_NEIGHBORS:
+    if len(base) <= 3 * TSNE_PERPLEXITY:
         raise ValueError(
-            f"a UMAP map needs more than {UMAP_NEIGHBORS} vectors; the sample has {len(base)}"
+            f"a t-SNE map needs more than {3 * TSNE_PERPLEXITY} vectors; the sample has {len(base)}"
         )
-    reducer = umap.UMAP(
+    embedding = TSNE(
         n_components=spec.dim,
-        n_neighbors=UMAP_NEIGHBORS,
-        # Lets dots pack tightly, so islands pull apart: on a 10,000-vector GloVe-100 sample,
-        # 14 islands instead of 11 at UMAP's default 0.1, and more nearest neighbors kept.
-        min_dist=0.0,
+        perplexity=TSNE_PERPLEXITY,
         metric="cosine",
+        initialization="pca",
+        negative_gradient_method="bh",
         random_state=spec.seed,
-        n_jobs=1,
-        compatibility_layout=False,
-    )
-    points = np.asarray(reducer.fit_transform(base), dtype=np.float64)
+        n_jobs=TSNE_THREADS,
+    ).fit(base)
+    points = np.asarray(embedding, dtype=np.float64)
     view = StoredView(
         points=points,
         neighbors_kept=_neighbors_kept(base, points),
         dataset_dim=sample.manifest.dim,
     )
-    return _StoredMap(sample=sample, base=base, view=view, reducer=reducer)
+    return _StoredMap(sample=sample, base=base, view=view, embedding=embedding)
 
 
 def _neighbors_kept(base: Vectors, points: NDArray[np.float64]) -> float:
@@ -348,7 +353,7 @@ def _nearest_others(index: faiss.Index, x: NDArray[np.float32], probes: int) -> 
 
 
 def stored_view(spec: StoredPlayground) -> StoredView:
-    """The UMAP map of a stored-dataset sample: its vectors as dots."""
+    """The t-SNE map of a stored-dataset sample: its vectors as dots."""
     return _stored_map(spec).view
 
 
@@ -399,7 +404,9 @@ def compare_stored(
     if result.cells is None:
         return result
     with stored.lock:
-        centroids = stored.reducer.transform(np.array(result.cells.centroids, dtype=np.float32))
+        centroids = np.asarray(
+            stored.embedding.transform(np.array(result.cells.centroids, dtype=np.float32))
+        )
     cells = dataclasses.replace(
         result.cells, centroids=[tuple(float(v) for v in c) for c in centroids]
     )

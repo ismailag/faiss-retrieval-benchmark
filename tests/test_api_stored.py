@@ -1,4 +1,4 @@
-"""The playground API on stored datasets: listing, UMAP map points and full-dimension search."""
+"""The playground API on stored datasets: listing, t-SNE map points and full-dimension search."""
 
 import json
 from pathlib import Path

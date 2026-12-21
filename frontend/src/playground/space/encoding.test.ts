@@ -237,7 +237,7 @@ describe("isStale", () => {
   });
 });
 
-describe("stored datasets: cosine on a UMAP map", () => {
+describe("stored datasets: cosine on a t-SNE map", () => {
   const COSINE: SearchResponse = {
     ...RESULT,
     metric: "cosine",

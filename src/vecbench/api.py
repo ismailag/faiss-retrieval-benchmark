@@ -177,7 +177,7 @@ class StoredViewParams(BaseModel):
         default=2,
         ge=min(DIMENSIONS),
         le=max(DIMENSIONS),
-        description="Dimensions of the UMAP map; the search uses every dimension of the vectors.",
+        description="Dimensions of the t-SNE map; the search uses every dimension of the vectors.",
     )
     seed: int = Field(ge=0, le=2**32 - 1, description="Seed of the base and query sample.")
     n_points: int = Field(
@@ -298,7 +298,7 @@ class StoredDatasetOut(BaseModel):
 class StoredPointsResponse(BaseModel):
     metric: Literal[Metric.COSINE]
     points: list[list[float]] = Field(
-        description="The sampled base vectors on the UMAP map; search result ids index this list."
+        description="The sampled base vectors on the t-SNE map; search result ids index this list."
     )
     neighbors_kept: float = Field(
         description="The share of a sampled vector's 10 nearest neighbors (cosine, full "

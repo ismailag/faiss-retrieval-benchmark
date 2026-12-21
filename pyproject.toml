@@ -13,7 +13,7 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.32",
     "h5py>=3.12",
-    "umap-learn>=0.6.1",
+    "opentsne>=1.0.4",
 ]
 
 [project.scripts]
@@ -52,7 +52,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PT", "NPY", "N"]
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
-# Types for h5py, boto3 and botocore, which ship none, and for the untyped parts of umap-learn
+# Types for h5py, boto3, botocore and openTSNE, which ship none
 # (see stubs/).
 mypy_path = "stubs"
 

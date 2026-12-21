@@ -680,7 +680,7 @@ export interface components {
             neighbors_kept: number;
             /**
              * Points
-             * @description The sampled base vectors on the UMAP map; search result ids index this list.
+             * @description The sampled base vectors on the t-SNE map; search result ids index this list.
              */
             points: number[][];
         };
@@ -701,7 +701,7 @@ export interface components {
         StoredViewParams: {
             /**
              * Dim
-             * @description Dimensions of the UMAP map; the search uses every dimension of the vectors.
+             * @description Dimensions of the t-SNE map; the search uses every dimension of the vectors.
              * @default 2
              */
             dim: number;
@@ -968,7 +968,7 @@ export interface operations {
     stored_points_api_playground_stored__name__points_get: {
         parameters: {
             query: {
-                /** @description Dimensions of the UMAP map; the search uses every dimension of the vectors. */
+                /** @description Dimensions of the t-SNE map; the search uses every dimension of the vectors. */
                 dim?: number;
                 /** @description Seed of the base and query sample. */
                 seed: number;
