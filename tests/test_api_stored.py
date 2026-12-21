@@ -69,9 +69,26 @@ def test_points_are_the_map_of_the_sample(stored_client: TestClient, data_dir: P
     assert response.status_code == 200
     body = response.json()
     np.testing.assert_allclose(body["points"], view.points)
-    assert set(body) == {"metric", "points", "neighbors_kept", "dataset_dim"}
-    assert body["neighbors_kept"] == view.neighbors_kept
+    assert set(body) == {
+        "metric",
+        "points",
+        "quality",
+        "quality_queries",
+        "dataset_dim",
+        "dataset_n_base",
+    }
+    assert body["quality"] == [
+        {
+            "k": q.k,
+            "recall": q.recall,
+            "trustworthiness": q.trustworthiness,
+            "continuity": q.continuity,
+        }
+        for q in view.quality.by_k
+    ]
+    assert body["quality_queries"] == view.quality.n_queries == 1_000
     assert body["dataset_dim"] == 12
+    assert body["dataset_n_base"] == 1_500
     assert body["metric"] == "cosine"
     assert stored_client.get("/api/playground/stored/mine/points", params=VIEW).json() == body
 
@@ -80,7 +97,8 @@ def test_points_in_3d(stored_client: TestClient) -> None:
     body = stored_client.get("/api/playground/stored/mine/points", params={**VIEW, "dim": 3}).json()
 
     assert {len(p) for p in body["points"]} == {3}
-    assert 0.0 < body["neighbors_kept"] <= 1.0
+    assert [q["k"] for q in body["quality"]] == [5, 10, 20, 50]
+    assert all(0.0 < q["recall"] <= 1.0 for q in body["quality"])
 
 
 def test_search_matches_the_playground_comparison(

@@ -34,6 +34,7 @@ from numpy.typing import NDArray
 from vecbench.datasets import SyntheticVectors, make_dataset
 from vecbench.metrics import Summary, summarize
 from vecbench.projection import FittedMap, TsneProjection
+from vecbench.projection_quality import ProjectionQuality, evaluate
 from vecbench.search import (
     HnswParams,
     IvfParams,
@@ -69,10 +70,10 @@ more than 1, 10, 15, 20 or 30 in 11 of 12 cases, and more than 15 in all 12; on 
 only checked the choice, 5 found the most in 4 of 6 cases (one a tie). 5 dots found 0.26-0.29,
 0.23-0.28 and 0.23-0.25 with 1,000, 3,000 and 10,000 vectors; 30 dots 0.25-0.28, 0.20-0.26 and
 0.20-0.23. On the UMAP maps used before, the best rule found about 0.10 with 10,000 vectors."""
-NEIGHBORS_KEPT_K = 10
-NEIGHBORS_KEPT_PROBES = 500
-"""A map's quality: the share of each probe's ``NEIGHBORS_KEPT_K`` nearest vectors that are also
-among its nearest dots, over the first ``NEIGHBORS_KEPT_PROBES`` sampled vectors."""
+QUALITY_QUERIES = 1_000
+"""A map's quality (``projection_quality``) is measured over this many of its first sampled
+vectors. The sample is a seeded random draw, so they are a random subset. Probe (2026-12-21,
+GloVe-100, 10,000 vectors): all 10,000 as queries took 12 s, so 1,000 take about 1 s."""
 MAP_CACHE_SIZE = 4
 """t-SNE maps kept in memory, so that each search does not refit the map it is drawn on."""
 
@@ -255,11 +256,14 @@ class Comparison:
 class StoredView:
     points: NDArray[np.float64]
     """The sampled base vectors on the map: shape (n, dim of the view)."""
-    neighbors_kept: float
-    """The share of a vector's 10 nearest neighbors (cosine, full dimension) that are also among
-    its 10 nearest dots on the map: how far nearness on the map can be trusted."""
+    quality: ProjectionQuality
+    """How much of each vector's neighbourhood (cosine, full dimension) the map keeps among its
+    nearest dots, over the first ``QUALITY_QUERIES`` sampled vectors: how far nearness on the map
+    can be trusted."""
     dataset_dim: int
     """The dimension of the vectors, in which the search runs."""
+    dataset_n_base: int
+    """The base vectors of the stored dataset; the map draws a seeded sample of them."""
 
 
 @dataclass(frozen=True)
@@ -301,36 +305,11 @@ def _tsne_map(spec: StoredPlayground, sha256: str) -> _StoredMap:
     fitted = MAP_PROJECTION.fit(base, spec.dim, spec.seed)
     view = StoredView(
         points=fitted.points,
-        neighbors_kept=_neighbors_kept(base, fitted.points),
+        quality=evaluate(base, fitted.points, n_queries=min(QUALITY_QUERIES, len(base))),
         dataset_dim=sample.manifest.dim,
+        dataset_n_base=sample.manifest.n_base,
     )
     return _StoredMap(sample=sample, base=base, view=view, fitted=fitted)
-
-
-def _neighbors_kept(base: Vectors, points: NDArray[np.float64]) -> float:
-    """``StoredView.neighbors_kept``, over the first ``NEIGHBORS_KEPT_PROBES`` sampled vectors.
-
-    The sample is a seeded random draw of the dataset's rows, so these probes are a random
-    subset of it.
-    """
-    probes = min(NEIGHBORS_KEPT_PROBES, len(base))
-    on_map = np.ascontiguousarray(points, dtype=np.float32)
-    true = _nearest_others(faiss.IndexFlatIP(base.shape[1]), base, probes)
-    drawn = _nearest_others(faiss.IndexFlatL2(on_map.shape[1]), on_map, probes)
-    return float(np.mean([len(t & d) / NEIGHBORS_KEPT_K for t, d in zip(true, drawn, strict=True)]))
-
-
-def _nearest_others(index: faiss.Index, x: NDArray[np.float32], probes: int) -> list[set[int]]:
-    """The ``NEIGHBORS_KEPT_K`` nearest rows of each of the first ``probes`` rows, itself left
-    out."""
-    index.add(x)
-    _, ids = index.search(x[:probes], NEIGHBORS_KEPT_K + 1)
-    return [
-        {int(i) for i in row if i != probe}
-        if probe in row
-        else {int(i) for i in row[:NEIGHBORS_KEPT_K]}
-        for probe, row in enumerate(ids)
-    ]
 
 
 def stored_view(spec: StoredPlayground) -> StoredView:

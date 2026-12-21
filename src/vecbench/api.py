@@ -295,17 +295,38 @@ class StoredDatasetOut(BaseModel):
     n_queries: int
 
 
+class MapQualityOut(BaseModel):
+    k: int
+    recall: float = Field(
+        description="Neighbourhood recall@k: the share of a vector's k nearest neighbors (cosine, "
+        "full dimension) that are also among its k nearest dots (Euclidean, on the map)."
+    )
+    trustworthiness: float = Field(
+        description="1 when no dot among a vector's k nearest on the map is far from it in full "
+        "dimension; lower as such dots rank farther (Venna and Kaski)."
+    )
+    continuity: float = Field(
+        description="1 when none of a vector's k nearest neighbors is drawn far from it; lower "
+        "as they are drawn farther."
+    )
+
+
 class StoredPointsResponse(BaseModel):
     metric: Literal[Metric.COSINE]
     points: list[list[float]] = Field(
         description="The sampled base vectors on the t-SNE map; search result ids index this list."
     )
-    neighbors_kept: float = Field(
-        description="The share of a sampled vector's 10 nearest neighbors (cosine, full "
-        "dimension) that are also among its 10 nearest dots on the map, over up to 500 vectors: "
-        "how far nearness on the map can be trusted."
+    quality: list[MapQualityOut] = Field(
+        description="How much of each vector's neighborhood the map keeps, at k 5, 10, 20 and 50 "
+        "(k at or above half the sample is left out), over the first quality_queries sampled "
+        "vectors, each left out of its own neighbors: how far nearness on the map can be trusted."
     )
+    quality_queries: int = Field(description="Sampled vectors the quality is measured over.")
     dataset_dim: int = Field(description="Dimension of the vectors, in which the search runs.")
+    dataset_n_base: int = Field(
+        description="Base vectors in the stored dataset; points holds a seeded sample of them, "
+        "and the search runs on that sample only."
+    )
 
 
 class ConfigResponse(BaseModel):
@@ -481,8 +502,18 @@ def stored_points(
     return StoredPointsResponse(
         metric=Metric.COSINE,
         points=view.points.tolist(),
-        neighbors_kept=view.neighbors_kept,
+        quality=[
+            MapQualityOut(
+                k=q.k,
+                recall=q.recall,
+                trustworthiness=q.trustworthiness,
+                continuity=q.continuity,
+            )
+            for q in view.quality.by_k
+        ],
+        quality_queries=view.quality.n_queries,
         dataset_dim=view.dataset_dim,
+        dataset_n_base=view.dataset_n_base,
     )
 
 

@@ -458,6 +458,26 @@ export interface components {
             p95: components["schemas"]["Measured"];
             p99: components["schemas"]["Measured"];
         };
+        /** MapQualityOut */
+        MapQualityOut: {
+            /**
+             * Continuity
+             * @description 1 when none of a vector's k nearest neighbors is drawn far from it; lower as they are drawn farther.
+             */
+            continuity: number;
+            /** K */
+            k: number;
+            /**
+             * Recall
+             * @description Neighbourhood recall@k: the share of a vector's k nearest neighbors (cosine, full dimension) that are also among its k nearest dots (Euclidean, on the map).
+             */
+            recall: number;
+            /**
+             * Trustworthiness
+             * @description 1 when no dot among a vector's k nearest on the map is far from it in full dimension; lower as such dots rank farther (Venna and Kaski).
+             */
+            trustworthiness: number;
+        };
         /**
          * Measured
          * @description One metric over repeated runs: per-run values with their median and range.
@@ -669,20 +689,30 @@ export interface components {
              */
             dataset_dim: number;
             /**
+             * Dataset N Base
+             * @description Base vectors in the stored dataset; points holds a seeded sample of them, and the search runs on that sample only.
+             */
+            dataset_n_base: number;
+            /**
              * Metric
              * @constant
              */
             metric: "cosine";
             /**
-             * Neighbors Kept
-             * @description The share of a sampled vector's 10 nearest neighbors (cosine, full dimension) that are also among its 10 nearest dots on the map, over up to 500 vectors: how far nearness on the map can be trusted.
-             */
-            neighbors_kept: number;
-            /**
              * Points
              * @description The sampled base vectors on the t-SNE map; search result ids index this list.
              */
             points: number[][];
+            /**
+             * Quality
+             * @description How much of each vector's neighborhood the map keeps, at k 5, 10, 20 and 50 (k at or above half the sample is left out), over the first quality_queries sampled vectors, each left out of its own neighbors: how far nearness on the map can be trusted.
+             */
+            quality: components["schemas"]["MapQualityOut"][];
+            /**
+             * Quality Queries
+             * @description Sampled vectors the quality is measured over.
+             */
+            quality_queries: number;
         };
         /** StoredSearchRequest */
         StoredSearchRequest: {

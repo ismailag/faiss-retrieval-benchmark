@@ -13,8 +13,7 @@ from vecbench.playground import (
     DEFAULTS,
     LIMITS,
     MIN_POINTS_PER_CELL,
-    NEIGHBORS_KEPT_K,
-    NEIGHBORS_KEPT_PROBES,
+    QUALITY_QUERIES,
     QUERY_DOTS,
     TIMING_REPEATS,
     HnswSearch,
@@ -27,7 +26,16 @@ from vecbench.playground import (
     query_vector_at,
     stored_view,
 )
-from vecbench.search import HnswParams, IvfParams, Metric, build_index, normalize_rows, prepare
+from vecbench.projection_quality import evaluate
+from vecbench.search import (
+    HnswParams,
+    IvfParams,
+    Metric,
+    Vectors,
+    build_index,
+    normalize_rows,
+    prepare,
+)
 from vecbench.store import Source, StoredDatasetError, sample_dataset, write_dataset
 
 SPEC = PlaygroundDataset(seed=7, n_points=2000, n_clusters=8, spread=0.15)
@@ -417,21 +425,17 @@ def test_stored_map_is_the_same_for_the_same_seed(data_root: Path) -> None:
     np.testing.assert_array_equal(first.points, again.points)
 
 
-def test_neighbors_kept_is_the_share_of_true_neighbors_among_the_nearest_dots(
+def test_a_stored_view_reports_its_map_quality_over_the_first_sampled_vectors(
     data_root: Path,
 ) -> None:
     view = stored_view(stored(data_root))
-    sample = sample_dataset(data_root, "mine", n_base=2_000, n_queries=0, seed=3)
-    base = normalize_rows(sample.base).astype(np.float64)
-    probes = np.arange(NEIGHBORS_KEPT_PROBES)
-    true = nearest(base[probes] @ base.T, probes, NEIGHBORS_KEPT_K)
-    gaps = view.points[probes, None, :] - view.points[None, :, :]
-    on_map = nearest(-np.linalg.norm(gaps, axis=2), probes, NEIGHBORS_KEPT_K)
-    expected = np.mean([len(t & m) / NEIGHBORS_KEPT_K for t, m in zip(true, on_map, strict=True)])
 
-    # A neighbor tied at rank 10 may sort differently in float32 (FAISS) and float64 (here).
-    assert view.neighbors_kept == pytest.approx(expected, abs=1e-3)
-    assert 0.0 < view.neighbors_kept <= 1.0
+    expected = evaluate(Vectors(sampled_base(data_root)), view.points, n_queries=QUALITY_QUERIES)
+
+    assert view.quality == expected
+    assert [q.k for q in view.quality.by_k] == [5, 10, 20, 50]
+    assert 0.0 < view.quality.by_k[1].recall < 1.0
+    assert view.dataset_n_base == 3_000
 
 
 def test_true_neighbors_sit_closer_to_the_query_on_the_map_than_other_vectors(

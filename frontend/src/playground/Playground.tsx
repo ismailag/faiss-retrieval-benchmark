@@ -100,10 +100,10 @@ export function Playground({ config }: { config: ConfigResponse }) {
   const shown =
     points.data &&
     points.data.points[0]?.length === params.dim &&
-    "neighbors_kept" in points.data === (stored !== undefined)
+    "quality" in points.data === (stored !== undefined)
       ? points.data
       : undefined;
-  const map = shown && "neighbors_kept" in shown ? shown : undefined;
+  const map = shown && "quality" in shown ? shown : undefined;
   // The map on screen. While a new one loads, the old one stays but takes no clicks, and no
   // search starts: a spot on one map means nothing on another.
   const mapKey = points.dataKey ?? "";
@@ -197,7 +197,12 @@ export function Playground({ config }: { config: ConfigResponse }) {
                 hidden={hidden}
                 onToggle={toggle}
                 method={method(params)}
-                map={map && { datasetDim: map.dataset_dim, neighborsKept: map.neighbors_kept }}
+                map={
+                  map && {
+                    datasetDim: map.dataset_dim,
+                    neighborsKept: map.quality.find((q) => q.k === 10)?.recall ?? 0,
+                  }
+                }
               />
             }
           />
