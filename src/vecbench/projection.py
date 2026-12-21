@@ -18,6 +18,7 @@ from vecbench.search import Vectors
 
 if TYPE_CHECKING:
     from openTSNE import TSNEEmbedding
+    from umap import UMAP
 
 MAP_DIMENSIONS = (2, 3)
 ParamValue = int | float | str
@@ -107,6 +108,66 @@ class _TsneMap:
         # are drawn: the move is one translation of every row.
         moved = np.asarray(self.embedding, dtype=np.float64)
         return np.asarray(placed, dtype=np.float64) + (self.points[:1] - moved[:1])
+
+
+UMAP_EXTRA_HINT = "UMAP needs the optional umap extra: uv sync --extra umap"
+
+
+@dataclass(frozen=True)
+class UmapProjection:
+    """UMAP (umap-learn) with cosine distance and umap-learn's other defaults.
+
+    ``compatibility_layout=True`` keeps umap-learn 0.6's classic (0.5.x) nearest-neighbor,
+    initialization and layout pipeline; 0.6 warns that a later release will switch the default
+    to another optimizer, which would draw other maps. A seed makes umap-learn run on one
+    thread (it overrides ``n_jobs``), so ``threads`` is 1.
+    """
+
+    method: ClassVar[str] = "umap"
+    n_neighbors: int
+    min_dist: float
+    threads: int = 1
+
+    def params(self) -> dict[str, ParamValue]:
+        return {
+            "n_neighbors": self.n_neighbors,
+            "min_dist": self.min_dist,
+            "metric": "cosine",
+            "compatibility_layout": "true",
+        }
+
+    def fit(self, x: Vectors, dim: int, seed: int) -> FittedMap:
+        try:
+            from umap import UMAP
+        except ImportError as error:
+            raise RuntimeError(UMAP_EXTRA_HINT) from error
+
+        check_dim(dim)
+        if len(x) <= self.n_neighbors:
+            raise ValueError(
+                f"UMAP with n_neighbors {self.n_neighbors} needs more vectors; the sample has "
+                f"{len(x)}"
+            )
+        reducer = UMAP(
+            n_neighbors=self.n_neighbors,
+            min_dist=self.min_dist,
+            n_components=dim,
+            metric="cosine",
+            random_state=seed,
+            n_jobs=1,
+            compatibility_layout=True,
+        )
+        points = checked_points(reducer.fit_transform(x), len(x), dim)
+        return _UmapMap(reducer=reducer, points=points)
+
+
+@dataclass(frozen=True)
+class _UmapMap:
+    reducer: "UMAP"
+    points: NDArray[np.float64]
+
+    def transform(self, x: NDArray[np.float32]) -> NDArray[np.float64]:
+        return np.asarray(self.reducer.transform(x), dtype=np.float64)
 
 
 @dataclass(frozen=True)

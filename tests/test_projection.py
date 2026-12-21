@@ -1,15 +1,23 @@
+import sys
 from typing import Any
 
 import numpy as np
 import pytest
 
 from vecbench.datasets import make_dataset
-from vecbench.projection import PcaProjection, Projection, TsneProjection, checked_points
+from vecbench.projection import (
+    PcaProjection,
+    Projection,
+    TsneProjection,
+    UmapProjection,
+    checked_points,
+)
 from vecbench.search import Metric, Vectors, prepare
 
 TSNE = TsneProjection(perplexity=10, threads=1)
 PCA = PcaProjection()
-PROJECTIONS = [TSNE, PCA]
+UMAP = UmapProjection(n_neighbors=10, min_dist=0.1)
+PROJECTIONS = [TSNE, PCA, UMAP]
 
 
 def clustered(n: int = 400, dim: int = 12, seed: int = 2) -> Vectors:
@@ -31,7 +39,7 @@ def test_a_projection_draws_every_vector_the_same_way_for_one_seed(
     np.testing.assert_array_equal(first.points, again.points)
 
 
-@pytest.mark.parametrize("projection", PROJECTIONS, ids=lambda p: p.method)
+@pytest.mark.parametrize("projection", [TSNE, PCA], ids=lambda p: p.method)
 def test_transform_places_fitted_vectors_on_their_own_dots(projection: Projection) -> None:
     x = clustered()
     fitted = projection.fit(x, 2, seed=5)
@@ -100,3 +108,35 @@ def test_pca_transform_is_the_same_linear_map() -> None:
 def test_pca_needs_as_many_vector_dimensions_as_map_axes() -> None:
     with pytest.raises(ValueError, match="at least 3 dimensions"):
         PCA.fit(prepare(np.random.default_rng(0).normal(size=(20, 2)), Metric.COSINE), 3, seed=0)
+
+
+def test_umap_params_record_its_settings() -> None:
+    assert UmapProjection(n_neighbors=30, min_dist=0.0).params() == {
+        "n_neighbors": 30,
+        "min_dist": 0.0,
+        "metric": "cosine",
+        "compatibility_layout": "true",
+    }
+
+
+def test_umap_without_its_extra_names_the_extra(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "umap", None)  # makes `import umap` raise ImportError
+
+    with pytest.raises(RuntimeError, match="uv sync --extra umap"):
+        UMAP.fit(clustered(), 2, seed=5)
+
+
+def test_umap_transform_places_fitted_vectors_near_their_own_dots_without_a_shift() -> None:
+    # UMAP's transform optimizes each new point again (umap-learn's transform_seed), so a fitted
+    # vector lands near its dot, not on it (2.4% of the radius here). What must not happen is a
+    # shift of every placed point, as openTSNE's in-place recentering caused.
+    x = clustered()
+    fitted = UMAP.fit(x, 2, seed=5)
+    drawn = fitted.points.copy()
+
+    offsets = fitted.transform(x[:50]) - drawn[:50]
+
+    radius = np.linalg.norm(drawn - drawn.mean(axis=0), axis=1).max()
+    assert np.median(np.linalg.norm(offsets, axis=1)) < 0.05 * radius
+    assert np.linalg.norm(np.median(offsets, axis=0)) < 0.02 * radius
+    np.testing.assert_array_equal(fitted.points, drawn)

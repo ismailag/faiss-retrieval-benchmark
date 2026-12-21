@@ -148,7 +148,7 @@ def test_the_cli_runs_a_preset_writes_its_result_and_reports_it(
 
     assert main(["projection", "bench", *args, "--out", str(out)]) == 0
     result = ProjectionBenchResult.read(out)
-    assert [c.method for c in result.cases] == ["pca", "tsne"]
+    assert [c.method for c in result.cases] == ["pca", "tsne", "umap"]
     assert result.config.n_points == 500  # the smoke preset's 1,000, capped at the dataset
     capsys.readouterr()
 
@@ -174,3 +174,18 @@ def test_a_published_preset_on_another_dataset_needs_an_out_path(data_root: Path
     args = ["projection", "bench", "--preset", "glove-3k", "--dataset", "tiny"]
 
     assert main([*args, "--data-dir", str(data_root)]) == 2
+
+
+def test_the_published_preset_covers_every_requested_configuration() -> None:
+    glove = PRESETS["glove-3k"]
+    params = [(p.method, p.params()) for p in glove.projections]
+
+    assert glove.n_points == 3_000
+    assert glove.dims == (2, 3)
+    assert len(glove.seeds) == 5
+    assert ("pca", {"solver": "covariance eigh"}) in params
+    tsne = [p for m, p in params if m == "tsne" and p["n_iter"] == 750]
+    assert sorted(p["perplexity"] for p in tsne) == [5, 10, 15, 30, 50]
+    assert all(p["initialization"] == "pca" and p["learning_rate"] == "auto" for p in tsne)
+    umap = {(p["n_neighbors"], p["min_dist"]) for m, p in params if m == "umap"}
+    assert umap == {(n, d) for n in (5, 10, 15, 30, 50) for d in (0.0, 0.1, 0.3)}

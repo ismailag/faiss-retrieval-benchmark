@@ -1,4 +1,4 @@
-"""Benchmark of 2-D and 3-D projections (t-SNE, PCA): how much neighbourhood each map keeps.
+"""Benchmark of 2-D and 3-D projections (t-SNE, UMAP, PCA): how much neighbourhood each map keeps.
 
 The projections draw the playground's map of a stored dataset; nothing is ever searched on a
 map. This benchmark measures each configuration on one seeded sample of a stored dataset, the
@@ -39,7 +39,13 @@ from pydantic import BaseModel, Field
 from vecbench.environment import GitState, cpu_model, load_average, read_git_state
 from vecbench.files import write_atomically
 from vecbench.playground import TSNE_PERPLEXITY, TSNE_THREADS
-from vecbench.projection import ParamValue, PcaProjection, Projection, TsneProjection
+from vecbench.projection import (
+    ParamValue,
+    PcaProjection,
+    Projection,
+    TsneProjection,
+    UmapProjection,
+)
 from vecbench.projection_quality import QUALITY_KS, evaluate
 from vecbench.results import DatasetInfo, Measured
 from vecbench.search import Metric, Vectors, prepare
@@ -111,17 +117,29 @@ def _tsne_grid() -> tuple[Projection, ...]:
     return (current, *tuned)
 
 
+def _umap_grid() -> tuple[Projection, ...]:
+    return tuple(
+        UmapProjection(n_neighbors=n, min_dist=d)
+        for n in (5, 10, 15, 30, 50)
+        for d in (0.0, 0.1, 0.3)
+    )
+
+
 PRESETS: dict[str, ProjectionPreset] = {
     "smoke": ProjectionPreset(
         n_points=1_000,
-        projections=(PcaProjection(), TsneProjection(perplexity=30, threads=TSNE_THREADS)),
+        projections=(
+            PcaProjection(),
+            TsneProjection(perplexity=30, threads=TSNE_THREADS),
+            UmapProjection(n_neighbors=15, min_dist=0.1),
+        ),
         dims=(2,),
         seeds=SEEDS[:1],
         n_queries=None,
     ),
     "glove-3k": ProjectionPreset(
         n_points=3_000,
-        projections=(PcaProjection(), *_tsne_grid()),
+        projections=(PcaProjection(), *_tsne_grid(), *_umap_grid()),
         dims=(2, 3),
         seeds=SEEDS,
         n_queries=None,

@@ -414,7 +414,7 @@ def _add_projection_parser(
 ) -> None:
     """vecbench projection bench|report: how much neighborhood each map keeps."""
     projection = commands.add_parser(
-        "projection", help="benchmark the 2-D and 3-D maps (t-SNE, PCA) of a stored dataset"
+        "projection", help="benchmark the 2-D and 3-D maps (t-SNE, UMAP, PCA) of a stored dataset"
     )
     actions = projection.add_subparsers(dest="projection_command", required=True)
     bench = actions.add_parser("bench", help="run a projection preset and write its result JSON")
