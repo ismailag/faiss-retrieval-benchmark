@@ -611,7 +611,7 @@ export interface components {
             missed_ids: number[];
             /**
              * Query
-             * @description The query on the view: itself for synthetic data, its place on the map for a stored dataset.
+             * @description The query on the view: itself for synthetic data, the clicked spot on the map for a stored dataset.
              */
             query: number[];
             /**
@@ -683,11 +683,6 @@ export interface components {
              * @description The sampled base vectors on the UMAP map; search result ids index this list.
              */
             points: number[][];
-            /**
-             * Query Points
-             * @description The sampled queries on the UMAP map; query_index indexes this list.
-             */
-            query_points: number[][];
         };
         /** StoredSearchRequest */
         StoredSearchRequest: {
@@ -697,10 +692,10 @@ export interface components {
             /** K */
             k: number;
             /**
-             * Query Index
-             * @description Index into query_points of the points response: the query to search.
+             * Query
+             * @description The clicked spot: one coordinate per dimension of the map. The server builds the query's full vector from the sampled vectors drawn nearest to it.
              */
-            query_index: number;
+            query: number[];
         };
         /** StoredViewParams */
         StoredViewParams: {

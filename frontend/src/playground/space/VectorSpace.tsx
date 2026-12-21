@@ -13,7 +13,8 @@ export interface VectorSpaceProps {
   dim: 2 | 3;
   points: SpacePoints;
   /** l2: synthetic points, searched where they are drawn. cosine: a stored dataset, searched in
-   * its full dimension and drawn on a PCA map; the query is one of its query markers. */
+   * its full dimension and drawn on a UMAP map; the server builds the query's full vector from
+   * the dots around the picked spot. */
   metric: "l2" | "cosine";
   result: SearchResponse | undefined;
   /** The drawn result belongs to an earlier request (other query or parameters); it dims. */
@@ -226,7 +227,9 @@ export default function VectorSpace({
         {footer}
         <p className="space-hint">
           {metric === "cosine"
-            ? `${dim === 3 ? "Drag to rotate · right-drag to pan" : "Drag to pan"} · scroll to zoom · click a query marker (ring) to search from it · drag the query onto another marker`
+            ? dim === 3
+              ? "Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and down) · click a dot to search from its spot"
+              : "Drag to pan · scroll to zoom · drag the query to move it · click anywhere to search from that spot"
             : dim === 3
               ? "Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and down) · click a point to search from it"
               : "Drag to pan · scroll to zoom · drag the query to move it · click anywhere to search from there"}

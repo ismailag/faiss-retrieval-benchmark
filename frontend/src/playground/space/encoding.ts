@@ -7,7 +7,7 @@ import { palette } from "../../theme";
  * are copied from the API, never computed; classes come only from the API's id lists. 2-D
  * points get z = 0.
  *
- * On a stored dataset the search is cosine in the vectors' full dimension and the view is a PCA
+ * On a stored dataset the search is cosine in the vectors' full dimension and the view is a UMAP
  * map, so map distance says nothing exact about the search: no search sphere, and no distance
  * computed in the browser.
  */
@@ -15,8 +15,6 @@ import { palette } from "../../theme";
 /** What the vector space draws besides a result: synthetic points, or a stored dataset's map. */
 export interface SpacePoints {
   points: number[][];
-  /** A stored dataset's sampled queries on the same map; the user picks one of them. */
-  query_points?: number[][];
 }
 
 export type Vec3 = readonly [number, number, number];
@@ -25,10 +23,10 @@ export type Mode = "exact" | "approx";
 export const TITLES: Record<Mode, string> = { exact: "Exact search", approx: "Approximate search" };
 
 /** What a mark stands for. Every true neighbor in the exact view counts as "correct". */
-export type Category = "correct" | "missed" | "approxOnly" | "cell" | "cellScanned" | "queryOption";
+export type Category = "correct" | "missed" | "approxOnly" | "cell" | "cellScanned";
 
-/** What the legend can hide. "cells" hides every IVF cell center, "queries" the query markers. */
-export type Toggle = "correct" | "missed" | "approxOnly" | "cells" | "sphere" | "queries";
+/** What the legend can hide. "cells" hides every IVF cell center. */
+export type Toggle = "correct" | "missed" | "approxOnly" | "cells" | "sphere";
 
 export type Shape = "disc" | "ring" | "diamond" | "square" | "squareOutline";
 
@@ -66,7 +64,6 @@ const STYLE: Record<Category, { color: string; shape: Shape }> = {
   approxOnly: { color: palette.approxOnly, shape: "diamond" },
   cell: { color: palette.centroid, shape: "squareOutline" },
   cellScanned: { color: palette.centroid, shape: "square" },
-  queryOption: { color: palette.query, shape: "ring" },
 };
 
 const TOGGLE: Record<Category, Toggle> = {
@@ -75,7 +72,6 @@ const TOGGLE: Record<Category, Toggle> = {
   approxOnly: "approxOnly",
   cell: "cells",
   cellScanned: "cells",
-  queryOption: "queries",
 };
 
 const INDEX_NAME = { hnsw: "HNSW", ivf: "IVF" } as const;
@@ -127,8 +123,6 @@ export function encode(
       add(cell, searched.has(cell) ? "cellScanned" : "cell", vec3(center)),
     );
   }
-
-  points.query_points?.forEach((q, i) => add(i, "queryOption", vec3(q)));
 
   const center = vec3(result.query);
   const returned = mode === "exact" ? result.exact.ids : result.approx.ids;

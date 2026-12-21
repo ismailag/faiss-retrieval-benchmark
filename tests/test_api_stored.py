@@ -1,5 +1,6 @@
-"""The playground API on stored datasets: listing, PCA map points and full-dimension search."""
+"""The playground API on stored datasets: listing, UMAP map points and full-dimension search."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ PUBLIC = Source(
 VIEW: dict[str, Any] = {"dim": 2, "seed": 3, "n_points": 1_200}
 SEARCH: dict[str, Any] = {
     "dataset": VIEW,
-    "query_index": 4,
+    "query": [5.0, 5.0],
     "k": 10,
     "hnsw": {"m": 16, "ef_construction": 100, "ef_search": 64},
 }
@@ -68,7 +69,7 @@ def test_points_are_the_map_of_the_sample(stored_client: TestClient, data_dir: P
     assert response.status_code == 200
     body = response.json()
     np.testing.assert_allclose(body["points"], view.points)
-    np.testing.assert_allclose(body["query_points"], view.queries)
+    assert set(body) == {"metric", "points", "neighbors_kept", "dataset_dim"}
     assert body["neighbors_kept"] == view.neighbors_kept
     assert body["dataset_dim"] == 12
     assert body["metric"] == "cosine"
@@ -88,14 +89,14 @@ def test_search_matches_the_playground_comparison(
     response = stored_client.post("/api/playground/stored/mine/search", json=SEARCH)
     spec = StoredPlayground(root=data_dir, name="mine", seed=3, n_points=1_200)
     approx = HnswSearch(params=HnswParams(m=16, ef_construction=100), ef_search=64)
-    expected = compare_stored(spec, query_index=4, k=10, approx=approx)
+    expected = compare_stored(spec, (5.0, 5.0), k=10, approx=approx)
 
     assert response.status_code == 200
     body = response.json()
     assert body["metric"] == "cosine"
     assert body["exact"]["ids"] == expected.exact.ids
     np.testing.assert_allclose(body["exact"]["scores"], expected.exact.scores)
-    np.testing.assert_allclose(body["query"], stored_view(spec).queries[4])
+    assert body["query"] == [5.0, 5.0]
     assert body["recall"] == expected.recall
     assert body["ivf"] is None
 
@@ -132,17 +133,31 @@ def test_invalid_dataset_name_is_rejected(stored_client: TestClient, name: str) 
 @pytest.mark.parametrize(
     "body",
     [
-        {**SEARCH, "query_index": 30},
-        {**SEARCH, "query_index": -1},
+        {**SEARCH, "query": [5.0, 5.0, 5.0]},
+        {**SEARCH, "query": [5.0]},
+        {**SEARCH, "query": []},
         {**SEARCH, "hnsw": None, "ivf": {"nlist": 31, "nprobe": 1}},
         {**SEARCH, "hnsw": None},
         {**SEARCH, "hnsw": {"m": 16, "ef_construction": 100, "ef_search": 5}},
         {**SEARCH, "dataset": {**VIEW, "dim": 4}},
     ],
-    ids=["query-past-end", "negative-query", "too-many-cells", "no-index", "ef-below-k", "dim-4"],
+    ids=["3-d-query", "1-d-query", "no-query", "too-many-cells", "no-index", "ef-below-k", "dim-4"],
 )
 def test_search_rejects_invalid_requests(stored_client: TestClient, body: dict[str, Any]) -> None:
     response = stored_client.post("/api/playground/stored/mine/search", json=body)
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("token", ["NaN", "Infinity", "1e400"])
+def test_search_rejects_non_finite_query(stored_client: TestClient, token: str) -> None:
+    raw = json.dumps({**SEARCH, "query": ["X", 0.0]}).replace('"X"', token)
+
+    response = stored_client.post(
+        "/api/playground/stored/mine/search",
+        content=raw,
+        headers={"content-type": "application/json"},
+    )
 
     assert response.status_code == 422
 

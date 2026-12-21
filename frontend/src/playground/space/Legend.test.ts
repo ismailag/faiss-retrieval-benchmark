@@ -7,8 +7,11 @@ describe("UMAP map note", () => {
     expect(note).toContain("UMAP map of the normalized 100-D vectors");
     expect(note).toContain("10% of a vector's 10 nearest neighbors are also among its 10 nearest dots");
     expect(note).toContain("all 100 dimensions with cosine similarity");
+    expect(note).toContain("The query is the spot you pick on the map.");
     expect(note).toContain(
-      "Rings are queries you can pick: the dataset's own query vectors, kept apart from the vectors that are searched.",
+      "Its 100-D vector is the average of the vectors of the dots nearest to it (1% of the dots, at least 15), nearer dots counting more",
     );
+    expect(note).toContain("The search from it is exact.");
+    expect(note).not.toContain("Rings");
   });
 });

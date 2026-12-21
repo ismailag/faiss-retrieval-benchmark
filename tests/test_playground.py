@@ -15,7 +15,7 @@ from vecbench.playground import (
     MIN_POINTS_PER_CELL,
     NEIGHBORS_KEPT_K,
     NEIGHBORS_KEPT_PROBES,
-    QUERY_MARKERS,
+    QUERY_DOTS_MIN,
     TIMING_REPEATS,
     HnswSearch,
     IvfSearch,
@@ -24,6 +24,7 @@ from vecbench.playground import (
     compare,
     compare_stored,
     generate,
+    query_vector_at,
     stored_view,
 )
 from vecbench.search import HnswParams, IvfParams, Metric, build_index, normalize_rows, prepare
@@ -311,14 +312,98 @@ def nearest(rows: np.ndarray[Any, Any], of: np.ndarray[Any, Any], k: int) -> lis
     return [set(np.argsort(-row, kind="stable")[:k].tolist()) for row in rows]
 
 
+def clicks(spec: StoredPlayground, n: int = 10) -> list[tuple[float, ...]]:
+    """``n`` spots on the map of ``spec``, each a little away from a dot, as a user clicks them."""
+    points = stored_view(spec).points
+    step = len(points) // n
+    return [tuple(float(v) + 0.05 for v in points[i * step]) for i in range(n)]
+
+
+def sampled_base(root: Path) -> np.ndarray[Any, Any]:
+    """The normalized vectors of ``stored(root)``, as the playground searches them."""
+    return normalize_rows(sample_dataset(root, "mine", n_base=2_000, n_queries=0, seed=3).base)
+
+
+# --- the query vector built for a spot on the map --------------------------------------------
+
+
+def unit(v: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+    return np.asarray(v / np.linalg.norm(v), dtype=np.float64)
+
+
+def random_map(n: int, seed: int = 0) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any]]:
+    """``n`` dots on a 2-D map and a normalized 8-d vector for each."""
+    rng = np.random.default_rng(seed)
+    return rng.normal(size=(n, 2)), normalize_rows(rng.normal(size=(n, 8)))
+
+
+def by_distance(points: np.ndarray[Any, Any], at: tuple[float, ...]) -> np.ndarray[Any, Any]:
+    return np.argsort(np.linalg.norm(points - np.array(at), axis=1), kind="stable")
+
+
+def test_query_vector_is_a_normalized_float32_row() -> None:
+    points, vectors = random_map(500)
+
+    built = query_vector_at(points, vectors, (0.3, -0.2))
+
+    assert built.shape == (1, 8)
+    assert built.dtype == np.float32
+    assert np.linalg.norm(built) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_query_vector_is_the_vector_its_nearest_dots_share() -> None:
+    points, vectors = random_map(60)
+    at = (0.1, 0.1)
+    shared = unit(np.arange(1.0, 9.0))
+    vectors[by_distance(points, at)[:QUERY_DOTS_MIN]] = shared
+
+    built = query_vector_at(points, vectors, at)
+
+    np.testing.assert_allclose(built[0], shared, atol=1e-6)
+
+
+def test_query_vector_uses_one_percent_of_the_dots_and_no_dot_beyond() -> None:
+    points, vectors = random_map(2_000)
+    at = (0.2, 0.4)
+    order = by_distance(points, at)
+    built = query_vector_at(points, vectors, at)
+    far, last = vectors.copy(), vectors.copy()
+    far[order[20:]] = unit(np.ones(8))
+    last[order[19]] = unit(np.ones(8))
+
+    # 1% of 2,000 dots: the 20 nearest count, the 21st and beyond do not.
+    np.testing.assert_array_equal(query_vector_at(points, far, at), built)
+    assert not np.allclose(query_vector_at(points, last, at), built)
+
+
+def test_a_nearer_dot_weighs_more() -> None:
+    # 5 dots near the spot and 10 farther away: all 15 count, and the 5 near ones still win.
+    points = np.array([[0.0, 0.0]] * 5 + [[1.0, 0.0]] * 10)
+    vectors = normalize_rows(np.array([[1.0, 0.0]] * 5 + [[0.0, 1.0]] * 10))
+
+    built = query_vector_at(points, vectors, (0.3, 0.0))[0]
+
+    assert built[0] > built[1] > 0
+
+
+def test_a_click_on_stacked_dots_gives_their_vector() -> None:
+    points = np.zeros((30, 2))
+    vectors = normalize_rows(np.tile([3.0, 4.0], (30, 1)))
+
+    built = query_vector_at(points, vectors, (0.0, 0.0))
+
+    np.testing.assert_allclose(built[0], [0.6, 0.8], atol=1e-6)
+
+
+# --- the map ----------------------------------------------------------------------------------
+
+
 @pytest.mark.parametrize("dim", [2, 3])
-def test_stored_view_draws_every_sampled_vector_and_query(data_root: Path, dim: int) -> None:
+def test_stored_view_draws_every_sampled_vector(data_root: Path, dim: int) -> None:
     view = stored_view(stored(data_root, dim=dim))
 
     assert view.points.shape == (2_000, dim)
-    assert view.queries.shape == (60, dim)
     assert np.isfinite(view.points).all()
-    assert np.isfinite(view.queries).all()
     assert view.dataset_dim == STORED_DIM
 
 
@@ -329,14 +414,13 @@ def test_stored_map_is_the_same_for_the_same_seed(data_root: Path) -> None:
     again = stored_view(stored(data_root))
 
     np.testing.assert_array_equal(first.points, again.points)
-    np.testing.assert_array_equal(first.queries, again.queries)
 
 
 def test_neighbors_kept_is_the_share_of_true_neighbors_among_the_nearest_dots(
     data_root: Path,
 ) -> None:
     view = stored_view(stored(data_root))
-    sample = sample_dataset(data_root, "mine", n_base=2_000, n_queries=QUERY_MARKERS, seed=3)
+    sample = sample_dataset(data_root, "mine", n_base=2_000, n_queries=0, seed=3)
     base = normalize_rows(sample.base).astype(np.float64)
     probes = np.arange(NEIGHBORS_KEPT_PROBES)
     true = nearest(base[probes] @ base.T, probes, NEIGHBORS_KEPT_K)
@@ -355,29 +439,31 @@ def test_true_neighbors_sit_closer_to_the_query_on_the_map_than_other_vectors(
     spec = stored(data_root)
     view = stored_view(spec)
 
-    for query_index in range(0, 60, 6):
-        result = compare_stored(spec, query_index=query_index, k=10, approx=hnsw(STRONG, 64))
+    for click in clicks(spec):
+        result = compare_stored(spec, click, k=10, approx=hnsw(STRONG, 64))
         gaps = np.linalg.norm(view.points - np.array(result.query), axis=1)
         assert np.median(gaps[result.exact.ids]) < np.median(gaps)
 
 
-def test_compare_stored_draws_the_query_where_the_view_draws_it(data_root: Path) -> None:
+def test_compare_stored_draws_the_query_where_it_was_clicked(data_root: Path) -> None:
     spec = stored(data_root)
+    click = clicks(spec)[3]
 
-    result = compare_stored(spec, query_index=7, k=10, approx=hnsw(STRONG, 64))
+    result = compare_stored(spec, click, k=10, approx=hnsw(STRONG, 64))
 
     # Equal, not close: the web app compares them to tell a current result from an old one.
-    assert result.query == tuple(stored_view(spec).queries[7].tolist())
+    assert result.query == click
 
 
 def test_stored_exact_neighbors_match_numpy_cosine_in_full_dimension(data_root: Path) -> None:
     spec = stored(data_root)
-    sample = sample_dataset(data_root, "mine", n_base=2_000, n_queries=QUERY_MARKERS, seed=3)
-    base, query = normalize_rows(sample.base), normalize_rows(sample.queries[4:5])[0]
+    click = clicks(spec)[4]
+    base = sampled_base(data_root)
+    query = query_vector_at(stored_view(spec).points, base, click)[0]
     similarity = base.astype(np.float64) @ query
     expected = np.argsort(-similarity, kind="stable")[:10]
 
-    result = compare_stored(spec, query_index=4, k=10, approx=hnsw(STRONG, 64))
+    result = compare_stored(spec, click, k=10, approx=hnsw(STRONG, 64))
 
     assert result.metric is Metric.COSINE
     assert result.exact.ids == expected.tolist()
@@ -385,21 +471,29 @@ def test_stored_exact_neighbors_match_numpy_cosine_in_full_dimension(data_root: 
     assert result.exact.scores == sorted(result.exact.scores, reverse=True)
 
 
+def test_a_click_on_empty_map_space_searches_too(data_root: Path) -> None:
+    spec = stored(data_root)
+    points = stored_view(spec).points
+    far = tuple(float(v) for v in points.max(axis=0) + 10.0)
+
+    result = compare_stored(spec, far, k=10, approx=hnsw(STRONG, 64))
+
+    assert result.query == far
+    assert len(result.exact.ids) == 10
+
+
 def test_stored_strong_settings_find_every_neighbor(data_root: Path) -> None:
     spec = stored(data_root)
 
-    for query_index in range(0, 60, 12):
-        assert compare_stored(spec, query_index=query_index, k=10, approx=ivf(16, 16)).recall == 1
-        hnsw_result = compare_stored(spec, query_index=query_index, k=10, approx=hnsw(STRONG, 200))
-        assert hnsw_result.recall == 1
+    for click in clicks(spec, 5):
+        assert compare_stored(spec, click, k=10, approx=ivf(16, 16)).recall == 1
+        assert compare_stored(spec, click, k=10, approx=hnsw(STRONG, 200)).recall == 1
 
 
 def test_stored_weak_settings_miss_neighbors(data_root: Path) -> None:
     spec = stored(data_root)
 
-    results = [
-        compare_stored(spec, query_index=q, k=10, approx=ivf(32, 1)) for q in range(0, 60, 6)
-    ]
+    results = [compare_stored(spec, click, k=10, approx=ivf(32, 1)) for click in clicks(spec)]
 
     assert any(r.missed_ids for r in results)
 
@@ -408,7 +502,7 @@ def test_stored_ivf_cell_centers_sit_among_their_own_points_on_the_map(data_root
     spec = stored(data_root)
     view = stored_view(spec)
 
-    result = compare_stored(spec, query_index=0, k=10, approx=ivf(16, 2))
+    result = compare_stored(spec, clicks(spec)[0], k=10, approx=ivf(16, 2))
 
     assert result.cells is not None
     centers = np.array(result.cells.centroids)
@@ -451,16 +545,16 @@ def test_a_map_needs_more_vectors_than_umap_neighbors(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("query_index", "approx", "message"),
+    ("query", "approx", "message"),
     [
-        (60, hnsw(STRONG, 20), "query_index must be between 0 and 59"),
-        (-1, hnsw(STRONG, 20), "query_index must be between 0 and 59"),
-        (0, ivf(52, 1), "at least 39 points per cell"),
+        ((0.0, 0.0, 0.0), hnsw(STRONG, 20), "the query has 3 coordinates; the map has 2"),
+        ((0.0,), hnsw(STRONG, 20), "the query has 1 coordinates; the map has 2"),
+        ((0.0, 0.0), ivf(52, 1), "at least 39 points per cell"),
     ],
-    ids=["query-past-end", "negative-query", "too-many-cells"],
+    ids=["3-d-query-on-2-d-map", "1-d-query", "too-many-cells"],
 )
 def test_compare_stored_rejects_invalid_parameters(
-    data_root: Path, query_index: int, approx: HnswSearch | IvfSearch, message: str
+    data_root: Path, query: tuple[float, ...], approx: HnswSearch | IvfSearch, message: str
 ) -> None:
     with pytest.raises(ValueError, match=message):
-        compare_stored(stored(data_root), query_index=query_index, k=10, approx=approx)
+        compare_stored(stored(data_root), query, k=10, approx=approx)

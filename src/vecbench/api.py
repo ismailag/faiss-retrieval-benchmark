@@ -32,7 +32,6 @@ from vecbench.playground import (
     DIMENSIONS,
     LIMITS,
     MIN_POINTS_PER_CELL,
-    QUERY_MARKERS,
     TIMING_REPEATS,
     Bounds,
     Comparison,
@@ -192,10 +191,11 @@ class StoredSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     dataset: StoredViewParams
-    query_index: int = Field(
-        ge=0,
-        le=QUERY_MARKERS - 1,
-        description="Index into query_points of the points response: the query to search.",
+    query: list[FiniteFloat] = Field(
+        min_length=min(DIMENSIONS),
+        max_length=max(DIMENSIONS),
+        description="The clicked spot: one coordinate per dimension of the map. The server "
+        "builds the query's full vector from the sampled vectors drawn nearest to it.",
     )
     k: int = _bounded(LIMITS.k)
     hnsw: HnswSettings | None = None
@@ -205,6 +205,8 @@ class StoredSearchRequest(BaseModel):
 
     @model_validator(mode="after")
     def _one_valid_index(self) -> Self:
+        if len(self.query) != self.dataset.dim:
+            raise ValueError(f"query must have {self.dataset.dim} coordinates (dataset.dim)")
         self._approx = _approx_search(self.k, self.hnsw, self.ivf, self.dataset.n_points)
         return self
 
@@ -258,8 +260,8 @@ class SearchResponse(BaseModel):
     )
     k: int
     query: list[float] = Field(
-        description="The query on the view: itself for synthetic data, its place on the map for a "
-        "stored dataset."
+        description="The query on the view: itself for synthetic data, the clicked spot on the "
+        "map for a stored dataset."
     )
     approx_index: ApproxKind
     exact: NeighborsOut
@@ -297,9 +299,6 @@ class StoredPointsResponse(BaseModel):
     metric: Literal[Metric.COSINE]
     points: list[list[float]] = Field(
         description="The sampled base vectors on the UMAP map; search result ids index this list."
-    )
-    query_points: list[list[float]] = Field(
-        description="The sampled queries on the UMAP map; query_index indexes this list."
     )
     neighbors_kept: float = Field(
         description="The share of a sampled vector's 10 nearest neighbors (cosine, full "
@@ -482,7 +481,6 @@ def stored_points(
     return StoredPointsResponse(
         metric=Metric.COSINE,
         points=view.points.tolist(),
-        query_points=view.queries.tolist(),
         neighbors_kept=view.neighbors_kept,
         dataset_dim=view.dataset_dim,
     )
@@ -496,7 +494,7 @@ def stored_search(
     try:
         result = playground.compare_stored(
             _stored(data_dir, name, request.dataset),
-            query_index=request.query_index,
+            request.query,
             k=request.k,
             approx=request.approx(),
         )

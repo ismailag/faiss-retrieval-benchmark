@@ -14,7 +14,9 @@ benchmark. Only the picture is 2-D or 3-D: a UMAP map of the normalized vectors,
 vectors that are near in their full dimension near each other where it can. Vectors of 64 or 100
 dimensions do not fit into 2 or 3 without loss, so the map keeps only part of each vector's
 nearest neighbors among its nearest dots, and reports that share: near on the map is a hint, not
-the search.
+the search. The user clicks any spot on the map; the query is a full vector built from the dots
+around that spot (``query_vector_at``), so it is a guess at what lies there, and the search from
+it is exact.
 """
 
 import dataclasses
@@ -52,10 +54,18 @@ TIMING_REPEATS = 25
 DIMENSIONS = (2, 3)
 MIN_POINTS_PER_CELL = 39
 """FAISS k-means asks for at least this many training points per IVF cell."""
-QUERY_MARKERS = 200
-"""Queries of a stored dataset drawn on the map; the user picks one of them."""
 UMAP_NEIGHBORS = 15
 """UMAP's neighborhood size (its default). A map needs more vectors than this."""
+QUERY_DOTS_SHARE = 0.01
+QUERY_DOTS_MIN = UMAP_NEIGHBORS
+"""A clicked spot's query vector averages the ``max(QUERY_DOTS_MIN, QUERY_DOTS_SHARE * n)`` dots
+nearest to it. Probe (2026-12-20, GloVe-100, 200 held-out queries placed on the map by UMAP's
+``transform``, 2-D and 3-D): the share of the real query's 10 nearest neighbors that the built
+vector also finds. The rule was picked on samples with seeds 7 and 11, where averaging fewer dots
+or many more found fewer, and checked on seed 23. Over the three samples it found 0.25-0.28,
+0.13-0.19 and about 0.10 with 1,000, 3,000 and 10,000 dots; the nearest dot alone 0.16-0.21,
+0.07-0.12 and 0.05-0.07; UMAP's ``inverse_transform`` 0.13-0.15, 0.10-0.13 and 0.06-0.10. On
+seed 23 the rule found the most in each of the six cases."""
 NEIGHBORS_KEPT_K = 10
 NEIGHBORS_KEPT_PROBES = 500
 """A map's quality: the share of each probe's ``NEIGHBORS_KEPT_K`` nearest vectors that are also
@@ -156,7 +166,7 @@ class PlaygroundDataset:
 
 @dataclass(frozen=True)
 class StoredPlayground:
-    """A seeded sample of a stored dataset, drawn in ``dim`` (2 or 3) PCA dimensions."""
+    """A seeded sample of a stored dataset, drawn on a ``dim``-D (2 or 3) UMAP map."""
 
     root: Path
     name: str
@@ -216,7 +226,7 @@ class IvfCells:
 class Comparison:
     metric: Metric
     query: tuple[float, ...]
-    """The query on the view: itself for synthetic data, its place on the map for a stored
+    """The query on the view: itself for synthetic data, the clicked spot on the map for a stored
     dataset."""
     exact: Neighbors
     approx: Neighbors
@@ -242,8 +252,6 @@ class Comparison:
 class StoredView:
     points: NDArray[np.float64]
     """The sampled base vectors on the map: shape (n, dim of the view)."""
-    queries: NDArray[np.float64]
-    """The sampled queries on the map, by query index."""
     neighbors_kept: float
     """The share of a vector's 10 nearest neighbors (cosine, full dimension) that are also among
     its 10 nearest dots on the map: how far nearness on the map can be trusted."""
@@ -264,9 +272,7 @@ class _StoredMap:
 
 
 def _sample(spec: StoredPlayground) -> StoredSample:
-    return sample_dataset(
-        spec.root, spec.name, n_base=spec.n_points, n_queries=QUERY_MARKERS, seed=spec.seed
-    )
+    return sample_dataset(spec.root, spec.name, n_base=spec.n_points, n_queries=0, seed=spec.seed)
 
 
 def _stored_map(spec: StoredPlayground) -> _StoredMap:
@@ -307,10 +313,8 @@ def _umap_map(spec: StoredPlayground, sha256: str) -> _StoredMap:
         compatibility_layout=False,
     )
     points = np.asarray(reducer.fit_transform(base), dtype=np.float64)
-    queries = reducer.transform(prepare(sample.queries, Metric.COSINE))
     view = StoredView(
         points=points,
-        queries=np.asarray(queries, dtype=np.float64),
         neighbors_kept=_neighbors_kept(base, points),
         dataset_dim=sample.manifest.dim,
     )
@@ -344,34 +348,54 @@ def _nearest_others(index: faiss.Index, x: NDArray[np.float32], probes: int) -> 
 
 
 def stored_view(spec: StoredPlayground) -> StoredView:
-    """The UMAP map of a stored-dataset sample: its vectors and queries as dots."""
+    """The UMAP map of a stored-dataset sample: its vectors as dots."""
     return _stored_map(spec).view
+
+
+def query_vector_at(
+    points: NDArray[np.float64], vectors: NDArray[np.float32], at: Sequence[float]
+) -> Vectors:
+    """The full vector for spot ``at`` of a map: one normalized row.
+
+    A spot on a lossy map has no exact vector, so this is a guess: the average of the vectors of
+    the ``max(QUERY_DOTS_MIN, QUERY_DOTS_SHARE * n)`` dots nearest to the spot, each weighted by
+    ``exp(-2 d^2 / d_k^2)``, where ``d`` is its distance to the spot and ``d_k`` the distance of
+    the farthest of them. Nearer dots count more; the farthest still counts ``exp(-2)``, about
+    0.14 of a dot on the spot. ``points[i]`` is where ``vectors[i]`` is drawn.
+    """
+    count = min(len(points), max(QUERY_DOTS_MIN, int(QUERY_DOTS_SHARE * len(points))))
+    squared = np.sum((np.asarray(points, dtype=np.float64) - np.asarray(at)) ** 2, axis=1)
+    near = np.argpartition(squared, count - 1)[:count]
+    # Dots stacked on the spot have a farthest distance of 0: then every one counts 1.
+    widest = max(float(squared[near].max()), np.finfo(np.float64).tiny)
+    weights = np.exp(-2.0 * squared[near] / widest)
+    return prepare((weights @ np.asarray(vectors, dtype=np.float64)[near])[None, :], Metric.COSINE)
 
 
 def compare_stored(
     spec: StoredPlayground,
+    query: Sequence[float],
     *,
-    query_index: int,
     k: int,
     approx: HnswSearch | IvfSearch,
 ) -> Comparison:
-    """Search one sampled query of a stored dataset over the sampled base vectors.
+    """Search from a clicked spot on a stored dataset's map over the sampled base vectors.
 
-    Exact and approximate search run in the vectors' full dimension with cosine similarity.
-    The query and the IVF cell centers are returned at their places on the map.
+    The query vector is built for ``query``, the spot on the map (``query_vector_at``). Exact
+    and approximate search run in the vectors' full dimension with cosine similarity. The query
+    is returned as clicked, and the IVF cell centers at their places on the map.
     """
+    if len(query) != spec.dim:
+        raise ValueError(f"the query has {len(query)} coordinates; the map has {spec.dim}")
     stored = _stored_map(spec)
-    queries, base = stored.sample.queries, stored.base
-    if not 0 <= query_index < len(queries):
-        raise ValueError(f"query_index must be between 0 and {len(queries) - 1}, got {query_index}")
+    base = stored.base
     if isinstance(approx, IvfSearch) and approx.params.nlist * MIN_POINTS_PER_CELL > len(base):
         raise ValueError(
             f"nlist {approx.params.nlist} needs at least {MIN_POINTS_PER_CELL} points per cell; "
             f"the sample has {len(base)} points"
         )
-    point = prepare(queries[query_index : query_index + 1], Metric.COSINE)
-    on_view = stored.view.queries[query_index]
-    result = _compare(base, point, Metric.COSINE, k=k, approx=approx, on_view=on_view)
+    point = query_vector_at(stored.view.points, base, query)
+    result = _compare(base, point, Metric.COSINE, k=k, approx=approx, on_view=query)
     if result.cells is None:
         return result
     with stored.lock:

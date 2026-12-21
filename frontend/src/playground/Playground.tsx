@@ -54,18 +54,18 @@ export function loadingMessage(stored: string | undefined): string {
     : "Loading the points…";
 }
 
-/** The query marker nearest to a picked spot, by distance on the map. */
-export function nearestQuery(markers: readonly (readonly number[])[], at: readonly number[]): number {
-  let best = 0;
-  let bestSquared = Number.POSITIVE_INFINITY;
-  markers.forEach((marker, i) => {
-    const squared = marker.reduce((sum, v, axis) => sum + (v - (at[axis] ?? 0)) ** 2, 0);
-    if (squared < bestSquared) {
-      best = i;
-      bestSquared = squared;
-    }
-  });
-  return best;
+/** A spot the user picked on one stored dataset's map; `map` names the map (its points key). */
+export interface MapSpot {
+  map: string;
+  spot: number[];
+}
+
+/**
+ * The query on a stored dataset's map: the spot last picked on this map, else its first dot.
+ * The server builds the query's full vector from the dots around the spot.
+ */
+export function mapQuery(picked: MapSpot | null, map: string, dots: readonly (readonly number[])[]): number[] {
+  return picked?.map === map ? picked.spot : [...(dots[0] ?? [])];
 }
 
 export function Playground({ config }: { config: ConfigResponse }) {
@@ -74,14 +74,11 @@ export function Playground({ config }: { config: ConfigResponse }) {
   const [queries, setQueries] = useState(START_QUERY);
 
   // A stored dataset instead of synthetic clusters: searched in full dimension with cosine,
-  // drawn on a PCA map, with one of its sampled queries as the query.
+  // drawn on a UMAP map, from the spot the user picks on it.
   const datasets = useRequest("datasets", () => api.datasets(), 0);
   const [source, setSource] = useState<string | null>(null);
   const stored = datasets.data?.find((d) => d.name === source);
-  // A new object on every pick, so picking the marker of the current query again still moves
-  // the drawn query back onto it.
-  const [picked, setPicked] = useState({ index: 0 });
-  const queryIndex = stored ? Math.min(picked.index, stored.n_queries - 1) : 0;
+  const [picked, setPicked] = useState<MapSpot | null>(null);
 
   const dataset: DatasetParams = {
     dim: params.dim,
@@ -103,21 +100,23 @@ export function Playground({ config }: { config: ConfigResponse }) {
   const shown =
     points.data &&
     points.data.points[0]?.length === params.dim &&
-    "query_points" in points.data === (stored !== undefined)
+    "neighbors_kept" in points.data === (stored !== undefined)
       ? points.data
       : undefined;
-  const map = shown && "query_points" in shown ? shown : undefined;
-  const storedQuery = useMemo(() => {
-    const q = map?.query_points[queryIndex];
-    return q ? [...q] : undefined;
-  }, [map, queryIndex, picked]);
-  const query = stored ? (storedQuery ?? []) : queries[params.dim];
+  const map = shown && "neighbors_kept" in shown ? shown : undefined;
+  // The map on screen. While a new one loads, the old one stays but takes no clicks, and no
+  // search starts: a spot on one map means nothing on another.
+  const mapKey = points.dataKey ?? "";
+  const redrawing = map !== undefined && mapKey !== pointsKey;
+  const storedQuery = useMemo(() => mapQuery(picked, mapKey, map?.points ?? []), [picked, mapKey, map]);
+  const query = stored ? storedQuery : queries[params.dim];
 
   const approx = approxRequest(params);
   const syntheticBody: SearchRequest = { dataset, query: queries[params.dim], k: params.k, ...approx };
-  const storedBody: StoredSearchRequest = { dataset: view, query_index: queryIndex, k: params.k, ...approx };
+  const storedBody: StoredSearchRequest = { dataset: view, query: storedQuery, k: params.k, ...approx };
   const body = stored ? storedBody : syntheticBody;
-  const searchKey = `${pointsKey}|${JSON.stringify({ ...body, dataset: undefined })}`;
+  const searchKey =
+    stored && (map === undefined || redrawing) ? null : `${pointsKey}|${JSON.stringify({ ...body, dataset: undefined })}`;
   const search = useRequest(
     searchKey,
     (signal) =>
@@ -149,15 +148,17 @@ export function Playground({ config }: { config: ConfigResponse }) {
 
   const pick = useCallback(
     (q: number[]) => {
-      if (map) setPicked({ index: nearestQuery(map.query_points, q) });
-      else setQueries((all) => (q.length === 3 ? { ...all, 3: q } : { ...all, 2: q }));
+      // A spot on the old map means nothing on the new one, which is drawn from another sample.
+      if (map) {
+        if (!redrawing) setPicked({ map: mapKey, spot: q });
+      } else setQueries((all) => (q.length === 3 ? { ...all, 3: q } : { ...all, 2: q }));
     },
-    [map],
+    [map, mapKey, redrawing],
   );
 
   const choose = (name: string | null) => {
     setSource(name);
-    setPicked({ index: 0 });
+    setPicked(null);
     const chosen = datasets.data?.find((d) => d.name === name);
     if (chosen) {
       setParams((p) => consistent({ ...p, n_points: Math.min(p.n_points, chosen.n_base) }, config.min_points_per_cell));
@@ -178,9 +179,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
             points={shown}
             metric={map ? "cosine" : "l2"}
             redrawing={
-              map && points.dataKey !== pointsKey && !points.error && stored
-                ? `Drawing the new UMAP map of ${stored.name}…`
-                : undefined
+              redrawing && !points.error && stored ? `Drawing the new UMAP map of ${stored.name}…` : undefined
             }
             result={result}
             pending={search.dataKey !== searchKey}

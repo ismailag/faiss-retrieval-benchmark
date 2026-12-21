@@ -24,11 +24,6 @@ const ICONS = {
       <circle cx={8} cy={8} r={2.2} fill={palette.query} />
     </Icon>
   ),
-  queryOption: (
-    <Icon>
-      <circle cx={8} cy={8} r={3.6} fill="none" stroke={palette.query} strokeWidth={1.5} opacity={0.6} />
-    </Icon>
-  ),
   vector: (
     <Icon>
       <circle cx={8} cy={8} r={2.4} fill={palette.vector} opacity={0.9} />
@@ -93,9 +88,11 @@ export function mapNote(map: { datasetDim: number; neighborsKept: number }): str
     `near each other in all ${map.datasetDim} dimensions near each other where it can. ` +
     `${Math.round(map.neighborsKept * 100)}% of a vector's 10 nearest neighbors are also among its 10 ` +
     "nearest dots: nearness on the map is a hint, and its axes have no units. The search runs in " +
-    `all ${map.datasetDim} dimensions with cosine similarity over the sampled vectors. Rings are ` +
-    "queries you can pick: the dataset's own query vectors, kept apart from the vectors that are " +
-    "searched. Click one to search from it."
+    `all ${map.datasetDim} dimensions with cosine similarity over the sampled vectors. The query is ` +
+    `the spot you pick on the map. Its ${map.datasetDim}-D vector is the average of the vectors of ` +
+    "the dots nearest to it (1% of the dots, at least 15), nearer dots counting more: a guess at " +
+    "what lies there, not a real vector. On 3,000 GloVe-100 vectors, such a guess shares about " +
+    "13–19% of a real query's 10 nearest neighbors. The search from it is exact."
   );
 }
 
@@ -104,7 +101,6 @@ export function Legend({ dim, result, approx, hidden, onToggle, method, map }: L
   const radius = result?.exact.scores[result.exact.scores.length - 1];
   const items: Item[] = [
     { icon: ICONS.query, label: "Query" },
-    ...(map ? [{ icon: ICONS.queryOption, label: "Query you can pick", toggle: "queries" as const }] : []),
     { icon: ICONS.vector, label: "Vector" },
     ...(approx === "ivf" ? [{ icon: ICONS.scanned, label: "In a scanned cell" }] : []),
     { icon: ICONS.correct, label: "Correct match", count: result?.matched_ids.length, toggle: "correct" },

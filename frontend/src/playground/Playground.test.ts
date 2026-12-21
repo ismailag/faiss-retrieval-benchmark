@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Params } from "./Controls";
-import { approxLabel, approxRequest, loadingMessage, method, nearestQuery } from "./Playground";
+import { approxLabel, approxRequest, loadingMessage, mapQuery, method } from "./Playground";
 
 const PARAMS: Params = {
   approx: "hnsw",
@@ -42,20 +42,23 @@ describe("playground request", () => {
 });
 
 describe("stored-dataset query", () => {
-  const markers = [
-    [0, 0],
+  const dots = [
+    [4, 5],
     [1, 0],
-    [0, 2],
   ];
 
-  it("snaps a picked spot to the nearest query marker", () => {
-    expect(nearestQuery(markers, [0.9, 0.2])).toBe(1);
-    expect(nearestQuery(markers, [0.1, 1.5])).toBe(2);
-    expect(nearestQuery(markers, [-3, -3])).toBe(0);
+  it("is the spot clicked on this map, wherever it is", () => {
+    expect(mapQuery({ map: "glove:2", spot: [0.3, -7] }, "glove:2", dots)).toEqual([0.3, -7]);
   });
 
-  it("snaps in 3-D too", () => {
-    expect(nearestQuery([[0, 0, 0], [0, 0, 1]], [0, 0, 0.8])).toBe(1);
+  it("starts on the first dot of a map not clicked yet", () => {
+    expect(mapQuery(null, "glove:2", dots)).toEqual([4, 5]);
+    // A spot clicked on another map (other sample, seed or dimension) means nothing here.
+    expect(mapQuery({ map: "glove:3", spot: [0.3, -7, 1] }, "glove:2", dots)).toEqual([4, 5]);
+  });
+
+  it("is empty while the map has no dots", () => {
+    expect(mapQuery(null, "glove:2", [])).toEqual([]);
   });
 });
 
