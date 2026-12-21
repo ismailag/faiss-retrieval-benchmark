@@ -16,6 +16,7 @@ const HNSW: SearchResponse = {
   missed_ids: [7],
   incorrect_ids: [11],
   recall: 2 / 3,
+  map_recall: null,
   empty_slots: 0,
   ivf: null,
   timing_us: { exact: timing, approx: timing, repeats: 25 },
