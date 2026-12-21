@@ -1,18 +1,29 @@
+from dataclasses import dataclass
 from pathlib import Path
+from typing import ClassVar
 
+import numpy as np
 import pytest
 
 from vecbench.cli import main
 from vecbench.datasets import make_dataset
-from vecbench.projection import PcaProjection, TsneProjection
+from vecbench.projection import (
+    FittedMap,
+    ParamValue,
+    PcaProjection,
+    Projection,
+    TsneProjection,
+)
 from vecbench.projection_bench import (
     PRESETS,
     SAMPLE_SEED,
+    WARMUP_ROWS,
     ProjectionBenchResult,
     ProjectionPreset,
     report_table,
     run_projection_bench,
 )
+from vecbench.search import Vectors
 from vecbench.store import Source, StoredDatasetError, read_manifest, write_dataset
 
 PRIVATE = Source(kind="qdrant", origin="http://private-host:6333/collections/secret", public=False)
@@ -26,9 +37,7 @@ def data_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return root
 
 
-def preset(
-    *projections: PcaProjection | TsneProjection, seeds: tuple[int, ...]
-) -> ProjectionPreset:
+def preset(*projections: Projection, seeds: tuple[int, ...]) -> ProjectionPreset:
     return ProjectionPreset(
         n_points=400, projections=projections, dims=(2,), seeds=seeds, n_queries=None
     )
@@ -189,3 +198,42 @@ def test_the_published_preset_covers_every_requested_configuration() -> None:
     assert all(p["initialization"] == "pca" and p["learning_rate"] == "auto" for p in tsne)
     umap = {(p["n_neighbors"], p["min_dist"]) for m, p in params if m == "umap"}
     assert umap == {(n, d) for n in (5, 10, 15, 30, 50) for d in (0.0, 0.1, 0.3)}
+
+
+@dataclass(frozen=True)
+class Hungry:
+    """PCA that first holds ``fit_mib`` of memory. Its first fit, the warm-up, holds
+    ``WARMUP_MIB`` instead, as importing a library or compiling with numba does."""
+
+    method: ClassVar[str] = "hungry"
+    threads: ClassVar[int] = 1
+    fit_mib: int
+
+    def params(self) -> dict[str, ParamValue]:
+        return {"fit_mib": self.fit_mib}
+
+    def fit(self, x: Vectors, dim: int, seed: int) -> FittedMap:
+        mib = WARMUP_MIB if len(x) == WARMUP_ROWS else self.fit_mib
+        held = np.ones(mib * 2**20 // 8)  # written, so resident
+        fitted = PcaProjection().fit(x, dim, seed)
+        del held
+        return fitted
+
+
+WARMUP_MIB = 300
+
+
+def test_peak_memory_counts_the_fit_and_not_the_warm_up(data_root: Path) -> None:
+    result = run_projection_bench(
+        "test",
+        preset(Hungry(fit_mib=100), seeds=(7,)),
+        dataset="tiny",
+        expect_sha256=None,
+        data_root=data_root,
+        progress=lambda _: None,
+    )
+
+    (run,) = result.cases[0].runs
+    assert run.error is None
+    assert run.peak_rss_growth_mib is not None
+    assert 95 <= run.peak_rss_growth_mib < 150

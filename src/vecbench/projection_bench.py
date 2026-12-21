@@ -8,7 +8,7 @@ same population and the same evaluation queries for every configuration of a pre
   each k, against exact FAISS search on the normalized vectors.
 - Fit time: wall time of ``Projection.fit`` on the whole sample, separate from the evaluation.
 - Peak memory: the peak resident set size of the run's process during the fit, minus its
-  resident set size with the sample loaded (Linux only, else null).
+  resident set size just before the fit, after the warm-up (Linux only, else null).
 
 Each run starts a fresh process with the thread count of its projection set in the OpenMP, BLAS
 and numba variables, fits a small untimed warm-up map there (imports, JIT compilation), then
@@ -20,7 +20,6 @@ reported as the median and range over the runs.
 import multiprocessing
 import os
 import platform
-import resource
 import sys
 import tempfile
 import time
@@ -88,9 +87,10 @@ DEFINITIONS = {
     "fit_seconds": "Wall time of Projection.fit on the whole sample, after an untimed warm-up "
     "fit on the first warmup_rows rows in the same process. Excludes the evaluation.",
     "peak_rss_growth_mib": (
-        "ru_maxrss of the run's process after the fit minus its VmRSS before the warm-up, with "
-        "the sample loaded: the extra memory the warm-up and the fit needed at their peak. Null "
-        "where /proc is missing."
+        "The fit's peak memory: VmHWM of the run's process after the fit minus its VmRSS before "
+        "the fit. The peak mark is reset (/proc/self/clear_refs) after the warm-up, so library "
+        "imports, numba compilation and the warm-up fit are not counted; the sample was loaded "
+        "before. Null where Linux /proc is missing."
     ),
     "threads": "OMP_NUM_THREADS, OPENBLAS_NUM_THREADS, MKL_NUM_THREADS and NUMBA_NUM_THREADS of "
     "the run's process, and the projection's own thread count (openTSNE n_jobs).",
@@ -258,31 +258,38 @@ class _RunRequest:
     n_queries: int
 
 
-def _rss_mib() -> float | None:
-    """This process's resident set size now, from /proc; None elsewhere."""
+def _status_mib(key: str) -> float | None:
+    """One memory line of /proc/self/status (``VmRSS``, ``VmHWM``) in MiB; None elsewhere."""
     status = Path("/proc/self/status")
     if not status.exists():
         return None
     for line in status.read_text().splitlines():
-        if line.startswith("VmRSS:"):
+        if line.startswith(f"{key}:"):
             return int(line.split()[1]) / 1024
     return None
 
 
-def _peak_rss_mib() -> float:
-    """This process's peak resident set size (Linux reports ``ru_maxrss`` in KiB)."""
-    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+def _reset_peak_rss() -> bool:
+    """Set this process's peak RSS mark (``VmHWM``) to its RSS now (Linux 4.0 and later)."""
+    try:
+        Path("/proc/self/clear_refs").write_text("5")
+    except OSError:
+        return False
+    return True
 
 
 def _measure(request: _RunRequest) -> RunRecord:
     x = Vectors(np.load(request.sample_file))
     faiss.omp_set_num_threads(request.projection.threads)
-    loaded = _rss_mib()
+    # The warm-up imports the projection's library and compiles its numba code; the peak mark
+    # is reset after it, so the memory measured is the fit's own.
     request.projection.fit(Vectors(x[:WARMUP_ROWS]), request.dim, request.seed)
+    before = _status_mib("VmRSS") if _reset_peak_rss() else None
     start = time.perf_counter()
     fitted = request.projection.fit(x, request.dim, request.seed)
     fit_seconds = time.perf_counter() - start
-    growth = None if loaded is None else max(0.0, _peak_rss_mib() - loaded)
+    peak = _status_mib("VmHWM")
+    growth = None if before is None or peak is None else max(0.0, peak - before)
     start = time.perf_counter()
     quality = evaluate(x, fitted.points, ks=request.ks, n_queries=request.n_queries)
     eval_seconds = time.perf_counter() - start
