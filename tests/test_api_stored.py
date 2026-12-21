@@ -116,6 +116,7 @@ def test_search_matches_the_playground_comparison(
     np.testing.assert_allclose(body["exact"]["scores"], expected.exact.scores)
     assert body["query"] == [5.0, 5.0]
     assert body["recall"] == expected.recall
+    assert body["map_recall"] == expected.map_recall
     assert body["ivf"] is None
 
 

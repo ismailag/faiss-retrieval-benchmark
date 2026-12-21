@@ -3,7 +3,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from vecbench.projection_quality import KQuality, evaluate
+from vecbench.projection_quality import KQuality, evaluate, map_recall
 from vecbench.search import Metric, Vectors, prepare
 
 Array = np.ndarray[Any, Any]
@@ -130,3 +130,17 @@ def test_bad_input_is_rejected(points: Array, n_queries: int | None, message: st
 def test_a_k_below_one_is_rejected() -> None:
     with pytest.raises(ValueError, match="at least 1"):
         evaluate(unit_rows(60, 4, seed=8), np.zeros((60, 2)), ks=(0, 5))
+
+
+def test_map_recall_is_the_share_of_true_neighbours_among_the_dots_nearest_the_spot() -> None:
+    points = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 2.0], [3.0, 0.0], [0.0, -4.0]])
+
+    # The 3 dots nearest (0.1, 0) are 0, 1 and 2; two of the 3 true neighbours are among them.
+    assert map_recall([2, 3, 0], points, (0.1, 0.0)) == pytest.approx(2 / 3)
+    assert map_recall([0, 1], points, (0.1, 0.0)) == 1.0
+    assert map_recall([4], points, (0.1, 0.0)) == 0.0
+
+
+def test_map_recall_needs_true_neighbours() -> None:
+    with pytest.raises(ValueError, match="at least one"):
+        map_recall([], np.zeros((3, 2)), (0.0, 0.0))

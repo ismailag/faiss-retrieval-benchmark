@@ -620,6 +620,11 @@ export interface components {
             ivf: components["schemas"]["IvfCellsOut"] | null;
             /** K */
             k: number;
+            /**
+             * Map Recall
+             * @description Stored dataset only: the share of the k exact neighbors that are among the k dots drawn nearest the query on the map, a measure of the map, not of the search. Null for synthetic data, whose points are their own view.
+             */
+            map_recall: number | null;
             /** Matched Ids */
             matched_ids: number[];
             /** @description l2 for synthetic data; cosine, in the vectors' full dimension, for a stored dataset. */

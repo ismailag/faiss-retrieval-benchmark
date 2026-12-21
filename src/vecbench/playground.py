@@ -34,7 +34,7 @@ from numpy.typing import NDArray
 from vecbench.datasets import SyntheticVectors, make_dataset
 from vecbench.metrics import Summary, summarize
 from vecbench.projection import FittedMap, TsneProjection
-from vecbench.projection_quality import ProjectionQuality, evaluate
+from vecbench.projection_quality import ProjectionQuality, evaluate, map_recall
 from vecbench.search import (
     HnswParams,
     IvfParams,
@@ -247,6 +247,9 @@ class Comparison:
     empty_slots: int
     cells: IvfCells | None
     """Set for IVF only."""
+    map_recall: float | None
+    """Stored datasets only: the share of the exact neighbors among the k dots drawn nearest the
+    clicked spot (``projection_quality.map_recall``). Synthetic points are their own view."""
     exact_us: Summary
     approx_us: Summary
     repeats: int
@@ -361,6 +364,9 @@ def compare_stored(
         )
     point = query_vector_at(stored.view.points, base, query)
     result = _compare(base, point, Metric.COSINE, k=k, approx=approx, on_view=query)
+    result = dataclasses.replace(
+        result, map_recall=map_recall(result.exact.ids, stored.view.points, query)
+    )
     if result.cells is None:
         return result
     with stored.lock:
@@ -444,6 +450,7 @@ def _compare(
         cells=_ivf_cells(index, base, point, approx.nprobe)
         if isinstance(approx, IvfSearch)
         else None,
+        map_recall=None,
         exact_us=exact_us,
         approx_us=approx_us,
         repeats=TIMING_REPEATS,

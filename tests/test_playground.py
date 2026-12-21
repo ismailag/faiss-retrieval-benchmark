@@ -450,6 +450,24 @@ def test_true_neighbors_sit_closer_to_the_query_on_the_map_than_other_vectors(
         assert np.median(gaps[result.exact.ids]) < np.median(gaps)
 
 
+def test_compare_stored_reports_the_true_neighbors_drawn_nearest_the_click(
+    data_root: Path,
+) -> None:
+    spec = stored(data_root)
+    points = stored_view(spec).points
+    click = clicks(spec)[2]
+
+    result = compare_stored(spec, click, k=10, approx=hnsw(STRONG, 64))
+
+    nearest_dots = np.argsort(np.linalg.norm(points - np.array(click), axis=1), kind="stable")[:10]
+    expected = len(set(result.exact.ids) & set(nearest_dots.tolist())) / 10
+    assert result.map_recall == expected
+
+
+def test_a_synthetic_search_has_no_map_recall() -> None:
+    assert compare(SPEC, (0.1, 0.2), k=10, approx=hnsw(STRONG, 64)).map_recall is None
+
+
 def test_compare_stored_draws_the_query_where_it_was_clicked(data_root: Path) -> None:
     spec = stored(data_root)
     click = clicks(spec)[3]

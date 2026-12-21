@@ -164,6 +164,7 @@ def test_search_returns_exact_neighbors_and_classification(client: TestClient) -
         "missed_ids",
         "incorrect_ids",
         "recall",
+        "map_recall",
         "empty_slots",
         "ivf",
         "timing_us",
@@ -177,6 +178,7 @@ def test_search_returns_exact_neighbors_and_classification(client: TestClient) -
     assert set(body["matched_ids"]) | set(body["missed_ids"]) == set(body["exact"]["ids"])
     assert body["timing_us"]["repeats"] == 25
     assert (body["approx_index"], body["ivf"], body["empty_slots"]) == ("hnsw", None, 0)
+    assert body["map_recall"] is None
 
 
 def test_ivf_search_returns_the_scanned_cells(client: TestClient) -> None:

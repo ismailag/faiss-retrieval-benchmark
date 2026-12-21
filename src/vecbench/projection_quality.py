@@ -114,6 +114,20 @@ def evaluate(
     )
 
 
+def map_recall(exact_ids: Sequence[int], points: NDArray[Any], spot: Sequence[float]) -> float:
+    """One query's recall on the map: the share of its ``k`` true neighbours (``exact_ids``, ids
+    into ``points``) that are among the ``k`` dots nearest to ``spot``, where it is drawn.
+
+    The query is not one of the dots, so nothing is left out.
+    """
+    k = len(exact_ids)
+    if k == 0:
+        raise ValueError("map recall needs at least one true neighbour")
+    squared = np.sum((np.asarray(points, dtype=np.float64) - np.asarray(spot)) ** 2, axis=1)
+    nearest = np.argsort(squared, kind="stable")[:k]
+    return len(set(exact_ids) & {int(i) for i in nearest}) / k
+
+
 def _check_points(points: NDArray[Any], n: int) -> NDArray[np.float32]:
     if points.ndim != 2:
         raise ValueError(f"points must be a 2-D array, got shape {points.shape}")

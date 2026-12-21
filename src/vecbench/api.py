@@ -274,6 +274,11 @@ class SearchResponse(BaseModel):
     )
     incorrect_ids: list[int] = Field(description="Approximate results that are not true neighbors.")
     recall: float = Field(description="Matched / k; an empty slot counts as a miss.")
+    map_recall: float | None = Field(
+        description="Stored dataset only: the share of the k exact neighbors that are among the "
+        "k dots drawn nearest the query on the map, a measure of the map, not of the search. "
+        "Null for synthetic data, whose points are their own view."
+    )
     empty_slots: int = Field(
         description="Result slots IVF could not fill: its scanned cells held fewer than k points."
     )
@@ -549,6 +554,7 @@ def _search_response(
         missed_ids=result.missed_ids,
         incorrect_ids=result.incorrect_ids,
         recall=result.recall,
+        map_recall=result.map_recall,
         empty_slots=result.empty_slots,
         ivf=None
         if cells is None
