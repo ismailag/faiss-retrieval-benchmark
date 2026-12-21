@@ -26,7 +26,6 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import faiss
 import numpy as np
@@ -34,6 +33,7 @@ from numpy.typing import NDArray
 
 from vecbench.datasets import SyntheticVectors, make_dataset
 from vecbench.metrics import Summary, summarize
+from vecbench.projection import FittedMap, TsneProjection
 from vecbench.search import (
     HnswParams,
     IvfParams,
@@ -47,9 +47,6 @@ from vecbench.search import (
 )
 from vecbench.store import StoredSample, sample_dataset
 
-if TYPE_CHECKING:
-    from openTSNE import TSNEEmbedding
-
 TIMING_REPEATS = 25
 DIMENSIONS = (2, 3)
 MIN_POINTS_PER_CELL = 39
@@ -61,6 +58,8 @@ TSNE_THREADS = 4
 """Threads openTSNE fits a map with. Probe (2026-12-21, GloVe-100, 3,000 vectors, 2-D and 3-D):
 1 and 4 threads each gave the same map twice for the same seed. On 10,000 vectors in 3-D, 4
 threads took about 80 s and 1 thread 154 s."""
+MAP_PROJECTION = TsneProjection(perplexity=TSNE_PERPLEXITY, threads=TSNE_THREADS)
+"""How a stored dataset's sample is drawn."""
 QUERY_DOTS = 5
 """A clicked spot's query vector averages the vectors of the ``QUERY_DOTS`` dots nearest to it.
 Probe (2026-12-21, GloVe-100, the playground's own t-SNE maps, 200 held-out queries placed on
@@ -269,10 +268,10 @@ class _StoredMap:
     base: Vectors
     """The sampled base vectors, normalized: what the searches run on."""
     view: StoredView
-    embedding: "TSNEEmbedding"
+    fitted: FittedMap
     """The fitted map, which places IVF cell centers on it."""
     lock: threading.Lock = field(default_factory=threading.Lock)
-    """Held while ``embedding`` places points: concurrent requests share a cached map."""
+    """Held while ``fitted`` places points: concurrent requests share a cached map."""
 
 
 def _sample(spec: StoredPlayground) -> StoredSample:
@@ -290,40 +289,22 @@ def _stored_map(spec: StoredPlayground) -> _StoredMap:
 
 @functools.lru_cache(maxsize=MAP_CACHE_SIZE)
 def _tsne_map(spec: StoredPlayground, sha256: str) -> _StoredMap:
-    """Fit t-SNE (openTSNE) on one sample. ``sha256``, the dataset's version, only keys the cache.
+    """Fit ``MAP_PROJECTION`` on one sample. ``sha256``, the dataset's version, only keys the cache.
 
-    openTSNE starts from the vectors' PCA and runs with cosine distance, the sample's seed and
-    ``TSNE_THREADS`` threads, so the same sample always gives the same map. It uses Barnes-Hut,
-    which handles 3-D too (FFT stops at 2-D). Probe (2026-12-21, GloVe-100, 2-D, seeds 7 and 11):
-    Barnes-Hut took 2-3 s for 1,000 vectors, 9 s for 3,000 and 29 s for 9,000, FFT 15-24, 25 and
-    32-33 s; the neighbors kept differed by at most 0.013, either way.
+    The map uses the sample's seed, so the same sample always gives the same map. Probe
+    (2026-12-21, GloVe-100, 2-D, seeds 7 and 11): Barnes-Hut took 2-3 s for 1,000 vectors, 9 s
+    for 3,000 and 29 s for 9,000, FFT 15-24, 25 and 32-33 s; the neighbors kept differed by at
+    most 0.013, either way.
     """
-    # Imported here: openTSNE loads only when a map is drawn, never in a benchmark run.
-    from openTSNE import TSNE
-
     sample = _sample(spec)
     base = prepare(sample.base, Metric.COSINE)
-    if len(base) <= 3 * TSNE_PERPLEXITY:
-        raise ValueError(
-            f"a t-SNE map needs more than {3 * TSNE_PERPLEXITY} vectors; the sample has {len(base)}"
-        )
-    embedding = TSNE(
-        n_components=spec.dim,
-        perplexity=TSNE_PERPLEXITY,
-        metric="cosine",
-        initialization="pca",
-        negative_gradient_method="bh",
-        random_state=spec.seed,
-        n_jobs=TSNE_THREADS,
-    ).fit(base)
-    # A copy: openTSNE's ``transform`` moves ``embedding`` in place (see ``compare_stored``).
-    points = np.array(embedding, dtype=np.float64)
+    fitted = MAP_PROJECTION.fit(base, spec.dim, spec.seed)
     view = StoredView(
-        points=points,
-        neighbors_kept=_neighbors_kept(base, points),
+        points=fitted.points,
+        neighbors_kept=_neighbors_kept(base, fitted.points),
         dataset_dim=sample.manifest.dim,
     )
-    return _StoredMap(sample=sample, base=base, view=view, embedding=embedding)
+    return _StoredMap(sample=sample, base=base, view=view, fitted=fitted)
 
 
 def _neighbors_kept(base: Vectors, points: NDArray[np.float64]) -> float:
@@ -404,11 +385,7 @@ def compare_stored(
     if result.cells is None:
         return result
     with stored.lock:
-        placed = stored.embedding.transform(np.array(result.cells.centroids, dtype=np.float32))
-        # openTSNE 1.0.4's ``transform`` first centers the fitted map on its bounding box, in
-        # place, and places the new points in that frame. Shift them back to where the map's
-        # dots were drawn: the move is one translation of every row.
-        centroids = np.asarray(placed) + (stored.view.points[0] - stored.embedding[0])
+        centroids = stored.fitted.transform(np.array(result.cells.centroids, dtype=np.float32))
     cells = dataclasses.replace(
         result.cells, centroids=[tuple(float(v) for v in c) for c in centroids]
     )

@@ -1,0 +1,124 @@
+"""Maps of high-dimensional vectors in 2 or 3 dimensions, for the eye only.
+
+A projection fits a map on normalized vectors (cosine, as the playground searches them) and
+returns where each vector is drawn. Nothing is ever searched on the map: the search runs on the
+vectors. ``projection_quality`` measures how much of each vector's neighbourhood a map keeps.
+
+Each projection library is imported only when a map is fitted, so a benchmark run never loads
+it.
+"""
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
+
+import numpy as np
+from numpy.typing import NDArray
+
+from vecbench.search import Vectors
+
+if TYPE_CHECKING:
+    from openTSNE import TSNEEmbedding
+
+MAP_DIMENSIONS = (2, 3)
+ParamValue = int | float | str
+
+
+class FittedMap(Protocol):
+    @property
+    def points(self) -> NDArray[np.float64]:
+        """Where each fitted vector is drawn: shape (n, dim)."""
+
+    def transform(self, x: NDArray[np.float32]) -> NDArray[np.float64]:
+        """Where new vectors are drawn on the fitted map: shape (len(x), dim). They need not be
+        normalized (IVF cell centers are not): cosine ignores the length."""
+
+
+class Projection(Protocol):
+    method: ClassVar[str]
+
+    @property
+    def threads(self) -> int:
+        """Threads the fit runs on."""
+
+    def params(self) -> dict[str, ParamValue]:
+        """The settings that define the map, for result files."""
+
+    def fit(self, x: Vectors, dim: int, seed: int) -> FittedMap:
+        """Fit a ``dim``-D map of ``x``; the same ``x``, ``dim`` and ``seed`` give the same map."""
+
+
+@dataclass(frozen=True)
+class TsneProjection:
+    """t-SNE with openTSNE: cosine distance, PCA initialization, Barnes-Hut.
+
+    Barnes-Hut handles 3-D too (openTSNE's FFT method stops at 2-D). The learning rate is
+    openTSNE's automatic one (n / 12). ``n_iter`` runs after 250 iterations of early
+    exaggeration.
+    """
+
+    method: ClassVar[str] = "tsne"
+    perplexity: float
+    threads: int
+    n_iter: int = 500
+
+    def params(self) -> dict[str, ParamValue]:
+        return {
+            "perplexity": self.perplexity,
+            "initialization": "pca",
+            "learning_rate": "auto",
+            "early_exaggeration_iter": 250,
+            "n_iter": self.n_iter,
+            "negative_gradient_method": "bh",
+        }
+
+    def fit(self, x: Vectors, dim: int, seed: int) -> FittedMap:
+        from openTSNE import TSNE
+
+        check_dim(dim)
+        if len(x) <= 3 * self.perplexity:
+            raise ValueError(
+                f"a t-SNE map needs more than {3 * self.perplexity:g} vectors; "
+                f"the sample has {len(x)}"
+            )
+        embedding = TSNE(
+            n_components=dim,
+            perplexity=self.perplexity,
+            metric="cosine",
+            initialization="pca",
+            negative_gradient_method="bh",
+            n_iter=self.n_iter,
+            random_state=seed,
+            n_jobs=self.threads,
+        ).fit(x)
+        return _TsneMap(embedding=embedding, points=checked_points(embedding, len(x), dim))
+
+
+@dataclass(frozen=True)
+class _TsneMap:
+    embedding: "TSNEEmbedding"
+    """openTSNE's map, which ``transform`` moves in place."""
+    points: NDArray[np.float64]
+    """A copy of the fitted map: it never moves."""
+
+    def transform(self, x: NDArray[np.float32]) -> NDArray[np.float64]:
+        placed = self.embedding.transform(x)
+        # openTSNE 1.0.4's ``transform`` first centers ``embedding`` on its bounding box, in
+        # place, and places the new points in that frame. Shift them back to where ``points``
+        # are drawn: the move is one translation of every row.
+        moved = np.asarray(self.embedding, dtype=np.float64)
+        return np.asarray(placed, dtype=np.float64) + (self.points[:1] - moved[:1])
+
+
+def checked_points(points: Any, n: int, dim: int) -> NDArray[np.float64]:
+    """A fitted map's points as float64, after checking their shape and that they are finite."""
+    array = np.array(points, dtype=np.float64)
+    if array.shape != (n, dim):
+        raise ValueError(f"the map has shape {array.shape}, expected {(n, dim)}")
+    if not np.isfinite(array).all():
+        raise ValueError("the map has coordinates that are not finite")
+    return array
+
+
+def check_dim(dim: int) -> None:
+    if dim not in MAP_DIMENSIONS:
+        raise ValueError(f"a map has 2 or 3 dimensions, got {dim}")

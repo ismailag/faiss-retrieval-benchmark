@@ -24,6 +24,7 @@ class TSNE:
         metric: str = ...,
         n_jobs: int = ...,
         negative_gradient_method: Literal["fft", "bh", "auto"] = ...,
+        n_iter: int = ...,
         random_state: int | None = ...,
     ) -> None: ...
     def fit(self, X: ArrayLike) -> TSNEEmbedding: ...
