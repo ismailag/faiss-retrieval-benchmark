@@ -78,16 +78,58 @@ export interface LegendProps {
   /** How the approximate index searches, in one sentence. */
   method: string;
   /** Set for a stored dataset: the view is a t-SNE map, not the vectors themselves. */
-  map?: { datasetDim: number; neighborsKept: number };
+  map?: MapInfo;
 }
 
-/** Under the legend for a stored dataset: what the map keeps and what it does not show. */
-export function mapNote(map: { datasetDim: number; neighborsKept: number }): string {
+/** A stored dataset's map: what it draws and how much of each neighborhood it keeps. */
+export interface MapInfo {
+  datasetDim: number;
+  /** Vectors drawn: the seeded sample the search runs on. */
+  nPoints: number;
+  datasetNBase: number;
+  /** Sampled vectors the quality is measured over. */
+  qualityQueries: number;
+  quality: readonly { k: number; recall: number; trustworthiness: number; continuity: number }[];
+}
+
+const count = (n: number) => n.toLocaleString("en-US");
+
+function coverage(map: MapInfo): string {
+  if (map.nPoints >= map.datasetNBase) return `It draws all ${count(map.nPoints)} vectors of the dataset. `;
+  const share = ((100 * map.nPoints) / map.datasetNBase).toPrecision(2);
+  return (
+    `It draws ${count(map.nPoints)} of the dataset's ${count(map.datasetNBase)} vectors (${share}%); ` +
+    `the search runs on these ${count(map.nPoints)} only. `
+  );
+}
+
+function kept(map: MapInfo): string {
+  const at10 = map.quality.find((q) => q.k === 10);
+  if (!at10) return "";
+  return (
+    `Over ${count(map.qualityQueries)} of them, ${Math.round(at10.recall * 100)}% of a vector's 10 ` +
+    `nearest neighbors are also among its 10 nearest dots (recall@10); trustworthiness@10 is ` +
+    `${at10.trustworthiness.toFixed(2)} and continuity@10 ${at10.continuity.toFixed(2)} (1 would mean ` +
+    "that no dot near on the map is far in truth, and that no true neighbor is drawn far). "
+  );
+}
+
+/**
+ * Under the legend for a stored dataset: what the map draws, what it keeps and what it does not
+ * show; with `clicked`, how many of this query's true neighbors lie near the spot.
+ */
+export function mapNote(map: MapInfo, clicked?: { k: number; mapRecall: number }): string {
+  const own = clicked
+    ? `For this query, ${Math.round(clicked.mapRecall * clicked.k)} of its ${clicked.k} true neighbors ` +
+      `are among the ${clicked.k} dots nearest the spot. `
+    : "";
   return (
     `This is a t-SNE map of the normalized ${map.datasetDim}-D vectors: it places vectors that are ` +
     `near each other in all ${map.datasetDim} dimensions near each other where it can. ` +
-    `${Math.round(map.neighborsKept * 100)}% of a vector's 10 nearest neighbors are also among its 10 ` +
-    "nearest dots: nearness on the map is a hint, and its axes have no units. The search runs in " +
+    coverage(map) +
+    kept(map) +
+    own +
+    "Nearness on the map is a hint, and its axes have no units. The search runs in " +
     `all ${map.datasetDim} dimensions with cosine similarity over the sampled vectors. The query is ` +
     `the spot you pick on the map. Its ${map.datasetDim}-D vector is the average of the vectors of ` +
     "the 5 dots nearest to it, nearer dots counting more: a guess at what lies there, not a real " +
@@ -142,7 +184,11 @@ export function Legend({ dim, result, approx, hidden, onToggle, method, map }: L
       </ul>
       {map ? (
         <p className="legend-note">
-          {mapNote(map)} {method}
+          {mapNote(
+            map,
+            result && result.map_recall !== null ? { k: result.k, mapRecall: result.map_recall } : undefined,
+          )}{" "}
+          {method}
         </p>
       ) : (
         <p className="legend-note">

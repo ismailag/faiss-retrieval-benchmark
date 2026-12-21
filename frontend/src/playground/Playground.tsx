@@ -200,7 +200,10 @@ export function Playground({ config }: { config: ConfigResponse }) {
                 map={
                   map && {
                     datasetDim: map.dataset_dim,
-                    neighborsKept: map.quality.find((q) => q.k === 10)?.recall ?? 0,
+                    nPoints: map.points.length,
+                    datasetNBase: map.dataset_n_base,
+                    qualityQueries: map.quality_queries,
+                    quality: map.quality,
                   }
                 }
               />
