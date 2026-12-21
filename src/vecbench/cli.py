@@ -16,6 +16,16 @@ from vecbench.bench import PRESETS, configure, run_benchmark
 from vecbench.databases import import_qdrant, import_s3vectors
 from vecbench.environment import GitState, read_git_state
 from vecbench.files import write_atomically
+from vecbench.projection_bench import (
+    GLOVE_NAME,
+    GLOVE_SHA256,
+    PUBLISHED_PRESETS,
+    ProjectionBenchResult,
+    report_table,
+    result_path,
+    run_projection_bench,
+)
+from vecbench.projection_bench import PRESETS as PROJECTION_PRESETS
 from vecbench.report import render_report
 from vecbench.results import (
     DEFAULT_RESULTS_DIR,
@@ -341,6 +351,93 @@ def _openapi(args: argparse.Namespace) -> int:
     return 0
 
 
+def _projection_one(
+    preset: str, *, dataset: str, data_dir: Path, out: Path, git: GitState | None
+) -> int:
+    expect = GLOVE_SHA256 if dataset == GLOVE_NAME else None
+    try:
+        result = run_projection_bench(
+            preset,
+            PROJECTION_PRESETS[preset],
+            dataset=dataset,
+            expect_sha256=expect,
+            data_root=data_dir,
+            progress=_progress,
+            git=git,
+        )
+    except (FileNotFoundError, StoredDatasetError) as error:
+        return _dataset_error(error)
+    try:
+        result.write(out)
+    except OSError as error:
+        return _fail(f"cannot write {out}: {error}")
+    print(f"wrote {out}")
+    if result.failed_runs:
+        return _fail(f"{result.failed_runs} runs failed; see the errors in {out}")
+    return 0
+
+
+def _projection_bench(args: argparse.Namespace) -> int:
+    if args.published:
+        if args.out is not None or args.dataset is not None:
+            return _fail("--published writes to fixed places; it takes no --out or --dataset")
+        # Read once: each run writes a result file that git tracks.
+        git = read_git_state()
+        for preset in PUBLISHED_PRESETS:
+            code = _projection_one(
+                preset, dataset=GLOVE_NAME, data_dir=args.data_dir, out=result_path(preset), git=git
+            )
+            if code != 0:
+                return code
+        return 0
+    dataset = args.dataset or GLOVE_NAME
+    if args.out is None and args.preset in PUBLISHED_PRESETS and dataset != GLOVE_NAME:
+        return _fail(
+            f"{args.preset} is a published preset: a run on another dataset would replace its "
+            "published result; give --out to write it elsewhere"
+        )
+    out = args.out or result_path(args.preset)
+    return _projection_one(args.preset, dataset=dataset, data_dir=args.data_dir, out=out, git=None)
+
+
+def _projection_report(args: argparse.Namespace) -> int:
+    try:
+        result = ProjectionBenchResult.read(args.result)
+    except (OSError, UnicodeDecodeError, ValidationError) as error:
+        return _fail(f"cannot read {args.result}: {error}")
+    print(report_table(result), end="")
+    return 0
+
+
+def _add_projection_parser(
+    commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
+) -> None:
+    """vecbench projection bench|report: how much neighborhood each map keeps."""
+    projection = commands.add_parser(
+        "projection", help="benchmark the 2-D and 3-D maps (t-SNE, PCA) of a stored dataset"
+    )
+    actions = projection.add_subparsers(dest="projection_command", required=True)
+    bench = actions.add_parser("bench", help="run a projection preset and write its result JSON")
+    which = bench.add_mutually_exclusive_group(required=True)
+    which.add_argument("--preset", choices=sorted(PROJECTION_PRESETS))
+    which.add_argument(
+        "--published",
+        action="store_true",
+        help="run every published projection preset on GloVe-100 into results/",
+    )
+    bench.add_argument("--dataset", help=f"stored dataset (default: {GLOVE_NAME})")
+    bench.add_argument(
+        "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
+    )
+    bench.add_argument(
+        "--out", type=Path, help="result file (default: results/projection-<preset>.json)"
+    )
+    bench.set_defaults(handler=_projection_bench)
+    report = actions.add_parser("report", help="print a projection result as a markdown table")
+    report.add_argument("result", type=Path)
+    report.set_defaults(handler=_projection_report)
+
+
 def _add_report_paths(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--charts", type=Path, help="SVG output folder (default: the preset's folder)"
@@ -470,6 +567,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         _add_serve_parser,
         _add_data_parser,
         _add_openapi_parser,
+        _add_projection_parser,
     ):
         add(commands)
     args = parser.parse_args(argv)
