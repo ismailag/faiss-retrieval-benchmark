@@ -90,6 +90,7 @@ Benchmark:
 uv run vecbench data import ann-benchmarks --dataset glove-100-angular   # once: download, check, store
 uv run vecbench bench --preset smoke --out /tmp/smoke.json   # sanity run, a few seconds
 uv run vecbench bench --published --report                   # regenerates every published result and chart
+uv run vecbench projection bench --published                 # regenerates the playground map's projection result
 ```
 
 API (local only, listens on 127.0.0.1):
