@@ -15,7 +15,7 @@ from vecbench.playground import (
     MIN_POINTS_PER_CELL,
     NEIGHBORS_KEPT_K,
     NEIGHBORS_KEPT_PROBES,
-    QUERY_DOTS_MIN,
+    QUERY_DOTS,
     TIMING_REPEATS,
     HnswSearch,
     IvfSearch,
@@ -355,31 +355,32 @@ def test_query_vector_is_the_vector_its_nearest_dots_share() -> None:
     points, vectors = random_map(60)
     at = (0.1, 0.1)
     shared = unit(np.arange(1.0, 9.0))
-    vectors[by_distance(points, at)[:QUERY_DOTS_MIN]] = shared
+    vectors[by_distance(points, at)[:QUERY_DOTS]] = shared
 
     built = query_vector_at(points, vectors, at)
 
     np.testing.assert_allclose(built[0], shared, atol=1e-6)
 
 
-def test_query_vector_uses_one_percent_of_the_dots_and_no_dot_beyond() -> None:
-    points, vectors = random_map(2_000)
+@pytest.mark.parametrize("n", [100, 10_000])
+def test_query_vector_uses_the_5_nearest_dots_and_no_dot_beyond(n: int) -> None:
+    points, vectors = random_map(n)
     at = (0.2, 0.4)
     order = by_distance(points, at)
     built = query_vector_at(points, vectors, at)
     far, last = vectors.copy(), vectors.copy()
-    far[order[20:]] = unit(np.ones(8))
-    last[order[19]] = unit(np.ones(8))
+    far[order[5:]] = unit(np.ones(8))
+    last[order[4]] = unit(np.ones(8))
 
-    # 1% of 2,000 dots: the 20 nearest count, the 21st and beyond do not.
+    # However many dots the map has, the 5 nearest count and the 6th and beyond do not.
     np.testing.assert_array_equal(query_vector_at(points, far, at), built)
     assert not np.allclose(query_vector_at(points, last, at), built)
 
 
 def test_a_nearer_dot_weighs_more() -> None:
-    # 5 dots near the spot and 10 farther away: all 15 count, and the 5 near ones still win.
-    points = np.array([[0.0, 0.0]] * 5 + [[1.0, 0.0]] * 10)
-    vectors = normalize_rows(np.array([[1.0, 0.0]] * 5 + [[0.0, 1.0]] * 10))
+    # 2 dots near the spot and 3 farther away: all 5 count, and the 2 near ones still win.
+    points = np.array([[0.0, 0.0]] * 2 + [[1.0, 0.0]] * 3)
+    vectors = normalize_rows(np.array([[1.0, 0.0]] * 2 + [[0.0, 1.0]] * 3))
 
     built = query_vector_at(points, vectors, (0.3, 0.0))[0]
 

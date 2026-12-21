@@ -9,8 +9,9 @@ describe("t-SNE map note", () => {
     expect(note).toContain("all 100 dimensions with cosine similarity");
     expect(note).toContain("The query is the spot you pick on the map.");
     expect(note).toContain(
-      "Its 100-D vector is the average of the vectors of the dots nearest to it (1% of the dots, at least 15), nearer dots counting more",
+      "Its 100-D vector is the average of the vectors of the 5 dots nearest to it, nearer dots counting more",
     );
+    expect(note).toContain("about 23–28% of a real query's 10 nearest neighbors");
     expect(note).toContain("The search from it is exact.");
     expect(note).not.toContain("Rings");
   });

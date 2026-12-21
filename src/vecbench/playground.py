@@ -61,16 +61,15 @@ TSNE_THREADS = 4
 """Threads openTSNE fits a map with. Probe (2026-12-21, GloVe-100, 3,000 vectors, 2-D and 3-D):
 1 and 4 threads each gave the same map twice for the same seed. On 10,000 vectors in 3-D, 4
 threads took about 80 s and 1 thread 154 s."""
-QUERY_DOTS_SHARE = 0.01
-QUERY_DOTS_MIN = 15
-"""A clicked spot's query vector averages the ``max(QUERY_DOTS_MIN, QUERY_DOTS_SHARE * n)`` dots
-nearest to it. Probe (2026-12-20, GloVe-100, 200 held-out queries placed on the map by UMAP's
-``transform``, 2-D and 3-D): the share of the real query's 10 nearest neighbors that the built
-vector also finds. The rule was picked on samples with seeds 7 and 11, where averaging fewer dots
-or many more found fewer, and checked on seed 23. Over the three samples it found 0.25-0.28,
-0.13-0.19 and about 0.10 with 1,000, 3,000 and 10,000 dots; the nearest dot alone 0.16-0.21,
-0.07-0.12 and 0.05-0.07; UMAP's ``inverse_transform`` 0.13-0.15, 0.10-0.13 and 0.06-0.10. On
-seed 23 the rule found the most in each of the six cases."""
+QUERY_DOTS = 5
+"""A clicked spot's query vector averages the vectors of the ``QUERY_DOTS`` dots nearest to it.
+Probe (2026-12-21, GloVe-100, the playground's own t-SNE maps, 200 held-out queries placed on
+the map with openTSNE's ``transform``, 2-D and 3-D): the share of the real query's 10 nearest
+neighbors that the built vector also finds. On the samples with seeds 7 and 11, 5 dots found
+more than 1, 10, 15, 20 or 30 in 11 of 12 cases, and more than 15 in all 12; on seed 23, which
+only checked the choice, 5 found the most in 4 of 6 cases (one a tie). 5 dots found 0.26-0.29,
+0.23-0.28 and 0.23-0.25 with 1,000, 3,000 and 10,000 vectors; 30 dots 0.25-0.28, 0.20-0.26 and
+0.20-0.23. On the UMAP maps used before, the best rule found about 0.10 with 10,000 vectors."""
 NEIGHBORS_KEPT_K = 10
 NEIGHBORS_KEPT_PROBES = 500
 """A map's quality: the share of each probe's ``NEIGHBORS_KEPT_K`` nearest vectors that are also
@@ -363,12 +362,12 @@ def query_vector_at(
     """The full vector for spot ``at`` of a map: one normalized row.
 
     A spot on a lossy map has no exact vector, so this is a guess: the average of the vectors of
-    the ``max(QUERY_DOTS_MIN, QUERY_DOTS_SHARE * n)`` dots nearest to the spot, each weighted by
+    the ``QUERY_DOTS`` dots nearest to the spot, each weighted by
     ``exp(-2 d^2 / d_k^2)``, where ``d`` is its distance to the spot and ``d_k`` the distance of
     the farthest of them. Nearer dots count more; the farthest still counts ``exp(-2)``, about
     0.14 of a dot on the spot. ``points[i]`` is where ``vectors[i]`` is drawn.
     """
-    count = min(len(points), max(QUERY_DOTS_MIN, int(QUERY_DOTS_SHARE * len(points))))
+    count = min(len(points), QUERY_DOTS)
     squared = np.sum((np.asarray(points, dtype=np.float64) - np.asarray(at)) ** 2, axis=1)
     near = np.argpartition(squared, count - 1)[:count]
     # Dots stacked on the spot have a farthest distance of 0: then every one counts 1.

@@ -90,9 +90,9 @@ export function mapNote(map: { datasetDim: number; neighborsKept: number }): str
     "nearest dots: nearness on the map is a hint, and its axes have no units. The search runs in " +
     `all ${map.datasetDim} dimensions with cosine similarity over the sampled vectors. The query is ` +
     `the spot you pick on the map. Its ${map.datasetDim}-D vector is the average of the vectors of ` +
-    "the dots nearest to it (1% of the dots, at least 15), nearer dots counting more: a guess at " +
-    "what lies there, not a real vector. On 3,000 GloVe-100 vectors, such a guess shares about " +
-    "13–19% of a real query's 10 nearest neighbors. The search from it is exact."
+    "the 5 dots nearest to it, nearer dots counting more: a guess at what lies there, not a real " +
+    "vector. On 3,000 GloVe-100 vectors, such a guess shares about 23–28% of a real query's 10 " +
+    "nearest neighbors. The search from it is exact."
   );
 }
 
