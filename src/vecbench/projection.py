@@ -124,9 +124,9 @@ class UmapProjection:
     """
 
     method: ClassVar[str] = "umap"
+    threads: ClassVar[int] = 1
     n_neighbors: int
     min_dist: float
-    threads: int = 1
 
     def params(self) -> dict[str, ParamValue]:
         return {

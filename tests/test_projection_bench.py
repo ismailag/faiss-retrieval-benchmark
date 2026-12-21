@@ -105,6 +105,9 @@ def test_the_report_has_a_row_per_configuration_with_its_range(
 
     assert "| recall@5 | recall@10 | recall@20 | recall@50 |" in table
     assert "| pca 2-D |" in table
+    assert "| fit s | threads | peak MiB | failed |" in table
+    pca_row = next(line for line in table.splitlines() if line.startswith("| pca 2-D |"))
+    assert pca_row.split(" | ")[-3] == "1"  # the threads cell
     assert "0/5 |" in table
     assert "400 of 500 vectors" in table
 

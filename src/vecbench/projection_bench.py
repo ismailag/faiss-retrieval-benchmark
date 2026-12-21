@@ -23,6 +23,7 @@ import platform
 import sys
 import tempfile
 import time
+import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -312,8 +313,8 @@ def _measure(request: _RunRequest) -> RunRecord:
 def _child(request: _RunRequest, conn: Connection) -> None:
     try:
         record = _measure(request)
-    except Exception as error:  # the parent records any failure and goes on
-        conn.send(("error", f"{type(error).__name__}: {error}"))
+    except Exception:  # the parent records any failure and goes on
+        conn.send(("error", traceback.format_exc(limit=-3)))
     else:
         conn.send(("ok", record.model_dump_json()))
     finally:
@@ -532,9 +533,9 @@ def report_table(result: ProjectionBenchResult) -> str:
     head = (
         "| Configuration | "
         + " | ".join(f"recall@{k}" for k in ks)
-        + " | trust@10 | cont@10 | fit s | peak MiB | failed |"
+        + " | trust@10 | cont@10 | fit s | threads | peak MiB | failed |"
     )
-    rule = "|" + "---|" * (len(ks) + 6)
+    rule = "|" + "---|" * (len(ks) + 7)
     rows = []
     for case in result.cases:
         by_k = {q.k: q for q in case.quality}
@@ -545,7 +546,8 @@ def report_table(result: ProjectionBenchResult) -> str:
             + " | ".join(_cell(by_k[k].recall if k in by_k else None, 3) for k in ks)
             + f" | {_cell(at10.trustworthiness if at10 else None, 3)}"
             + f" | {_cell(at10.continuity if at10 else None, 3)}"
-            + f" | {_cell(case.fit_seconds, 2)} | {_cell(case.peak_rss_growth_mib, 0)}"
+            + f" | {_cell(case.fit_seconds, 2)} | {case.threads}"
+            + f" | {_cell(case.peak_rss_growth_mib, 0)}"
             + f" | {failed}/{len(case.runs)} |"
         )
     env, data = result.environment, result.dataset
