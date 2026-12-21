@@ -109,6 +109,51 @@ class _TsneMap:
         return np.asarray(placed, dtype=np.float64) + (self.points[:1] - moved[:1])
 
 
+@dataclass(frozen=True)
+class PcaProjection:
+    """Principal components: the linear map that keeps the most variance, a baseline.
+
+    The components are the eigenvectors of the covariance matrix (dim x dim), which costs one
+    matrix product over the rows; an SVD of the rows also computes a factor as large as the rows.
+    Each component's sign makes its largest loading positive, so a refit never mirrors the map.
+    PCA has no randomness: the seed is ignored. ``threads`` is the BLAS thread count the caller
+    sets; the playground does not use PCA.
+    """
+
+    method: ClassVar[str] = "pca"
+    threads: int = 1
+
+    def params(self) -> dict[str, ParamValue]:
+        return {"solver": "covariance eigh"}
+
+    def fit(self, x: Vectors, dim: int, seed: int) -> FittedMap:
+        check_dim(dim)
+        x64 = np.asarray(x, dtype=np.float64)
+        mean = x64.mean(axis=0)
+        centered = x64 - mean
+        eigenvalues, eigenvectors = np.linalg.eigh(centered.T @ centered)
+        components = eigenvectors[:, np.argsort(eigenvalues)[::-1][:dim]].T
+        if len(components) < dim:
+            raise ValueError(f"a {dim}-D PCA map needs vectors of at least {dim} dimensions")
+        largest = components[np.arange(dim), np.abs(components).argmax(axis=1)]
+        components = components * np.where(largest < 0, -1.0, 1.0)[:, None]
+        points = checked_points(centered @ components.T, len(x), dim)
+        return _LinearMap(mean=mean, components=components, points=points)
+
+
+@dataclass(frozen=True)
+class _LinearMap:
+    mean: NDArray[np.float64]
+    components: NDArray[np.float64]
+    """One row per map axis."""
+    points: NDArray[np.float64]
+
+    def transform(self, x: NDArray[np.float32]) -> NDArray[np.float64]:
+        centered = np.asarray(x, dtype=np.float64) - self.mean
+        result: NDArray[np.float64] = centered @ self.components.T
+        return result
+
+
 def checked_points(points: Any, n: int, dim: int) -> NDArray[np.float64]:
     """A fitted map's points as float64, after checking their shape and that they are finite."""
     array = np.array(points, dtype=np.float64)
