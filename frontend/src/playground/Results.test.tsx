@@ -1,0 +1,82 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { SearchResponse } from "../api";
+import { MetricsBar, NeighborTable } from "./Results";
+
+const timing = { median: 12.34, min: 10, max: 150 };
+
+const HNSW: SearchResponse = {
+  metric: "l2",
+  k: 3,
+  query: [0.1, 0.2],
+  approx_index: "hnsw",
+  exact: { ids: [5, 7, 9], distances: [0.1, 0.2, 0.3] },
+  approx: { ids: [5, 9, 11], distances: [0.1, 0.3, 0.4] },
+  matched_ids: [5, 9],
+  missed_ids: [7],
+  incorrect_ids: [11],
+  recall: 2 / 3,
+  empty_slots: 0,
+  ivf: null,
+  timing_us: { exact: timing, approx: timing, repeats: 25 },
+};
+
+const IVF: SearchResponse = {
+  ...HNSW,
+  approx_index: "ivf",
+  approx: { ids: [5], distances: [0.1] },
+  matched_ids: [5],
+  missed_ids: [7, 9],
+  incorrect_ids: [],
+  recall: 1 / 3,
+  empty_slots: 2,
+  ivf: {
+    centroids: [
+      [0, 0],
+      [1, 1],
+    ],
+    cell_of_point: [0, 0, 1, 1, 1],
+    searched_cells: [0],
+    points_compared: 4,
+  },
+};
+
+const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+describe("MetricsBar", () => {
+  it("shows recall, the three outcome counts and both latencies", () => {
+    const shown = text(renderToStaticMarkup(<MetricsBar result={HNSW} loading={false} />));
+
+    expect(shown).toContain("Recall@3 0.67");
+    expect(shown).toContain("correct 2");
+    expect(shown).toContain("missed 1");
+    expect(shown).toContain("approx-only 1");
+    expect(shown).toContain("HNSW search (IndexHNSWFlat) 12.3 µs 10.0–150 µs");
+    expect(shown).not.toContain("empty slots");
+    expect(shown).not.toContain("IVF distances");
+  });
+
+  it("adds empty slots and IVF distance counts for IVF", () => {
+    const shown = text(renderToStaticMarkup(<MetricsBar result={IVF} loading={false} />));
+
+    expect(shown).toContain("empty slots 2");
+    expect(shown).toContain("IVF distances computed 4 exact search: 5");
+    expect(shown).toContain("every cell center (2) plus every point in the 1 scanned cells");
+  });
+});
+
+describe("NeighborTable", () => {
+  it("marks each exact neighbor as found or missed and each result as correct, approx-only or empty", () => {
+    const rows = renderToStaticMarkup(<NeighborTable result={IVF} />)
+      .split("<tr>")
+      .slice(2)
+      .map(text);
+
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain("found");
+    expect(rows[0]).toContain("correct");
+    expect(rows[1]).toContain("missed");
+    expect(rows[1]).toContain("empty");
+    expect(text(renderToStaticMarkup(<NeighborTable result={HNSW} />))).toContain("approx-only");
+  });
+});

@@ -1,15 +1,15 @@
 """FAISS index construction and search: exact (Flat) and approximate (HNSW, IVF).
 
 This module owns the meaning of each metric. Cosine similarity is inner product on
-L2-normalized vectors; ``prepare`` is the only way to create ``Vectors``, so callers cannot
-search with unnormalized data by accident.
+L2-normalized vectors. Create ``Vectors`` with ``prepare``, or by slicing rows of ``Vectors``
+that ``prepare`` returned, so that no search runs on unnormalized data by accident.
 """
 
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, NewType
+from typing import Any, ClassVar, Literal, NewType
 
 import faiss
 import numpy as np
@@ -28,6 +28,7 @@ class Metric(StrEnum):
 
 @dataclass(frozen=True)
 class HnswParams:
+    kind: ClassVar[Literal["hnsw"]] = "hnsw"
     m: int
     """Graph neighbors per node (FAISS ``M``)."""
     ef_construction: int
@@ -42,6 +43,7 @@ class HnswParams:
 
 @dataclass(frozen=True)
 class IvfParams:
+    kind: ClassVar[Literal["ivf"]] = "ivf"
     nlist: int
     """Number of inverted lists: the k-means cells that partition the vectors."""
 
@@ -70,11 +72,32 @@ class SearchResult:
 Searcher = Callable[[Vectors], SearchResult]
 
 
-def _check_matrix(x: NDArray[Any]) -> None:
+def check_search_output(
+    ids: NDArray[np.int64], n_queries: int, k: int, *, allow_missing: bool = False
+) -> int:
+    """Check that a timed search returned k ids for every query; return the missing count.
+
+    A missing id (-1) fails the run unless ``allow_missing``: IVF returns them when the
+    probed lists hold fewer than k vectors, which is part of what it trades for speed.
+    """
+    if ids.shape != (n_queries, k):
+        raise RuntimeError(f"search returned shape {ids.shape}, expected {(n_queries, k)}")
+    missing = int((ids < 0).sum())
+    if missing and not allow_missing:
+        raise RuntimeError(f"search returned {missing} missing (-1) ids")
+    return missing
+
+
+def check_float_matrix(x: NDArray[Any], what: str = "vectors") -> None:
+    """Raise ``ValueError`` unless ``x`` is a 2-D array of a float dtype."""
     if x.ndim != 2:
-        raise ValueError(f"vectors must be a 2-D array, got {x.ndim}-D")
+        raise ValueError(f"{what} must be a 2-D array, got {x.ndim}-D")
     if not np.issubdtype(x.dtype, np.floating):
-        raise ValueError(f"vectors must have a float dtype, got {x.dtype}")
+        raise ValueError(f"{what} must have a float dtype, got {x.dtype}")
+
+
+def _check_matrix(x: NDArray[Any]) -> None:
+    check_float_matrix(x)
     if not np.isfinite(x).all():
         raise ValueError("vectors must be finite (no NaN or inf)")
 
@@ -135,6 +158,26 @@ def build_index(
     return BuiltIndex(index=index, add_seconds=add_seconds, train_seconds=train_seconds)
 
 
+def _hnsw_parameters(k: int, ef_search: int | None) -> faiss.SearchParameters:
+    if ef_search is None:
+        raise ValueError("ef_search is required for an HNSW index")
+    if ef_search < k:
+        raise ValueError(f"ef_search must be >= k ({k}), got {ef_search}")
+    params = faiss.SearchParametersHNSW()
+    params.efSearch = ef_search
+    return params
+
+
+def _ivf_parameters(nlist: int, nprobe: int | None) -> faiss.SearchParameters:
+    if nprobe is None:
+        raise ValueError("nprobe is required for an IVF index")
+    if not 1 <= nprobe <= nlist:
+        raise ValueError(f"nprobe must be between 1 and nlist ({nlist}), got {nprobe}")
+    params = faiss.SearchParametersIVF()
+    params.nprobe = nprobe
+    return params
+
+
 def make_searcher(
     index: faiss.Index, *, k: int, ef_search: int | None = None, nprobe: int | None = None
 ) -> Searcher:
@@ -153,21 +196,9 @@ def make_searcher(
         raise ValueError("nprobe applies only to IVF indexes")
     params: faiss.SearchParameters | None = None
     if isinstance(index, faiss.IndexHNSW):
-        if ef_search is None:
-            raise ValueError("ef_search is required for an HNSW index")
-        if ef_search < k:
-            raise ValueError(f"ef_search must be >= k ({k}), got {ef_search}")
-        hnsw_params = faiss.SearchParametersHNSW()
-        hnsw_params.efSearch = ef_search
-        params = hnsw_params
+        params = _hnsw_parameters(k, ef_search)
     elif isinstance(index, faiss.IndexIVF):
-        if nprobe is None:
-            raise ValueError("nprobe is required for an IVF index")
-        if not 1 <= nprobe <= index.nlist:
-            raise ValueError(f"nprobe must be between 1 and nlist ({index.nlist}), got {nprobe}")
-        ivf_params = faiss.SearchParametersIVF()
-        ivf_params.nprobe = nprobe
-        params = ivf_params
+        params = _ivf_parameters(index.nlist, nprobe)
     dim = index.d
 
     def search(queries: Vectors) -> SearchResult:

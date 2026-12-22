@@ -36,12 +36,12 @@ The 3-D playground with its default, deliberately weak HNSW graph (`M` 3, `efCon
   <img alt="Build time and index size for each index" src="docs/charts/glove-100/build_cost-light.svg">
 </picture>
 
-**What limits each index.** Exact search reads all 473.4 MB of vectors for every query; at the median single-query latency that is 16.5 GB/s, consistent with a memory-bandwidth bound on one core. HNSW is bound by the distances it computes and the scattered memory reads behind them: its latency rises with the distance computations per query in the table. IVF compares the query with every centroid, then scans every vector in the nprobe nearest lists, which are stored contiguously; its latency also rises with the distance computations per query. Per distance computed, the median p50 latency is 24 ns for exact search, 124 ns for the fastest HNSW setting and 31 ns for the fastest IVF setting. Batching shows the difference: one call with all 1,000 queries gives 1.1× the single-query rate for exact search, because the matrix multiply reuses each loaded vector across queries, but 0.8×–1.4× for HNSW and 1.0×–1.5× for IVF.
+**What limits each index.** Exact search reads all 473.4 MB of vectors for every query; at the median single-query latency that is 16.5 GB/s, consistent with a memory-bandwidth bound on one core. HNSW is bound by the distances it computes and the scattered memory reads behind them: its latency rises with the distance computations per query in the table. IVF compares the query with every centroid, then scans every vector in the nprobe nearest lists, which are stored contiguously; its latency also rises with the distance computations per query. Per distance computed, the median p50 latency is 24 ns for exact search, 124 ns for the fastest HNSW setting and 31 ns for the fastest IVF setting. Batching does not separate them on this data: one call with all 1,000 queries gives 1.1× the single-query rate for exact search, 0.8×–1.4× for HNSW and 1.0×–1.5× for IVF.
 
 **Setup:** glove-100-angular (ann-benchmarks), 1,183,514 vectors × 100-d, 1,000 queries; the 1,000 queries are a seeded random sample of the 10,000 stored; source http://ann-benchmarks.com/glove-100-angular.hdf5; license PDDL-1.0; stored data SHA-256 `bb9910c1d3a4`; k=10, cosine similarity. 12th Gen Intel(R) Core(TM) i7-1265U, 12 logical CPUs, Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39. Python 3.12.3, FAISS 1.16.1, NumPy 2.5.5. Build threads 1, batch-search threads 1, latency on 1 thread, warm cache. 5 runs per case in alternating order; values are medians with min–max ranges. Code commit `97ba517`, run finished 2026-12-17 00:27 UTC.
 
 <details>
-<summary>Full results: every index and efSearch value</summary>
+<summary>Full results: every index and search setting</summary>
 
 | Index | Search setting | Recall@10 | p50 µs | p95 µs | p99 µs | Mean µs | QPS (batch) | Distances / query |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -142,7 +142,7 @@ The 3-D playground with its default, deliberately weak HNSW graph (`M` 3, `efCon
 **Setup:** Synthetic Gaussian clusters (64 clusters, spread 0.5, seed 0), 100,000 vectors × 128-d, 1,000 queries; k=10, cosine similarity. 12th Gen Intel(R) Core(TM) i7-1265U, 12 logical CPUs, Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.39. Python 3.12.3, FAISS 1.16.1, NumPy 2.5.5. Build threads 1, batch-search threads 1, latency on 1 thread, warm cache. 5 runs per case in alternating order; values are medians with min–max ranges. Code commit `3ba988f`, run finished 2026-12-17 10:27 UTC.
 
 <details>
-<summary>Full results: every index and efSearch value</summary>
+<summary>Full results: every index and search setting</summary>
 
 | Index | Search setting | Recall@10 | p50 µs | p95 µs | p99 µs | Mean µs | QPS (batch) | Distances / query |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -246,19 +246,24 @@ S3 Vectors and Qdrant are data sources only: their vectors are read once and sea
 flowchart LR
     subgraph engine["Python package: vecbench"]
         datasets["datasets.py<br/>seeded clustered vectors"]
-        sources["sources.py<br/>imports: public datasets,<br/>files, S3 Vectors, Qdrant"]
+        sources["sources.py<br/>imports: public datasets, files"]
+        databases["databases.py<br/>imports: S3 Vectors, Qdrant"]
         store["store.py<br/>checksummed stored datasets"]
         search["search.py<br/>FAISS indexes, validated search"]
         metrics["metrics.py<br/>recall@k, percentiles"]
-        bench["bench.py<br/>benchmark protocol"]
-        report["report.py<br/>SVG charts, README block"]
+        bench["bench.py<br/>presets, benchmark runner"]
+        results["results.py<br/>result file format,<br/>published results"]
+        report["report.py, charts.py, text.py<br/>README block, SVG charts"]
         playground["playground.py<br/>2-D or 3-D exact vs HNSW or IVF"]
         api["api.py<br/>FastAPI"]
+        cli["cli.py<br/>vecbench command"]
         datasets --> bench & playground
         sources --> store --> bench
-        search --> bench & playground
-        metrics --> bench & playground
+        sources --> databases --> store
+        search & metrics --> sources & results & bench & playground
+        results --> bench & report & api
         playground --> api
+        cli --> bench & report & sources & databases & api
     end
     data[("data/<br/>stored datasets, git-ignored")]
     result[("results/*.json")]
@@ -333,17 +338,22 @@ Short version: GloVe-100 (all 1,183,514 word vectors, 100-d, pinned by SHA-256, 
 ```text
 src/vecbench/
   datasets.py   seeded clustered vectors
-  sources.py    imports: pinned public datasets, local files, S3 Vectors, Qdrant
+  sources.py    imports: pinned public datasets and local files
+  databases.py  imports: Amazon S3 Vectors and Qdrant (optional extras)
   store.py      stored datasets: checksummed .npy files with a manifest
   search.py     metric handling, index builders, validated search
   metrics.py    recall@k, latency percentiles, run summaries
-  bench.py      benchmark protocol and the result file format
-  report.py     charts and the README results block
+  bench.py      benchmark presets and runner
+  environment.py the machine, software and git state a run records
+  results.py    result file format and the published results
+  report.py     the README results block
+  charts.py     the SVG charts of a result
+  text.py       labels and number formats both of them use
   playground.py 2-D or 3-D exact versus HNSW or IVF comparison for one query
   api.py        FastAPI app: playground and benchmark endpoints
   cli.py        vecbench bench | report | serve | openapi | data import
 frontend/       React + TypeScript web app (Vite, ECharts, three.js); src/api-schema.gen.ts is generated
-stubs/          type declarations for h5py, which ships none
+stubs/          type declarations for h5py, boto3 and botocore, which ship none
 tests/          pytest suite (small synthetic data, fixed seeds, no timing assertions)
 results/        published benchmark results (JSON)
 data/           imported datasets (git-ignored)

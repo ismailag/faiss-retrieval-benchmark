@@ -156,8 +156,8 @@ export interface components {
             /** Tied Queries */
             tied_queries: number;
         };
-        /** BenchmarkSummary */
-        BenchmarkSummary: {
+        /** BenchmarkSummaryOut */
+        BenchmarkSummaryOut: {
             /**
              * Dataset
              * @description What the run used; null unless status is ok.
@@ -170,25 +170,30 @@ export interface components {
             name: string;
             /**
              * Status
+             * @description missing: no result file yet (the detail route answers 404); invalid: the file cannot be served (the detail route answers 500).
              * @enum {string}
              */
             status: "ok" | "missing" | "invalid";
         };
+        /**
+         * Bounds
+         * @description The smallest and the largest accepted value of one parameter.
+         */
+        Bounds: {
+            /** Max */
+            max: number;
+            /** Min */
+            min: number;
+        };
         /** ConfigResponse */
         ConfigResponse: {
-            /** Defaults */
-            defaults: {
-                [key: string]: number;
-            };
+            defaults: components["schemas"]["PlaygroundDefaults"];
             /**
              * Dimensions
              * @description The values dataset.dim accepts.
              */
             dimensions: number[];
-            /** Limits */
-            limits: {
-                [key: string]: components["schemas"]["LimitOut"];
-            };
+            limits: components["schemas"]["PlaygroundLimits"];
             /**
              * Metric
              * @constant
@@ -296,6 +301,11 @@ export interface components {
                 [key: string]: string | null;
             };
         };
+        /** ErrorResponse */
+        ErrorResponse: {
+            /** Detail */
+            detail: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -307,7 +317,10 @@ export interface components {
             faiss_version: string;
             /** Numpy Version */
             numpy_version: string;
-            /** Omp Threads */
+            /**
+             * Omp Threads
+             * @description OpenMP threads that every playground request sets for FAISS.
+             */
             omp_threads: number;
             /**
              * Status
@@ -322,8 +335,8 @@ export interface components {
             /** M */
             m: number;
         };
-        /** HnswSearchParams */
-        HnswSearchParams: {
+        /** HnswSettings */
+        HnswSettings: {
             /** Ef Construction */
             ef_construction: number;
             /** Ef Search */
@@ -377,8 +390,8 @@ export interface components {
             /** Nlist */
             nlist: number;
         };
-        /** IvfSearchParams */
-        IvfSearchParams: {
+        /** IvfSettings */
+        IvfSettings: {
             /** Nlist */
             nlist: number;
             /** Nprobe */
@@ -390,13 +403,6 @@ export interface components {
             p50: components["schemas"]["Measured"];
             p95: components["schemas"]["Measured"];
             p99: components["schemas"]["Measured"];
-        };
-        /** LimitOut */
-        LimitOut: {
-            /** Max */
-            max: number;
-            /** Min */
-            min: number;
         };
         /**
          * Measured
@@ -421,6 +427,49 @@ export interface components {
             distances: number[];
             /** Ids */
             ids: number[];
+        };
+        /**
+         * PlaygroundDefaults
+         * @description The starting value of every playground parameter.
+         */
+        PlaygroundDefaults: {
+            /** Dim */
+            dim: number;
+            /** Ef Construction */
+            ef_construction: number;
+            /** Ef Search */
+            ef_search: number;
+            /** K */
+            k: number;
+            /** M */
+            m: number;
+            /** N Clusters */
+            n_clusters: number;
+            /** N Points */
+            n_points: number;
+            /** Nlist */
+            nlist: number;
+            /** Nprobe */
+            nprobe: number;
+            /** Seed */
+            seed: number;
+            /** Spread */
+            spread: number;
+        };
+        /**
+         * PlaygroundLimits
+         * @description The accepted range of every bounded playground parameter.
+         */
+        PlaygroundLimits: {
+            ef_construction: components["schemas"]["Bounds"];
+            ef_search: components["schemas"]["Bounds"];
+            k: components["schemas"]["Bounds"];
+            m: components["schemas"]["Bounds"];
+            n_clusters: components["schemas"]["Bounds"];
+            n_points: components["schemas"]["Bounds"];
+            nlist: components["schemas"]["Bounds"];
+            nprobe: components["schemas"]["Bounds"];
+            spread: components["schemas"]["Bounds"];
         };
         /** PointsResponse */
         PointsResponse: {
@@ -458,8 +507,8 @@ export interface components {
         /** SearchRequest */
         SearchRequest: {
             dataset: components["schemas"]["DatasetParams"];
-            hnsw?: components["schemas"]["HnswSearchParams"] | null;
-            ivf?: components["schemas"]["IvfSearchParams"] | null;
+            hnsw?: components["schemas"]["HnswSettings"] | null;
+            ivf?: components["schemas"]["IvfSettings"] | null;
             /** K */
             k: number;
             /**
@@ -512,10 +561,10 @@ export interface components {
              */
             recall: number;
             /** @description One query on the server, repeated; not a benchmark result. */
-            timing_us: components["schemas"]["SearchTiming"];
+            timing_us: components["schemas"]["SearchTimingOut"];
         };
-        /** SearchTiming */
-        SearchTiming: {
+        /** SearchTimingOut */
+        SearchTimingOut: {
             approx: components["schemas"]["TimingOut"];
             exact: components["schemas"]["TimingOut"];
             /** Repeats */
@@ -605,7 +654,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BenchmarkSummary"][];
+                    "application/json": components["schemas"]["BenchmarkSummaryOut"][];
                 };
             };
         };
@@ -630,6 +679,15 @@ export interface operations {
                     "application/json": components["schemas"]["BenchmarkResult"];
                 };
             };
+            /** @description Not a published name, or no result yet. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -637,6 +695,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The result file is invalid or outdated. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

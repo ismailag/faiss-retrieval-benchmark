@@ -1,13 +1,19 @@
 import hashlib
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import faiss
 import h5py
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
+from vecbench.api import create_app
+from vecbench.bench import run_benchmark
 from vecbench.datasets import make_dataset
+from vecbench.results import BenchConfig, BenchmarkResult, SyntheticDataset
+from vecbench.search import HnswParams, IvfParams
 from vecbench.sources import AnnBenchmarksFile
 
 
@@ -51,3 +57,40 @@ def _write_ann_benchmarks_file(
 def ann_file() -> Callable[..., AnnBenchmarksFile]:
     """Writes a tiny ann-benchmarks file and returns a pinned entry for it."""
     return _write_ann_benchmarks_file
+
+
+@pytest.fixture(scope="session")
+def tiny_config() -> dict[str, Any]:
+    """A small benchmark: Flat, two HNSW builds and one IVF build, in that order."""
+    return {
+        "preset": "test",
+        "dataset": SyntheticDataset(
+            n_base=400, n_queries=30, dim=8, n_clusters=4, spread=0.5, seed=1
+        ),
+        "k": 5,
+        "runs": 5,
+        "hnsw": [HnswParams(m=8, ef_construction=20), HnswParams(m=4, ef_construction=10)],
+        "ef_search": [5, 20],
+        "ivf": [IvfParams(nlist=4)],
+        "nprobe": [1, 4],
+        "build_threads": 2,
+        "search_threads": 1,
+    }
+
+
+@pytest.fixture(scope="module")
+def result(tiny_config: dict[str, Any]) -> BenchmarkResult:
+    """One run of ``tiny_config``; test modules with their own ``result`` fixture override it."""
+    return run_benchmark(BenchConfig(**tiny_config))
+
+
+@pytest.fixture
+def results_dir(tmp_path: Path) -> Path:
+    """An empty published-results folder for one API test."""
+    return tmp_path / "results"
+
+
+@pytest.fixture
+def client(results_dir: Path) -> TestClient:
+    """The API, serving the published results in ``results_dir``."""
+    return TestClient(create_app(results_dir=results_dir))

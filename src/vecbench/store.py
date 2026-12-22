@@ -9,7 +9,6 @@ Stored datasets serve the cosine-similarity benchmark: a zero vector has no dire
 import drops zero rows and counts them.
 """
 
-import hashlib
 import os
 import re
 import shutil
@@ -23,24 +22,38 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from vecbench.files import sha256_of
+from vecbench.search import check_float_matrix
+
+DEFAULT_DATA_ROOT = Path("data")
+"""Stored datasets, relative to the repository root (git-ignored)."""
 BASE_FILE = "base.npy"
 QUERIES_FILE = "queries.npy"
 MANIFEST_FILE = "manifest.json"
 NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 """Lowercase letters, digits and hyphens: safe as a folder name, never a path."""
 
-_CHUNK = 1 << 20
-
 
 class StoredDatasetError(ValueError):
     """A stored dataset exists but cannot be used: its files changed or do not match."""
 
 
+QuerySplit = Literal["source", "held_out"]
+"""``source``: the source's own query set; ``held_out``: a seeded sample of its vectors."""
+SourceKind = Literal["ann-benchmarks", "file", "s3vectors", "qdrant"]
+"""The importer that read a stored dataset."""
+
+
+def _check_split(query_split: QuerySplit, split_seed: int | None) -> None:
+    if (split_seed is not None) != (query_split == "held_out"):
+        raise ValueError("split_seed must be set exactly for a held_out query split")
+
+
 class Source(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    kind: str
-    """The importer that read the vectors, for example ``ann-benchmarks``."""
+    kind: SourceKind
+    """The importer that read the vectors."""
     origin: str
     """Where the vectors came from: a public dataset name, or a bucket, index, URL or path.
     Benchmark results repeat it only when ``public`` is true."""
@@ -56,7 +69,7 @@ class Manifest(BaseModel):
     format_version: Literal[1] = 1
     name: str
     source: Source
-    query_split: Literal["source", "held_out"]
+    query_split: QuerySplit
     """``source``: the source's own query set, disjoint from the base. ``held_out``: rows
     drawn at random (``split_seed``) from the source's vectors and removed from the base."""
     split_seed: int | None = None
@@ -76,13 +89,12 @@ class Manifest(BaseModel):
 
     @model_validator(mode="after")
     def _seed_matches_split(self) -> Self:
-        if (self.split_seed is not None) != (self.query_split == "held_out"):
-            raise ValueError("split_seed must be set exactly for a held_out query split")
+        _check_split(self.query_split, self.split_seed)
         return self
 
 
 @dataclass(frozen=True)
-class StoredData:
+class StoredVectors:
     base: NDArray[np.float32]
     """Shape (n_base, dim), C-contiguous, finite, no zero rows."""
     queries: NDArray[np.float32]
@@ -101,10 +113,7 @@ def _check_name(name: str) -> None:
 def _clean(x: NDArray[Any], what: str) -> tuple[NDArray[np.float32], int]:
     """Validate one array, convert it to float32 and drop its zero rows."""
     x = np.asarray(x)
-    if x.ndim != 2:
-        raise ValueError(f"{what} must be a 2-D array, got {x.ndim}-D")
-    if not np.issubdtype(x.dtype, np.floating):
-        raise ValueError(f"{what} must have a float dtype, got {x.dtype}")
+    check_float_matrix(x, what)
     # Check after the conversion: a large float64 value becomes inf in float32.
     with np.errstate(over="ignore"):
         x32 = np.ascontiguousarray(x, dtype=np.float32)
@@ -123,12 +132,7 @@ def _duplicate_rows(x: NDArray[np.float32]) -> int:
 
 
 def _digest(folder: Path) -> str:
-    digest = hashlib.sha256()
-    for name in (BASE_FILE, QUERIES_FILE):
-        with (folder / name).open("rb") as f:
-            while chunk := f.read(_CHUNK):
-                digest.update(chunk)
-    return digest.hexdigest()
+    return sha256_of([folder / BASE_FILE, folder / QUERIES_FILE])[1]
 
 
 def write_dataset(
@@ -138,7 +142,7 @@ def write_dataset(
     queries: NDArray[Any],
     *,
     source: Source,
-    query_split: Literal["source", "held_out"] = "source",
+    query_split: QuerySplit = "source",
     split_seed: int | None = None,
     ground_truth_agreement: float | None = None,
 ) -> Manifest:
@@ -148,8 +152,7 @@ def write_dataset(
     ``root``, which is then renamed. An existing dataset of the same name is never replaced.
     """
     _check_name(name)
-    if (split_seed is not None) != (query_split == "held_out"):
-        raise ValueError("split_seed must be set exactly for a held_out query split")
+    _check_split(query_split, split_seed)  # before any file is written
     base32, dropped_base = _clean(base, "base")
     queries32, dropped_queries = _clean(queries, "queries")
     if base32.shape[1] != queries32.shape[1]:
@@ -203,7 +206,7 @@ def read_manifest(root: Path, name: str) -> Manifest:
     return manifest
 
 
-def load_dataset(root: Path, name: str, *, expect_sha256: str | None = None) -> StoredData:
+def load_dataset(root: Path, name: str, *, expect_sha256: str | None = None) -> StoredVectors:
     """Load a stored dataset after checking that its files are the ones the import wrote.
 
     Raises ``FileNotFoundError`` when the dataset does not exist and ``StoredDatasetError`` when
@@ -232,7 +235,7 @@ def load_dataset(root: Path, name: str, *, expect_sha256: str | None = None) -> 
             raise StoredDatasetError(f"{file} of dataset {name!r} holds NaN or inf")
         return x
 
-    return StoredData(
+    return StoredVectors(
         base=array(BASE_FILE, manifest.n_base),
         queries=array(QUERIES_FILE, manifest.n_queries),
         manifest=manifest,

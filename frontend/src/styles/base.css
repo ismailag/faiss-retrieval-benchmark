@@ -1,0 +1,151 @@
+/* Colors are CSS custom properties written by applyTheme() in theme.ts, the one place that
+   defines them. This file only adds type, spacing and shape. */
+:root {
+  color-scheme: dark;
+  --font: "Inter", "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, monospace;
+  --radius: 10px;
+  --radius-small: 6px;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 600px at 15% -10%, rgba(100, 139, 255, 0.07), transparent 60%),
+    radial-gradient(900px 500px at 95% 10%, rgba(101, 223, 245, 0.04), transparent 60%),
+    var(--page);
+  color: var(--ink);
+  font: 14px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+
+code,
+.mono {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  .tab,
+  .segmented button {
+    transition:
+      background-color 180ms var(--ease),
+      color 180ms var(--ease),
+      border-color 180ms var(--ease);
+  }
+}
+
+/* --- frame ----------------------------------------------------------------------------- */
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 28px;
+  padding: 14px 28px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  font-family: var(--mono);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.brand small {
+  color: var(--ink-3);
+  font-family: var(--font);
+  font-weight: 400;
+  margin-left: 10px;
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.tab {
+  border: 1px solid transparent;
+  background: none;
+  color: var(--ink-2);
+  padding: 6px 12px;
+  border-radius: var(--radius-small);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab[aria-selected="true"] {
+  color: var(--ink);
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.tab .tag {
+  margin-left: 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.status-pill {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.banner {
+  margin: 16px 28px 0;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--missed) 55%, transparent);
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--missed) 8%, var(--surface));
+}
+
+.page {
+  padding: 20px 28px 40px;
+  max-width: 1720px;
+  margin: 0 auto;
+}
+
+.card {
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+}
+
+.card h2,
+.card h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.note {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+

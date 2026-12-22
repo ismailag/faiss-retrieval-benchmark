@@ -67,9 +67,25 @@ export interface ViewScale {
   fade: [number, number];
 }
 
+const cloudUniforms = (worldSize: number) => ({
+  uWorldSize: { value: worldSize },
+  uPxPerUnit: { value: 1 },
+  uPixelRatio: { value: 1 },
+  uOrtho: { value: 0 },
+  uSizeRange: { value: [1.6, 5.5] },
+  uFade: { value: [0, 1] },
+  uIvf: { value: 0 },
+  uAlpha: { value: 0.62 },
+  uDim: { value: 0.42 },
+  uColor: { value: rgb(palette.vector) },
+  uScannedColor: { value: rgb(palette.vectorScanned) },
+});
+
 export class Cloud {
   readonly object: Points;
   private readonly material: ShaderMaterial;
+  /** The material's uniforms: the shader reads these objects, so setting a value updates it. */
+  private readonly uniforms: ReturnType<typeof cloudUniforms>;
   private readonly scanned: BufferAttribute;
 
   constructor(positions: BufferAttribute, worldSize: number) {
@@ -77,24 +93,8 @@ export class Cloud {
     geometry.setAttribute("position", positions);
     this.scanned = new BufferAttribute(new Float32Array(positions.count), 1);
     geometry.setAttribute("aScanned", this.scanned);
-    this.material = material(
-      glsl.cloudVertex,
-      glsl.cloudFragment,
-      {
-        uWorldSize: { value: worldSize },
-        uPxPerUnit: { value: 1 },
-        uPixelRatio: { value: 1 },
-        uOrtho: { value: 0 },
-        uSizeRange: { value: [1.6, 5.5] },
-        uFade: { value: [0, 1] },
-        uIvf: { value: 0 },
-        uAlpha: { value: 0.62 },
-        uDim: { value: 0.42 },
-        uColor: { value: rgb(palette.vector) },
-        uScannedColor: { value: rgb(palette.vectorScanned) },
-      },
-      AdditiveBlending,
-    );
+    this.uniforms = cloudUniforms(worldSize);
+    this.material = material(glsl.cloudVertex, glsl.cloudFragment, this.uniforms, AdditiveBlending);
     this.object = new Points(geometry, this.material);
     this.object.frustumCulled = false;
     this.object.renderOrder = 1;
@@ -102,7 +102,7 @@ export class Cloud {
 
   /** Which points lie in a scanned IVF cell; null outside the approximate IVF view. */
   setScanned(scanned: Uint8Array | null): void {
-    this.material.uniforms.uIvf!.value = scanned ? 1 : 0;
+    this.uniforms.uIvf.value = scanned ? 1 : 0;
     if (!scanned) return;
     const array = this.scanned.array as Float32Array;
     for (let i = 0; i < array.length; i++) array[i] = scanned[i] ?? 0;
@@ -110,11 +110,11 @@ export class Cloud {
   }
 
   setScale(scale: ViewScale): void {
-    const u = this.material.uniforms;
-    u.uPxPerUnit!.value = scale.pxPerUnit;
-    u.uPixelRatio!.value = scale.pixelRatio;
-    u.uOrtho!.value = scale.ortho ? 1 : 0;
-    u.uFade!.value = scale.fade;
+    const u = this.uniforms;
+    u.uPxPerUnit.value = scale.pxPerUnit;
+    u.uPixelRatio.value = scale.pixelRatio;
+    u.uOrtho.value = scale.ortho ? 1 : 0;
+    u.uFade.value = scale.fade;
   }
 
   dispose(): void {
@@ -136,13 +136,11 @@ export interface MarkItem {
 export class MarkLayer {
   readonly object: Points;
   private readonly material: ShaderMaterial;
+  private readonly uniforms = { uPixelRatio: { value: 1 }, uOutline: { value: rgb(palette.page) } };
   private capacity = 0;
 
   constructor(renderOrder: number) {
-    this.material = material(glsl.markVertex, glsl.markFragment, {
-      uPixelRatio: { value: 1 },
-      uOutline: { value: rgb(palette.page) },
-    });
+    this.material = material(glsl.markVertex, glsl.markFragment, this.uniforms);
     this.object = new Points(new BufferGeometry(), this.material);
     this.object.frustumCulled = false;
     this.object.renderOrder = renderOrder;
@@ -183,7 +181,7 @@ export class MarkLayer {
   }
 
   setScale(scale: ViewScale): void {
-    this.material.uniforms.uPixelRatio!.value = scale.pixelRatio;
+    this.uniforms.uPixelRatio.value = scale.pixelRatio;
   }
 
   dispose(): void {
@@ -204,10 +202,11 @@ export interface LineItem {
 export class LineLayer {
   readonly object: LineSegments;
   private readonly material: ShaderMaterial;
+  private readonly uniforms = { uOpacity: { value: 1 } };
   private capacity = 0;
 
   constructor(renderOrder: number) {
-    this.material = material(glsl.lineVertex, glsl.lineFragment, { uOpacity: { value: 1 } });
+    this.material = material(glsl.lineVertex, glsl.lineFragment, this.uniforms);
     this.object = new LineSegments(new BufferGeometry(), this.material);
     this.object.frustumCulled = false;
     this.object.renderOrder = renderOrder;
@@ -245,7 +244,7 @@ export class LineLayer {
 
   /** Multiplies every line's alpha. */
   setOpacity(opacity: number): void {
-    this.material.uniforms.uOpacity!.value = opacity;
+    this.uniforms.uOpacity.value = opacity;
   }
 
   dispose(): void {
@@ -262,12 +261,12 @@ export class SphereLayer {
   readonly shell: Mesh;
   private readonly equator: LineLayer;
   private readonly material: ShaderMaterial;
+  private readonly uniforms = { uColor: { value: rgb(palette.sphere) }, uAlpha: { value: 1 } };
 
   constructor(flat: boolean) {
-    const uniforms = { uColor: { value: rgb(palette.sphere) }, uAlpha: { value: 1 } };
     this.material = flat
-      ? material(glsl.discVertex, glsl.discFragment, uniforms)
-      : material(glsl.sphereVertex, glsl.sphereFragment, uniforms);
+      ? material(glsl.discVertex, glsl.discFragment, this.uniforms)
+      : material(glsl.sphereVertex, glsl.sphereFragment, this.uniforms);
     this.material.side = FrontSide;
     this.shell = new Mesh(flat ? new CircleGeometry(1, 160) : new SphereGeometry(1, 96, 64), this.material);
     this.shell.renderOrder = 2;
@@ -297,7 +296,7 @@ export class SphereLayer {
       object.position.set(...sphere.center);
       object.scale.setScalar(sphere.radius);
     }
-    this.material.uniforms.uAlpha!.value = alpha;
+    this.uniforms.uAlpha.value = alpha;
     this.equator.setOpacity(alpha);
   }
 
@@ -309,22 +308,26 @@ export class SphereLayer {
 }
 
 /** The query point: its halo (`part` "halo") or its core and ring ("core"), in one sprite. */
+const queryUniforms = (part: "halo" | "core") => ({
+  uSize: { value: 46 },
+  uPixelRatio: { value: 1 },
+  uColor: { value: rgb(palette.query) },
+  uOutline: { value: rgb(palette.page) },
+  uHover: { value: 0 },
+  uPulse: { value: 0 },
+  uPart: { value: part === "halo" ? 0 : 1 },
+});
+
 export class QueryLayer {
   readonly object: Points;
   private readonly material: ShaderMaterial;
+  private readonly uniforms: ReturnType<typeof queryUniforms>;
 
   constructor(part: "halo" | "core") {
     const geometry = new BufferGeometry();
     geometry.setAttribute("position", new BufferAttribute(new Float32Array(3), 3));
-    this.material = material(glsl.queryVertex, glsl.queryFragment, {
-      uSize: { value: 46 },
-      uPixelRatio: { value: 1 },
-      uColor: { value: rgb(palette.query) },
-      uOutline: { value: rgb(palette.page) },
-      uHover: { value: 0 },
-      uPulse: { value: 0 },
-      uPart: { value: part === "halo" ? 0 : 1 },
-    });
+    this.uniforms = queryUniforms(part);
+    this.material = material(glsl.queryVertex, glsl.queryFragment, this.uniforms);
     this.object = new Points(geometry, this.material);
     this.object.frustumCulled = false;
     this.object.renderOrder = part === "halo" ? 3 : 8;
@@ -336,12 +339,12 @@ export class QueryLayer {
     const attribute = this.object.geometry.getAttribute("position") as BufferAttribute;
     attribute.setXYZ(0, ...position);
     attribute.needsUpdate = true;
-    this.material.uniforms.uHover!.value = hover;
-    this.material.uniforms.uPulse!.value = pulse;
+    this.uniforms.uHover.value = hover;
+    this.uniforms.uPulse.value = pulse;
   }
 
   setScale(scale: ViewScale): void {
-    this.material.uniforms.uPixelRatio!.value = scale.pixelRatio;
+    this.uniforms.uPixelRatio.value = scale.pixelRatio;
   }
 
   dispose(): void {
@@ -351,19 +354,23 @@ export class QueryLayer {
 }
 
 /** A large plane with grid lines: under the data in 3-D (x-z), behind it in 2-D (x-y). */
+const gridUniforms = (planeXY: boolean) => ({
+  uColor: { value: rgb(palette.floor) },
+  uStep: { value: 1 },
+  uCenter: { value: [0, 0, 0] },
+  uReach: { value: 1 },
+  uAlpha: { value: planeXY ? 0.07 : 0.1 },
+  uPlaneXY: { value: planeXY ? 1 : 0 },
+});
+
 export class GridLayer {
   readonly object: Mesh;
   private readonly material: ShaderMaterial;
+  private readonly uniforms: ReturnType<typeof gridUniforms>;
 
   constructor(planeXY: boolean) {
-    this.material = material(glsl.gridVertex, glsl.gridFragment, {
-      uColor: { value: rgb(palette.floor) },
-      uStep: { value: 1 },
-      uCenter: { value: [0, 0, 0] },
-      uReach: { value: 1 },
-      uAlpha: { value: planeXY ? 0.07 : 0.1 },
-      uPlaneXY: { value: planeXY ? 1 : 0 },
-    });
+    this.uniforms = gridUniforms(planeXY);
+    this.material = material(glsl.gridVertex, glsl.gridFragment, this.uniforms);
     this.material.side = DoubleSide;
     this.object = new Mesh(new PlaneGeometry(1, 1), this.material);
     if (!planeXY) this.object.rotation.x = -Math.PI / 2;
@@ -376,10 +383,10 @@ export class GridLayer {
     if (planeXY) this.object.position.set(center[0], center[1], level);
     else this.object.position.set(center[0], level, center[2]);
     this.object.scale.set(reach * 2, reach * 2, 1);
-    const u = this.material.uniforms;
-    u.uCenter!.value = [...center];
-    u.uReach!.value = reach;
-    u.uStep!.value = step;
+    const u = this.uniforms;
+    u.uCenter.value = [...center];
+    u.uReach.value = reach;
+    u.uStep.value = step;
   }
 
   dispose(): void {

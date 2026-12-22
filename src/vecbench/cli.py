@@ -1,43 +1,42 @@
 """Command line entry point: ``vecbench <command>``."""
 
 import argparse
+import ipaddress
 import json
 import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
 
 import uvicorn
 from pydantic import ValidationError
 
 from vecbench.api import create_app
-from vecbench.bench import (
-    DEFAULT_DATA_ROOT,
-    PRESETS,
+from vecbench.bench import PRESETS, configure, run_benchmark
+from vecbench.databases import import_qdrant, import_s3vectors
+from vecbench.environment import GitState, read_git_state
+from vecbench.files import write_atomically
+from vecbench.report import render_report
+from vecbench.results import (
+    DEFAULT_RESULTS_DIR,
     PUBLICATIONS,
-    BenchConfig,
     BenchmarkResult,
-    SourceTree,
-    StoredDataset,
+    InvalidResultError,
+    is_published,
+    load_published,
     load_result,
-    run_benchmark,
-    source_tree,
+    output_paths,
     write_result,
 )
-from vecbench.report import render_report
 from vecbench.sources import (
     ANN_BENCHMARKS,
-    SourceError,
+    DEFAULT_HELD_OUT_QUERIES,
+    DEFAULT_SPLIT_SEED,
     import_ann_benchmarks,
     import_file,
-    import_qdrant,
-    import_s3vectors,
 )
-from vecbench.store import Manifest, StoredDatasetError, read_manifest
+from vecbench.store import DEFAULT_DATA_ROOT, Manifest, StoredDatasetError, read_manifest
 
-DEFAULT_RESULTS_DIR = Path("results")
-DEFAULT_CHARTS = Path("docs/charts")
 DEFAULT_README = Path("README.md")
 DEFAULT_WEB = Path("frontend/dist")
 DOWNLOADS = ".downloads"
@@ -50,107 +49,118 @@ def _progress(message: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {message}", file=sys.stderr, flush=True)
 
 
-def _outputs(preset: str) -> tuple[Path, Path]:
-    """The result file and the chart folder of a preset: fixed for a published preset, so
-    no other run can overwrite a published result."""
-    for publication in PUBLICATIONS:
-        if publication.preset == preset:
-            return DEFAULT_RESULTS_DIR / publication.result_file, publication.charts
-    return DEFAULT_RESULTS_DIR / f"{preset}.json", DEFAULT_CHARTS / preset
+def _fail(message: str) -> int:
+    """Print ``message`` to stderr and return the exit code of a failed command."""
+    print(message, file=sys.stderr)
+    return 2
+
+
+def _dataset_error(error: OSError | ValueError) -> int:
+    """A stored dataset that is missing (with how to import it) or cannot be used."""
+    hint = f". {IMPORT_HINT}" if isinstance(error, FileNotFoundError) else ""
+    return _fail(f"cannot use the dataset: {error}{hint}")
 
 
 def _render(result: BenchmarkResult, charts: Path, readme: Path) -> int:
     try:
         written = render_report(result, charts_dir=charts, readme=readme)
-    except (FileNotFoundError, ValueError) as error:
-        print(f"cannot update the report: {error}", file=sys.stderr)
-        return 2
+    except (OSError, ValueError) as error:
+        return _fail(f"cannot update the report: {error}")
     for path in written:
         print(f"wrote {path}")
     return 0
 
 
+def _bench_published(args: argparse.Namespace) -> int:
+    """Run every published preset into its fixed result file, then report if asked."""
+    if args.out is not None or args.charts is not None or args.dataset is not None:
+        return _fail(
+            "--published writes every published result to its fixed place; "
+            "it takes no --out, --charts or --dataset"
+        )
+    # Read once: each run writes its result file, which git tracks, and the next run
+    # would record that file as a change to the code.
+    git = read_git_state()
+    for publication in PUBLICATIONS:
+        out, charts = output_paths(publication.preset)
+        code = _bench_one(
+            publication.preset,
+            runs=args.runs,
+            dataset=None,
+            data_dir=args.data_dir,
+            out=out,
+            charts=charts,
+            readme=None,
+            git=git,
+        )
+        if code != 0:
+            return code
+    # Reports only after every run: a report rewrites the README, and a run that started
+    # after it would record the tree as having uncommitted changes.
+    return _render_published(args.readme) if args.report else 0
+
+
 def _bench(args: argparse.Namespace) -> int:
     if args.published:
-        if args.out is not None or args.charts is not None or args.dataset is not None:
-            print(
-                "--published writes every published result to its fixed place; "
-                "it takes no --out, --charts or --dataset",
-                file=sys.stderr,
-            )
-            return 2
-        # Read once: each run writes its result file, which git tracks, and the next run
-        # would record that file as a change to the code.
-        source = source_tree()
-        for publication in PUBLICATIONS:
-            out, charts = _outputs(publication.preset)
-            code = _bench_one(
-                publication.preset, args, out=out, charts=charts, report=False, source=source
-            )
-            if code != 0:
-                return code
-        # Reports only after every run: a report rewrites the README, and a run that started
-        # after it would record the tree as having uncommitted changes.
-        return _render_published(args.readme) if args.report else 0
-    out, charts = _outputs(args.preset)
+        return _bench_published(args)
+    changed = args.runs is not None or args.dataset is not None
+    if changed and args.out is None and is_published(args.preset):
+        return _fail(
+            f"{args.preset} is a published preset: a run with --runs or --dataset would "
+            "replace its published result; give --out to write it elsewhere"
+        )
+    out, charts = output_paths(args.preset)
     return _bench_one(
-        args.preset, args, out=args.out or out, charts=args.charts or charts, report=args.report
+        args.preset,
+        runs=args.runs,
+        dataset=args.dataset,
+        data_dir=args.data_dir,
+        out=args.out or out,
+        charts=args.charts or charts,
+        readme=args.readme if args.report else None,
     )
 
 
 def _bench_one(
     preset: str,
-    args: argparse.Namespace,
     *,
+    runs: int | None,
+    dataset: str | None,
+    data_dir: Path,
     out: Path,
     charts: Path,
-    report: bool,
-    source: SourceTree | None = None,
+    readme: Path | None,
+    git: GitState | None = None,
 ) -> int:
-    config = PRESETS[preset]
-    changes: dict[str, Any] = {}
-    if args.runs is not None:
-        changes["runs"] = args.runs
-    if args.dataset is not None:
-        try:
-            manifest = read_manifest(args.data_dir, args.dataset)
-        except FileNotFoundError as error:
-            print(f"cannot use the dataset: {error}. {IMPORT_HINT}", file=sys.stderr)
-            return 2
-        except ValueError as error:
-            print(f"cannot use the dataset: {error}", file=sys.stderr)
-            return 2
-        # The whole stored set: the preset's sizes describe its synthetic data.
-        changes["dataset"] = StoredDataset(
-            name=manifest.name,
-            sha256=manifest.sha256,
-            n_base=manifest.n_base,
-            n_queries=manifest.n_queries,
-            seed=0,
-        ).model_dump()
-    if changes:
-        try:
-            config = BenchConfig.model_validate({**config.model_dump(), **changes})
-        except ValidationError as error:
-            print(f"invalid configuration: {error}", file=sys.stderr)
-            return 2
+    """Run one preset, write its result to ``out``, and report into ``readme`` if given.
+
+    ``runs`` overrides the preset's run count; ``dataset`` names a stored dataset to use
+    instead of the preset's data.
+    """
+    try:
+        stored = None if dataset is None else read_manifest(data_dir, dataset)
+    except (FileNotFoundError, ValueError) as error:
+        return _dataset_error(error)
+    try:
+        config = configure(preset, runs=runs, stored=stored)
+    except ValidationError as error:
+        return _fail(f"invalid configuration: {error}")
 
     started = time.perf_counter()
     try:
-        result = run_benchmark(config, progress=_progress, data_root=args.data_dir, source=source)
-    except FileNotFoundError as error:
-        print(f"cannot use the dataset: {error}. {IMPORT_HINT}", file=sys.stderr)
-        return 2
-    except StoredDatasetError as error:
-        print(f"cannot use the dataset: {error}", file=sys.stderr)
-        return 2
-    write_result(result, out)
+        result = run_benchmark(config, progress=_progress, data_root=data_dir, git=git)
+    except (FileNotFoundError, StoredDatasetError) as error:
+        return _dataset_error(error)
+    try:
+        write_result(result, out)
+    except OSError as error:
+        return _fail(f"cannot write the result {out}: {error}")
     cases = sum(len(index.searches) for index in result.indexes)
     print(
         f"wrote {out}: {len(result.indexes)} indexes, {cases} search cases, "
         f"{config.runs} runs, {time.perf_counter() - started:.0f} s"
     )
-    return _render(result, charts, args.readme) if report else 0
+    return _render(result, charts, readme) if readme is not None else 0
 
 
 def _import_ann_benchmarks(args: argparse.Namespace) -> int:
@@ -164,17 +174,22 @@ def _import_ann_benchmarks(args: argparse.Namespace) -> int:
             progress=_progress,
         )
     except (OSError, ValueError) as error:
-        print(f"cannot import {spec.name}: {error}", file=sys.stderr)
-        return 2
+        return _fail(f"cannot import {spec.name}: {error}")
+    agreement = manifest.ground_truth_agreement
+    neighbors = (
+        "no published neighbors were compared"
+        if agreement is None
+        else f"FAISS exact search agrees with the published neighbors on {agreement:.4f} of the "
+        "top-10 results"
+    )
     print(
         f"imported {manifest.name}: {manifest.n_base:,} base vectors, {manifest.n_queries:,} "
-        f"queries, {manifest.dim}-d; SHA-256 {manifest.sha256}; FAISS exact search agrees with "
-        f"the published neighbors on {manifest.ground_truth_agreement:.4f} of the top-10 results"
+        f"queries, {manifest.dim}-d; SHA-256 {manifest.sha256}; {neighbors}"
     )
     return 0
 
 
-def _imported(manifest: Manifest) -> int:
+def _print_import_summary(manifest: Manifest) -> int:
     split = (
         f"queries held out with seed {manifest.split_seed}"
         if manifest.query_split == "held_out"
@@ -190,12 +205,16 @@ def _imported(manifest: Manifest) -> int:
 def _import_file(args: argparse.Namespace) -> int:
     try:
         manifest = import_file(
-            args.path, root=args.data_dir, name=args.name, n_queries=args.n_queries, seed=args.seed
+            args.path,
+            root=args.data_dir,
+            name=args.name,
+            n_queries=args.n_queries,
+            seed=args.seed,
+            progress=_progress,
         )
     except (OSError, ValueError) as error:
-        print(f"cannot import {args.path}: {error}", file=sys.stderr)
-        return 2
-    return _imported(manifest)
+        return _fail(f"cannot import {args.path}: {error}")
+    return _print_import_summary(manifest)
 
 
 def _import_s3vectors(args: argparse.Namespace) -> int:
@@ -210,10 +229,9 @@ def _import_s3vectors(args: argparse.Namespace) -> int:
             seed=args.seed,
             progress=_progress,
         )
-    except (OSError, ValueError, SourceError) as error:
-        print(f"cannot import from S3 Vectors: {error}", file=sys.stderr)
-        return 2
-    return _imported(manifest)
+    except (OSError, ValueError) as error:
+        return _fail(f"cannot import from S3 Vectors: {error}")
+    return _print_import_summary(manifest)
 
 
 def _import_qdrant(args: argparse.Namespace) -> int:
@@ -228,20 +246,30 @@ def _import_qdrant(args: argparse.Namespace) -> int:
             seed=args.seed,
             progress=_progress,
         )
-    except (OSError, ValueError, SourceError) as error:
-        print(f"cannot import from Qdrant: {error}", file=sys.stderr)
-        return 2
-    return _imported(manifest)
+    except (OSError, ValueError) as error:
+        return _fail(f"cannot import from Qdrant: {error}")
+    return _print_import_summary(manifest)
 
 
-def _add_stored_dataset_args(parser: argparse.ArgumentParser, *, held_out: str) -> None:
-    """The arguments of every import that writes a stored dataset with held-out queries."""
+def _add_stored_dataset_args(parser: argparse.ArgumentParser, *, npy_only: bool) -> None:
+    """The arguments of every import that writes a stored dataset with held-out queries.
+
+    With ``npy_only`` the split options default to None, so the importer can tell an option
+    that was given from its default and refuse it for a file with its own queries.
+    """
+    only = ".npy only: " if npy_only else ""
     parser.add_argument("--name", required=True, help="name of the stored dataset")
     parser.add_argument(
-        "--n-queries", type=int, default=1_000, help=f"{held_out}vectors to hold out as queries"
+        "--n-queries",
+        type=int,
+        default=None if npy_only else DEFAULT_HELD_OUT_QUERIES,
+        help=f"{only}vectors to hold out as queries (default {DEFAULT_HELD_OUT_QUERIES:,})",
     )
     parser.add_argument(
-        "--seed", type=int, default=0, help=f"{held_out}seed of the held-out sample"
+        "--seed",
+        type=int,
+        default=None if npy_only else DEFAULT_SPLIT_SEED,
+        help=f"{only}seed of the held-out sample (default {DEFAULT_SPLIT_SEED})",
     )
     parser.add_argument(
         "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
@@ -253,13 +281,11 @@ def _render_published(readme: Path) -> int:
     for publication in PUBLICATIONS:
         path = DEFAULT_RESULTS_DIR / publication.result_file
         try:
-            result = load_result(path)
+            result = load_published(DEFAULT_RESULTS_DIR, publication)
         except FileNotFoundError:
-            print(
-                f"no result file at {path}; run `vecbench bench --published` first",
-                file=sys.stderr,
-            )
-            return 2
+            return _fail(f"no result file at {path}; run `vecbench bench --published` first")
+        except InvalidResultError as error:
+            return _fail(f"invalid result file {path}: {error}; run `vecbench bench --published`")
         code = _render(result, publication.charts, readme)
         if code != 0:
             return code
@@ -272,9 +298,19 @@ def _report(args: argparse.Namespace) -> int:
     try:
         result = load_result(args.result)
     except FileNotFoundError:
-        print(f"no result file at {args.result}; run `vecbench bench` first", file=sys.stderr)
-        return 2
-    return _render(result, args.charts or _outputs(result.config.preset)[1], args.readme)
+        return _fail(f"no result file at {args.result}; run `vecbench bench` first")
+    except InvalidResultError as error:
+        return _fail(f"invalid result file {args.result}: {error}; run `vecbench bench` again")
+    return _render(result, args.charts or output_paths(result.config.preset)[1], args.readme)
+
+
+def _is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:  # a host name: it may resolve to any interface
+        return False
 
 
 def _serve(args: argparse.Namespace) -> int:
@@ -282,6 +318,12 @@ def _serve(args: argparse.Namespace) -> int:
         print(
             f"no built web app in {args.web}: serving the API only "
             "(build it with `npm run build` in frontend/)",
+            file=sys.stderr,
+        )
+    if not _is_loopback(args.host):
+        print(
+            f"warning: the API has no authentication; listening on {args.host} exposes it to "
+            "that network",
             file=sys.stderr,
         )
     app = create_app(results_dir=args.results_dir, web_dir=args.web)
@@ -295,7 +337,7 @@ def _openapi(args: argparse.Namespace) -> int:
     if args.out is None:
         sys.stdout.write(text)
     else:
-        args.out.write_text(text)
+        write_atomically(args.out, lambda tmp: tmp.write_text(text))
     return 0
 
 
@@ -306,10 +348,8 @@ def _add_report_paths(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--readme", type=Path, default=DEFAULT_README, help="README to update")
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="vecbench", description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-
+def _add_bench_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    """vecbench bench: run a preset or every published preset."""
     bench = commands.add_parser("bench", help="run the benchmark and write the result JSON")
     which = bench.add_mutually_exclusive_group()
     which.add_argument("--preset", choices=sorted(PRESETS), default="full")
@@ -338,6 +378,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     _add_report_paths(bench)
     bench.set_defaults(handler=_bench)
 
+
+def _add_report_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    """vecbench report: redraw charts and README results."""
     report = commands.add_parser("report", help="write charts and README results from results")
     report.add_argument(
         "--result", type=Path, help="one result file (default: every published result)"
@@ -345,8 +388,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     _add_report_paths(report)
     report.set_defaults(handler=_report)
 
+
+def _add_serve_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    """vecbench serve: the API and the built web app."""
     serve = commands.add_parser("serve", help="serve the API (and the web app, once built)")
-    serve.add_argument("--host", default="127.0.0.1", help="interface to listen on")
+    serve.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="interface to listen on; the API has no authentication, so keep it on this machine",
+    )
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument(
         "--results-dir", type=Path, default=DEFAULT_RESULTS_DIR, help="published results folder"
@@ -354,6 +404,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     serve.add_argument("--web", type=Path, default=DEFAULT_WEB, help="built frontend folder")
     serve.set_defaults(handler=_serve)
 
+
+def _add_data_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    """vecbench data import: one subcommand per source."""
     data = commands.add_parser("data", help="import vectors as stored datasets")
     data_commands = data.add_subparsers(dest="data_command", required=True)
     importer = data_commands.add_parser("import", help="import vectors from a source")
@@ -371,7 +424,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ann.set_defaults(handler=_import_ann_benchmarks)
     local = sources.add_parser("file", help="import vectors from a local .npy or .hdf5 file")
     local.add_argument("path", type=Path, help="a .npy file (2-D array) or an ann-benchmarks .hdf5")
-    _add_stored_dataset_args(local, held_out=".npy only: ")
+    _add_stored_dataset_args(local, npy_only=True)
     local.set_defaults(handler=_import_file)
     s3 = sources.add_parser(
         "s3vectors", help="import every vector of an Amazon S3 Vectors index (extra: s3vectors)"
@@ -379,7 +432,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     s3.add_argument("--bucket", required=True, help="vector bucket name")
     s3.add_argument("--index", required=True, help="vector index name")
     s3.add_argument("--region", help="AWS region (default: from your AWS configuration)")
-    _add_stored_dataset_args(s3, held_out="")
+    _add_stored_dataset_args(s3, npy_only=False)
     s3.set_defaults(handler=_import_s3vectors)
     qdrant = sources.add_parser(
         "qdrant",
@@ -391,13 +444,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     qdrant.add_argument(
         "--vector-name", help="the named vector to read, if the collection has several"
     )
-    _add_stored_dataset_args(qdrant, held_out="")
+    _add_stored_dataset_args(qdrant, npy_only=False)
     qdrant.set_defaults(handler=_import_qdrant)
 
+
+def _add_openapi_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    """vecbench openapi: the API schema as JSON."""
     openapi = commands.add_parser("openapi", help="print the API's OpenAPI schema as JSON")
     openapi.add_argument("--out", type=Path, help="write to this file instead of stdout")
     openapi.set_defaults(handler=_openapi)
 
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="vecbench", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for add in (
+        _add_bench_parser,
+        _add_report_parser,
+        _add_serve_parser,
+        _add_data_parser,
+        _add_openapi_parser,
+    ):
+        add(commands)
     args = parser.parse_args(argv)
     code: int = args.handler(args)
     return code

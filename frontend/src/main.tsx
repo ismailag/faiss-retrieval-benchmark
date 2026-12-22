@@ -1,7 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import "./styles.css";
+import "./styles/base.css";
+import "./styles/playground.css";
+import "./styles/space.css";
+import "./styles/tables.css";
+import "./styles/dashboard.css";
 import { applyTheme } from "./theme";
 
 applyTheme(document.documentElement);

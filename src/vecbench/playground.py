@@ -15,16 +15,18 @@ from dataclasses import dataclass
 
 import faiss
 import numpy as np
+from numpy.typing import NDArray
 
-from vecbench.bench import check_search_output
-from vecbench.datasets import SyntheticData, make_dataset
+from vecbench.datasets import SyntheticVectors, make_dataset
 from vecbench.metrics import Summary, summarize
 from vecbench.search import (
     HnswParams,
     IvfParams,
     Metric,
+    Searcher,
     Vectors,
     build_index,
+    check_search_output,
     make_searcher,
     prepare,
 )
@@ -37,44 +39,78 @@ MIN_POINTS_PER_CELL = 39
 
 @dataclass(frozen=True)
 class Bounds:
+    """The smallest and the largest accepted value of one parameter."""
+
     min: float
     max: float
 
 
+@dataclass(frozen=True)
+class PlaygroundLimits:
+    """The accepted range of every bounded playground parameter."""
+
+    n_points: Bounds
+    n_clusters: Bounds
+    spread: Bounds
+    k: Bounds
+    m: Bounds
+    ef_construction: Bounds
+    ef_search: Bounds
+    nlist: Bounds
+    nprobe: Bounds
+
+
+@dataclass(frozen=True)
+class PlaygroundDefaults:
+    """The starting value of every playground parameter."""
+
+    dim: int
+    seed: int
+    n_points: int
+    n_clusters: int
+    spread: float
+    k: int
+    m: int
+    ef_construction: int
+    ef_search: int
+    nlist: int
+    nprobe: int
+
+
 # Probe P3 (i7-1265U, 1 thread): a request at these upper limits took about 0.5 s, including
 # extra work the API does not do; 20,000 points with M=64 and efConstruction 512 took 5 s.
-LIMITS: dict[str, Bounds] = {
-    "n_points": Bounds(100, 10_000),
-    "n_clusters": Bounds(1, 30),
-    "spread": Bounds(0.02, 1.0),
-    "k": Bounds(1, 50),
-    "m": Bounds(2, 32),
-    "ef_construction": Bounds(2, 200),
-    "ef_search": Bounds(1, 512),
+LIMITS = PlaygroundLimits(
+    n_points=Bounds(100, 10_000),
+    n_clusters=Bounds(1, 30),
+    spread=Bounds(0.02, 1.0),
+    k=Bounds(1, 50),
+    m=Bounds(2, 32),
+    ef_construction=Bounds(2, 200),
+    ef_search=Bounds(1, 512),
     # 256 cells x 39 points fill the largest dataset. A probe at these upper limits (10,000
     # points, nlist 256, nprobe 256, k 50) took 0.12 s for training, adding and the searches.
-    "nlist": Bounds(1, 256),
-    "nprobe": Bounds(1, 256),
-}
+    nlist=Bounds(1, 256),
+    nprobe=Bounds(1, 256),
+)
 
 # One set of defaults for 2-D and 3-D, so switching shows that a third dimension alone causes
 # more misses. Probe (2026-12-16, 200 queries uniform in the bounding box of the points,
 # recall@10): HNSW with these defaults 0.72 in 2-D (a miss on 62% of the queries) and 0.56 in
 # 3-D (90%); M 16 and efConstruction 100 reach 0.997 in both. IVF with 32 cells: nprobe 1 gives
 # 0.81 in 2-D and 0.77 in 3-D, nprobe 2 gives 0.97 and 0.95, nprobe 4 gives 1.00 and 0.99.
-DEFAULTS: dict[str, float] = {
-    "dim": 2,
-    "seed": 7,
-    "n_points": 3_000,
-    "n_clusters": 12,
-    "spread": 0.15,
-    "k": 10,
-    "m": 3,
-    "ef_construction": 8,
-    "ef_search": 10,
-    "nlist": 32,
-    "nprobe": 1,
-}
+DEFAULTS = PlaygroundDefaults(
+    dim=2,
+    seed=7,
+    n_points=3_000,
+    n_clusters=12,
+    spread=0.15,
+    k=10,
+    m=3,
+    ef_construction=8,
+    ef_search=10,
+    nlist=32,
+    nprobe=1,
+)
 
 
 @dataclass(frozen=True)
@@ -96,11 +132,17 @@ class HnswSearch:
     params: HnswParams
     ef_search: int
 
+    def searcher(self, index: faiss.Index, k: int) -> Searcher:
+        return make_searcher(index, k=k, ef_search=self.ef_search)
+
 
 @dataclass(frozen=True)
 class IvfSearch:
     params: IvfParams
     nprobe: int
+
+    def searcher(self, index: faiss.Index, k: int) -> Searcher:
+        return make_searcher(index, k=k, nprobe=self.nprobe)
 
 
 @dataclass(frozen=True)
@@ -147,7 +189,7 @@ class Comparison:
     repeats: int
 
 
-def generate(spec: PlaygroundDataset) -> SyntheticData:
+def generate(spec: PlaygroundDataset) -> SyntheticVectors:
     """The points of a playground dataset (no queries: the user picks them)."""
     return make_dataset(
         n_base=spec.n_points,
@@ -179,11 +221,39 @@ def compare(
     point = prepare(np.array([query], dtype=np.float64), Metric.L2)
     exact_search = make_searcher(build_index(base, Metric.L2).index, k=k)
     index = build_index(base, Metric.L2, approx.params).index
-    if isinstance(approx, HnswSearch):
-        approx_search = make_searcher(index, k=k, ef_search=approx.ef_search)
-    else:
-        approx_search = make_searcher(index, k=k, nprobe=approx.nprobe)
+    approx_search = approx.searcher(index, k)
+    exact_us, approx_us = _time_alternating(exact_search, approx_search, point)
 
+    ivf = isinstance(approx, IvfSearch)
+    exact, found = exact_search(point), approx_search(point)
+    check_search_output(exact.ids, 1, k)
+    # Only IVF may leave slots empty: when the scanned cells hold fewer than k points.
+    empty = check_search_output(found.ids, 1, k, allow_missing=ivf)
+    filled = found.ids[0] >= 0
+    exact_ids = [int(i) for i in exact.ids[0]]
+    approx_ids = [int(i) for i in found.ids[0][filled]]
+    matched, missed, incorrect = _diff_ids(exact_ids, approx_ids)
+    return Comparison(
+        exact=Neighbors(ids=exact_ids, distances=_euclidean(exact.distances[0])),
+        approx=Neighbors(ids=approx_ids, distances=_euclidean(found.distances[0][filled])),
+        matched_ids=matched,
+        missed_ids=missed,
+        incorrect_ids=incorrect,
+        recall=len(matched) / k,
+        empty_slots=empty,
+        cells=_ivf_cells(index, base, point, approx.nprobe)
+        if isinstance(approx, IvfSearch)
+        else None,
+        exact_us=exact_us,
+        approx_us=approx_us,
+        repeats=TIMING_REPEATS,
+    )
+
+
+def _time_alternating(
+    exact_search: Searcher, approx_search: Searcher, point: Vectors
+) -> tuple[Summary, Summary]:
+    """Time each search ``TIMING_REPEATS`` times, alternating them; summaries in µs."""
     exact_ns: list[float] = []
     approx_ns: list[float] = []
     for _ in range(TIMING_REPEATS):
@@ -191,34 +261,25 @@ def compare(
             start = time.perf_counter_ns()
             search(point)
             samples.append(time.perf_counter_ns() - start)
-
-    exact, found = exact_search(point), approx_search(point)
-    check_search_output(exact.ids, 1, k)
-    # Only IVF may leave slots empty: when the scanned cells hold fewer than k points.
-    empty = check_search_output(found.ids, 1, k, allow_missing=isinstance(approx, IvfSearch))
-    filled = found.ids[0] >= 0
-    exact_ids = [int(i) for i in exact.ids[0]]
-    approx_ids = [int(i) for i in found.ids[0][filled]]
-    exact_set, approx_set = set(exact_ids), set(approx_ids)
-    matched = [i for i in exact_ids if i in approx_set]
-    cells = _ivf_cells(index, base, point, approx.nprobe) if isinstance(approx, IvfSearch) else None
-
-    def euclidean(squared: np.ndarray) -> list[float]:
-        return [float(d) for d in np.sqrt(np.maximum(squared, 0.0))]
-
-    return Comparison(
-        exact=Neighbors(ids=exact_ids, distances=euclidean(exact.distances[0])),
-        approx=Neighbors(ids=approx_ids, distances=euclidean(found.distances[0][filled])),
-        matched_ids=matched,
-        missed_ids=[i for i in exact_ids if i not in approx_set],
-        incorrect_ids=[i for i in approx_ids if i not in exact_set],
-        recall=len(matched) / k,
-        empty_slots=empty,
-        cells=cells,
-        exact_us=summarize([ns / 1_000 for ns in exact_ns]),
-        approx_us=summarize([ns / 1_000 for ns in approx_ns]),
-        repeats=TIMING_REPEATS,
+    return (
+        summarize([ns / 1_000 for ns in exact_ns]),
+        summarize([ns / 1_000 for ns in approx_ns]),
     )
+
+
+def _diff_ids(exact_ids: list[int], approx_ids: list[int]) -> tuple[list[int], ...]:
+    """Matched and missed ids in exact rank order, and incorrect ids in approximate order."""
+    exact_set, approx_set = set(exact_ids), set(approx_ids)
+    return (
+        [i for i in exact_ids if i in approx_set],
+        [i for i in exact_ids if i not in approx_set],
+        [i for i in approx_ids if i not in exact_set],
+    )
+
+
+def _euclidean(squared: NDArray[np.float32]) -> list[float]:
+    """Euclidean distances from FAISS's squared L2 distances (clipped at 0 for rounding)."""
+    return [float(d) for d in np.sqrt(np.maximum(squared, 0.0))]
 
 
 def _ivf_cells(index: faiss.Index, base: Vectors, point: Vectors, nprobe: int) -> IvfCells:

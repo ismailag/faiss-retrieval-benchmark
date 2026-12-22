@@ -22,24 +22,19 @@ export interface Params {
 type NumericParam = Exclude<keyof Params, "approx" | "dim">;
 
 export function paramsFrom(defaults: ConfigResponse["defaults"]): Params {
-  const value = (name: NumericParam): number => {
-    const v = defaults[name];
-    if (v === undefined) throw new Error(`the API sent no default for ${name}`);
-    return v;
-  };
   return {
     approx: "hnsw",
     dim: defaults.dim === 3 ? 3 : 2,
-    seed: value("seed"),
-    n_points: value("n_points"),
-    n_clusters: value("n_clusters"),
-    spread: value("spread"),
-    k: value("k"),
-    m: value("m"),
-    ef_construction: value("ef_construction"),
-    ef_search: value("ef_search"),
-    nlist: value("nlist"),
-    nprobe: value("nprobe"),
+    seed: defaults.seed,
+    n_points: defaults.n_points,
+    n_clusters: defaults.n_clusters,
+    spread: defaults.spread,
+    k: defaults.k,
+    m: defaults.m,
+    ef_construction: defaults.ef_construction,
+    ef_search: defaults.ef_search,
+    nlist: defaults.nlist,
+    nprobe: defaults.nprobe,
   };
 }
 
@@ -82,7 +77,6 @@ function Slider({
   onChange,
 }: SliderProps) {
   const bounds = limits[name];
-  if (!bounds) return null;
   const lower = Math.max(bounds.min, min ?? bounds.min);
   const upper = Math.min(bounds.max, max ?? bounds.max);
   return (

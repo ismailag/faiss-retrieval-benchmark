@@ -14,14 +14,14 @@ const VectorSpace = lazy(() => import("./space/VectorSpace"));
 const START_QUERY: Record<Dimension, number[]> = { 2: [0.25, -0.1], 3: [0.25, -0.1, 0.1] };
 
 /** The approximate index part of a search request: HNSW or IVF, never both. */
-function approxRequest(params: Params): Pick<SearchRequest, "hnsw" | "ivf"> {
+export function approxRequest(params: Params): Pick<SearchRequest, "hnsw" | "ivf"> {
   return params.approx === "ivf"
     ? { ivf: { nlist: params.nlist, nprobe: params.nprobe } }
     : { hnsw: { m: params.m, ef_construction: params.ef_construction, ef_search: params.ef_search } };
 }
 
 /** The approximate index's FAISS class and its parameters, for the vector space's title. */
-function approxLabel(params: Params): { index: string; detail: string } {
+export function approxLabel(params: Params): { index: string; detail: string } {
   return params.approx === "ivf"
     ? { index: "IndexIVFFlat", detail: `nlist ${params.nlist} · nprobe ${params.nprobe}` }
     : {
@@ -31,7 +31,7 @@ function approxLabel(params: Params): { index: string; detail: string } {
 }
 
 /** How the approximate index searches, in one sentence for the legend. */
-function method(params: Params): string {
+export function method(params: Params): string {
   return params.approx === "hnsw"
     ? `HNSW walks a proximity graph from an entry point and keeps the efSearch best candidates, so it can stop before it reaches a true neighbor.`
     : `IVF compares the query only with the points in the ${params.nprobe === 1 ? "cell whose center is" : `${params.nprobe} cells whose centers are`} nearest to it (brighter points, filled squares).`;
