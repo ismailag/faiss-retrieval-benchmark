@@ -5,23 +5,32 @@ numbers. The charts are drawn by ``vecbench.charts``.
 """
 
 import os
-from collections.abc import Callable
 from pathlib import Path
 
+from vecbench.advice import fastest_setting
 from vecbench.charts import write_charts
 from vecbench.files import write_atomically
 from vecbench.results import (
     TIE_TOLERANCE,
+    ApproxKind,
     BenchmarkResult,
-    IndexKind,
     IndexResult,
-    Measured,
     SearchCase,
 )
-from vecbench.text import DASH, TIMES, flat_case, format_seconds, search_setting_label
+from vecbench.text import (
+    DASH,
+    TIMES,
+    flat_case,
+    format_seconds,
+    num,
+    ranged,
+    ratio,
+    search_setting_label,
+    versus,
+)
 
 RECALL_TARGET = 0.95
-FAMILIES: tuple[tuple[IndexKind, str], ...] = (("hnsw", "HNSW"), ("ivf", "IVF"))
+FAMILIES: tuple[tuple[ApproxKind, str], ...] = (("hnsw", "HNSW"), ("ivf", "IVF"))
 
 
 def block_markers(preset: str) -> tuple[str, str]:
@@ -55,50 +64,15 @@ def render_report(result: BenchmarkResult, *, charts_dir: Path, readme: Path) ->
 # --- block ----------------------------------------------------------------------------
 
 
-def _num(value: float) -> str:
-    return f"{value:.1f}" if value < 100 else f"{value:,.0f}"
-
-
-def _ranged(m: Measured, fmt: Callable[[float], str] = _num) -> str:
-    return f"{fmt(m.median)} ({fmt(m.min)}{DASH}{fmt(m.max)})"
-
-
-def _ratio(r: float) -> str:
-    return f"{r:.1f}{TIMES}" if r < 10 else f"{r:,.0f}{TIMES}"
-
-
-def _fastest(result: BenchmarkResult, kind: IndexKind) -> tuple[IndexResult, SearchCase] | None:
-    """The case of one index family with the lowest median p50 latency at the recall target."""
-    candidates = [
-        (index, case)
-        for index in result.indexes
-        if index.kind == kind
-        for case in index.searches
-        if case.recall_at_k.median >= RECALL_TARGET
-    ]
-    if not candidates:
-        return None
-    return min(candidates, key=lambda ic: ic[1].latency_us.p50.median)
-
-
-def _versus(value: Measured, other: Measured) -> str:
-    """How ``value`` compares with ``other``; overlapping run-to-run ranges are no difference."""
-    if value.max >= other.min and value.min <= other.max:
-        return "no measurable difference: the run-to-run ranges overlap"
-    if value.median < other.median:
-        return f"{_ratio(other.median / value.median)} lower; the ranges do not overlap"
-    return f"{_ratio(value.median / other.median)} higher; the ranges do not overlap"
-
-
 def _headline(result: BenchmarkResult) -> str:
     k, n_base = result.config.k, result.dataset.n_base
     flat = flat_case(result).latency_us.p50
     target = f"recall@{k} ≥ {RECALL_TARGET}"
-    leads: dict[IndexKind, str] = {"hnsw": f"At {target}, the", "ivf": "At the same target, the"}
+    leads: dict[ApproxKind, str] = {"hnsw": f"At {target}, the", "ivf": "At the same target, the"}
     paragraphs: list[str] = []
-    fastest: dict[IndexKind, SearchCase] = {}
+    fastest: dict[ApproxKind, SearchCase] = {}
     for kind, name in FAMILIES:
-        found = _fastest(result, kind)
+        found = fastest_setting(result, RECALL_TARGET, kind)
         if found is None:
             paragraphs.append(f"No {name} setting reached {target} in this run.")
             continue
@@ -108,21 +82,21 @@ def _headline(result: BenchmarkResult) -> str:
         text = (
             f"**{leads[kind]} fastest {name} setting is {index.label}, "
             f"{search_setting_label(case)}:** "
-            f"recall@{k} {case.recall_at_k.median:.3f}, p50 latency {_num(p50.median)} µs "
-            f"against {_num(flat.median)} µs for exact search ({_versus(p50, flat)})."
+            f"recall@{k} {case.recall_at_k.median:.3f}, p50 latency {num(p50.median)} µs "
+            f"against {num(flat.median)} µs for exact search ({versus(p50, flat)})."
         )
         if case.distance_computations_per_query is not None:
             ndis = case.distance_computations_per_query.median
             text += (
                 f" It computes {ndis:,.0f} distances per query instead of {n_base:,} "
-                f"({_ratio(n_base / ndis)} fewer)."
+                f"({ratio(n_base / ndis)} fewer)."
             )
         paragraphs.append(text)
     if len(fastest) == len(FAMILIES):
         hnsw, ivf = fastest["hnsw"].latency_us.p50, fastest["ivf"].latency_us.p50
         paragraphs.append(
             "**HNSW against IVF**, each at its fastest setting above: p50 latency "
-            f"{_num(hnsw.median)} µs against {_num(ivf.median)} µs ({_versus(hnsw, ivf)})."
+            f"{num(hnsw.median)} µs against {num(ivf.median)} µs ({versus(hnsw, ivf)})."
         )
     return "\n\n".join(paragraphs)
 
@@ -132,7 +106,7 @@ def _batch_gain(case: SearchCase) -> float:
     return case.qps.median * case.latency_us.mean.median * 1e-6
 
 
-def _batch_gains(result: BenchmarkResult, kind: IndexKind) -> list[float]:
+def _batch_gains(result: BenchmarkResult, kind: ApproxKind) -> list[float]:
     return [_batch_gain(c) for i in result.indexes if i.kind == kind for c in i.searches]
 
 
@@ -154,7 +128,7 @@ def _limiters(result: BenchmarkResult) -> str:
 
     per_distance = [f"{_ns_per_distance(flat, n_base)} for exact search"]
     for kind, name in FAMILIES:
-        found = _fastest(result, kind)
+        found = fastest_setting(result, RECALL_TARGET, kind)
         if found is not None:
             per_distance.append(
                 f"{_ns_per_distance(found[1], n_base)} for the fastest {name} setting"
@@ -280,12 +254,12 @@ def _search_table(result: BenchmarkResult) -> list[str]:
         for case in index.searches:
             lat = case.latency_us
             dist = case.distance_computations_per_query
-            computed = f"{n_base:,} (all)" if dist is None else _ranged(dist, lambda v: f"{v:,.0f}")
+            computed = f"{n_base:,} (all)" if dist is None else ranged(dist, lambda v: f"{v:,.0f}")
             lines.append(
                 f"| {index.label} | {search_setting_label(case)} "
-                f"| {_ranged(case.recall_at_k, lambda v: f'{v:.3f}')} | {_ranged(lat.p50)} "
-                f"| {_ranged(lat.p95)} | {_ranged(lat.p99)} | {_ranged(lat.mean)} "
-                f"| {_ranged(case.qps, lambda v: f'{v:,.0f}')} "
+                f"| {ranged(case.recall_at_k, lambda v: f'{v:.3f}')} | {ranged(lat.p50)} "
+                f"| {ranged(lat.p95)} | {ranged(lat.p99)} | {ranged(lat.mean)} "
+                f"| {ranged(case.qps, lambda v: f'{v:,.0f}')} "
                 f"| {computed} |"
             )
     return lines
@@ -304,13 +278,11 @@ def _build_table(result: BenchmarkResult) -> list[str]:
 def _build_row(index: IndexResult, raw_bytes: int) -> str:
     size = index.size_bytes.median
     training = (
-        "not needed"
-        if index.train_seconds is None
-        else _ranged(index.train_seconds, format_seconds)
+        "not needed" if index.train_seconds is None else ranged(index.train_seconds, format_seconds)
     )
     return (
-        f"| {index.label} | {training} | {_ranged(index.add_seconds, format_seconds)} "
-        f"| {_ranged(index.build_seconds, format_seconds)} | {size / 1e6:.1f} "
+        f"| {index.label} | {training} | {ranged(index.add_seconds, format_seconds)} "
+        f"| {ranged(index.build_seconds, format_seconds)} | {size / 1e6:.1f} "
         f"| {size / raw_bytes:.2f}{TIMES} |"
     )
 
