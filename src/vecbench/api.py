@@ -33,7 +33,6 @@ from vecbench.playground import (
     DEFAULTS,
     DIMENSIONS,
     LIMITS,
-    MIN_POINTS_PER_CELL,
     TIMING_REPEATS,
     Bounds,
     Comparison,
@@ -52,7 +51,7 @@ from vecbench.results import (
     Publication,
     load_published,
 )
-from vecbench.search import HnswParams, IvfParams, Metric
+from vecbench.search import MIN_POINTS_PER_CELL, HnswParams, IvfParams, Metric
 from vecbench.store import (
     MANIFEST_FILE,
     NAME_PATTERN,

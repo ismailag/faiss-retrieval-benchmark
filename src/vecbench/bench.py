@@ -6,6 +6,7 @@ never reads the network.
 """
 
 import gc
+import math
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -39,6 +40,7 @@ from vecbench.results import (
     SyntheticDataset,
 )
 from vecbench.search import (
+    MIN_POINTS_PER_CELL,
     BuiltIndex,
     HnswParams,
     IvfParams,
@@ -136,15 +138,53 @@ def configure(
     if runs is not None:
         changes["runs"] = runs
     if stored is not None:
-        changes["dataset"] = StoredDataset(
-            name=stored.name,
-            sha256=stored.sha256,
-            n_base=stored.n_base,
-            n_queries=stored.n_queries,
-            seed=0,
-        ).model_dump()
+        changes["dataset"] = _whole(stored).model_dump()
     config = PRESETS[preset]
     return BenchConfig.model_validate({**config.model_dump(), **changes}) if changes else config
+
+
+def _whole(stored: Manifest) -> StoredDataset:
+    """All vectors and all queries of a stored dataset."""
+    return StoredDataset(
+        name=stored.name,
+        sha256=stored.sha256,
+        n_base=stored.n_base,
+        n_queries=stored.n_queries,
+        seed=0,
+    )
+
+
+def sweep_for(stored: Manifest) -> BenchConfig:
+    """The sweep the index advisor runs on a whole stored dataset, sized to its n base vectors.
+
+    HNSW gets the builds of the published presets, and efSearch from k to 512. IVF gets nlist L
+    and L / 4, where L is the largest power of 2 up to 4 * sqrt(n) (the low end of the range
+    FAISS suggests) that leaves k-means its ``MIN_POINTS_PER_CELL`` vectors per cell; for the
+    sizes of the published presets this gives their cells. nprobe goes up to L / 4, where the
+    smaller index scans every cell. Raises ``ValueError`` for a dataset too small for one cell.
+    """
+    n = stored.n_base
+    limit = min(int(4 * math.sqrt(n)), n // MIN_POINTS_PER_CELL)
+    if limit < 1:
+        raise ValueError(
+            f"dataset {stored.name!r} has {n} base vectors; IVF needs at least "
+            f"{MIN_POINTS_PER_CELL}"
+        )
+    largest = 1 << (limit.bit_length() - 1)
+    smallest = max(1, largest // 4)
+    full = PRESETS["full"]
+    return BenchConfig(
+        preset="advise",
+        dataset=_whole(stored),
+        k=full.k,
+        runs=MIN_RUNS,
+        hnsw=full.hnsw,
+        ef_search=full.ef_search,
+        ivf=[IvfParams(nlist=nlist) for nlist in sorted({smallest, largest})],
+        nprobe=[1 << i for i in range(smallest.bit_length())],
+        build_threads=1,
+        search_threads=1,
+    )
 
 
 @dataclass(frozen=True)

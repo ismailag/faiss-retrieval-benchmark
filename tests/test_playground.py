@@ -12,7 +12,6 @@ from vecbench.datasets import make_dataset
 from vecbench.playground import (
     DEFAULTS,
     LIMITS,
-    MIN_POINTS_PER_CELL,
     QUALITY_QUERIES,
     QUERY_DOTS,
     TIMING_REPEATS,
@@ -29,6 +28,7 @@ from vecbench.playground import (
 )
 from vecbench.projection_quality import evaluate
 from vecbench.search import (
+    MIN_POINTS_PER_CELL,
     HnswParams,
     IvfParams,
     Metric,

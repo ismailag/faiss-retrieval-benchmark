@@ -3,6 +3,7 @@
 import argparse
 import ipaddress
 import json
+import math
 import sys
 import time
 from collections.abc import Sequence
@@ -12,8 +13,9 @@ import uvicorn
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import ValidationError
 
+from vecbench.advice import DEFAULT_TARGET_RECALL, advice_path, advise
 from vecbench.api import create_app
-from vecbench.bench import PRESETS, configure, run_benchmark
+from vecbench.bench import PRESETS, configure, run_benchmark, sweep_for
 from vecbench.databases import import_qdrant, import_s3vectors
 from vecbench.embed import BGE_M3, MODELS_FOLDER, embed_dataset, fetch_model, load_embedder
 from vecbench.environment import GitState, read_git_state
@@ -32,6 +34,7 @@ from vecbench.report import render_report
 from vecbench.results import (
     DEFAULT_RESULTS_DIR,
     PUBLICATIONS,
+    BenchConfig,
     BenchmarkResult,
     InvalidResultError,
     is_published,
@@ -163,7 +166,16 @@ def _bench_one(
         config = configure(preset, runs=runs, stored=stored)
     except ValidationError as error:
         return _fail(f"invalid configuration: {error}")
+    result = _run_to_file(config, data_dir=data_dir, out=out, git=git)
+    if isinstance(result, int):
+        return result
+    return _render(result, charts, readme) if readme is not None else 0
 
+
+def _run_to_file(
+    config: BenchConfig, *, data_dir: Path, out: Path, git: GitState | None = None
+) -> BenchmarkResult | int:
+    """Run one configuration and write its result, or return the exit code of a failure."""
     started = time.perf_counter()
     try:
         result = run_benchmark(config, progress=_progress, data_root=data_dir, git=git)
@@ -178,7 +190,38 @@ def _bench_one(
         f"wrote {out}: {len(result.indexes)} indexes, {cases} search cases, "
         f"{config.runs} runs, {time.perf_counter() - started:.0f} s"
     )
-    return _render(result, charts, readme) if readme is not None else 0
+    return result
+
+
+def _advise(args: argparse.Namespace) -> int:
+    if args.result is not None:
+        try:
+            result = load_result(args.result)
+        except (FileNotFoundError, InvalidResultError) as error:
+            return _fail(f"cannot read the result {args.result}: {error}")
+    else:
+        try:
+            config = sweep_for(read_manifest(args.data_dir, args.dataset))
+        except (FileNotFoundError, ValueError) as error:
+            return _dataset_error(error)
+        run = _run_to_file(
+            config, data_dir=args.data_dir, out=advice_path(args.data_dir, args.dataset)
+        )
+        if isinstance(run, int):
+            return run
+        result = run
+    advice = advise(result, args.target_recall)
+    best = "exact search" if advice.best == "exact" else "the fast index"
+    fast = "none" if advice.fast is None else advice.fast.label
+    print(
+        f"{result.dataset.description}: {advice.n_base:,} vectors, {advice.dim}-d, "
+        f"{advice.n_queries:,} queries, target recall@{advice.k} {advice.target_recall:g}\n\n"
+        f"Best overall: {best}\n  {advice.best_reason}\n\n"
+        f"Best fast index: {fast}\n  {advice.fast_reason}\n\n"
+        "Measured on this machine with the dataset's own queries; other queries, such as typed "
+        "questions, can reach another recall."
+    )
+    return 0
 
 
 def _import_ann_benchmarks(args: argparse.Namespace) -> int:
@@ -522,6 +565,40 @@ def _add_bench_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPar
     bench.set_defaults(handler=_bench)
 
 
+def _recall_target(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not 0 < value <= 1:
+        raise argparse.ArgumentTypeError(f"must be above 0 and at most 1, got {text}")
+    return value
+
+
+def _add_advise_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    """vecbench advise: the best index and parameters for a dataset."""
+    advise_ = commands.add_parser(
+        "advise", help="measure which index and parameters suit a stored dataset"
+    )
+    which = advise_.add_mutually_exclusive_group(required=True)
+    which.add_argument(
+        "--dataset",
+        help="benchmark this stored dataset with a sweep sized to it (minutes for thousands of "
+        "vectors, hours for a million) and keep the result for the playground",
+    )
+    which.add_argument("--result", type=Path, help="read this benchmark result; runs nothing")
+    advise_.add_argument(
+        "--target-recall",
+        type=_recall_target,
+        default=DEFAULT_TARGET_RECALL,
+        help="recall@k a fast index must reach (default: %(default)s)",
+    )
+    advise_.add_argument(
+        "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
+    )
+    advise_.set_defaults(handler=_advise)
+
+
 def _add_report_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     """vecbench report: redraw charts and README results."""
     report = commands.add_parser("report", help="write charts and README results from results")
@@ -627,6 +704,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     for add in (
         _add_bench_parser,
+        _add_advise_parser,
         _add_report_parser,
         _add_serve_parser,
         _add_data_parser,

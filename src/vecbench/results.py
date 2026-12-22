@@ -207,6 +207,10 @@ class Measured(BaseModel):
         s = summarize(values)
         return cls(median=s.median, min=s.min, max=s.max, values=[float(v) for v in values])
 
+    def overlaps(self, other: "Measured") -> bool:
+        """Whether the run-to-run ranges overlap: then there is no measurable difference."""
+        return self.max >= other.min and self.min <= other.max
+
 
 class LatencyResult(BaseModel):
     mean: Measured

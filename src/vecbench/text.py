@@ -41,7 +41,7 @@ def ratio(r: float) -> str:
 
 def versus(value: Measured, other: Measured) -> str:
     """How ``value`` compares with ``other``; overlapping run-to-run ranges are no difference."""
-    if value.max >= other.min and value.min <= other.max:
+    if value.overlaps(other):
         return "no measurable difference: the run-to-run ranges overlap"
     if value.median < other.median:
         return f"{ratio(other.median / value.median)} lower; the ranges do not overlap"
