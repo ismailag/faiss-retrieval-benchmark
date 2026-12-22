@@ -54,7 +54,7 @@ from vecbench.search import (
     make_searcher,
     prepare,
 )
-from vecbench.store import StoredSample, sample_dataset
+from vecbench.store import Passage, StoredSample, read_passages, sample_dataset
 
 TIMING_REPEATS = 25
 DIMENSIONS = (2, 3)
@@ -293,6 +293,14 @@ class _StoredMap:
     """Held while ``fitted`` places points: concurrent requests share a cached map."""
 
 
+@dataclass(frozen=True)
+class StoredNeighbourhood:
+    near: Neighbourhood
+    passages: dict[int, Passage] | None
+    """The text behind the vector and behind each of its neighbours, by sampled row; None when
+    the import kept no text."""
+
+
 def _sample(spec: StoredPlayground) -> StoredSample:
     return sample_dataset(spec.root, spec.name, n_base=spec.n_points, n_queries=0, seed=spec.seed)
 
@@ -337,11 +345,17 @@ def stored_preservation(spec: StoredPlayground) -> Preservation:
     return _map_preservation(spec, _sample(spec).manifest.sha256)
 
 
-def stored_neighbourhood(spec: StoredPlayground, row: int) -> Neighbourhood:
-    """The nearest vectors and the nearest dots of sampled vector ``row``."""
+def stored_neighbourhood(spec: StoredPlayground, row: int) -> StoredNeighbourhood:
+    """The nearest vectors and the nearest dots of sampled vector ``row``, with their text."""
     sha256 = _sample(spec).manifest.sha256
     stored = _tsne_map(spec, sha256)
-    return neighbourhood(stored.base, stored.view.points, _map_preservation(spec, sha256), row)
+    near = neighbourhood(stored.base, stored.view.points, _map_preservation(spec, sha256), row)
+    rows = sorted({row, *near.space_ids.tolist(), *near.map_ids.tolist()})
+    passages = read_passages(spec.root, spec.name, stored.sample.base_ids[rows].tolist())
+    return StoredNeighbourhood(
+        near=near,
+        passages=None if passages is None else dict(zip(rows, passages, strict=True)),
+    )
 
 
 @functools.lru_cache(maxsize=MAP_CACHE_SIZE)
