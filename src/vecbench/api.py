@@ -291,6 +291,15 @@ class SearchTimingOut(BaseModel):
     repeats: int
 
 
+class PassageOut(BaseModel):
+    id: int | str = Field(description="The vector's id in the source it was imported from.")
+    text: str | None = Field(description="Its whole text; null if the source had none for it.")
+
+
+class ResultPassageOut(PassageOut):
+    row: int = Field(description="The sampled vector: an id of the exact or the approx list.")
+
+
 class SearchResponse(BaseModel):
     metric: Metric = Field(
         description="l2 for synthetic data; cosine, in the vectors' full dimension, for a "
@@ -324,6 +333,10 @@ class SearchResponse(BaseModel):
     embed_ms: float | None = Field(
         description="A question only: the milliseconds the model took to turn it into its "
         "vector, measured once; not a benchmark result."
+    )
+    passages: list[ResultPassageOut] | None = Field(
+        description="The text of every vector in either result list, by row; null when the "
+        "dataset has no text."
     )
     timing_us: SearchTimingOut = Field(
         description="One query on the server, repeated; not a benchmark result."
@@ -419,11 +432,6 @@ class RankedNeighborsOut(BaseModel):
         description="The start of the text behind each id, on one line; null for a vector "
         "without text. The list is null when the import kept no text."
     )
-
-
-class PassageOut(BaseModel):
-    id: int | str = Field(description="The vector's id in the source it was imported from.")
-    text: str | None = Field(description="Its whole text; null if the source had none for it.")
 
 
 class NeighborhoodResponse(BaseModel):
@@ -738,6 +746,11 @@ def _search_response(
         map_recall=result.map_recall,
         empty_slots=result.empty_slots,
         embed_ms=result.embed_ms,
+        passages=None
+        if result.passages is None
+        else [
+            ResultPassageOut(row=row, id=p.id, text=p.text) for row, p in result.passages.items()
+        ],
         ivf=None
         if cells is None
         else IvfCellsOut(

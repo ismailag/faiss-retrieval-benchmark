@@ -20,6 +20,7 @@ const HNSW: SearchResponse = {
   empty_slots: 0,
   ivf: null,
   embed_ms: null,
+  passages: null,
   timing_us: { exact: timing, approx: timing, repeats: 25 },
 };
 

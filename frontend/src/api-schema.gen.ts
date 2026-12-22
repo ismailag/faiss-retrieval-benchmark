@@ -667,6 +667,24 @@ export interface components {
              */
             similarities: number[];
         };
+        /** ResultPassageOut */
+        ResultPassageOut: {
+            /**
+             * Id
+             * @description The vector's id in the source it was imported from.
+             */
+            id: number | string;
+            /**
+             * Row
+             * @description The sampled vector: an id of the exact or the approx list.
+             */
+            row: number;
+            /**
+             * Text
+             * @description Its whole text; null if the source had none for it.
+             */
+            text: string | null;
+        };
         /** RunStep */
         RunStep: {
             /** Ef Search */
@@ -746,6 +764,11 @@ export interface components {
              * @description True neighbors that the approximate search did not return.
              */
             missed_ids: number[];
+            /**
+             * Passages
+             * @description The text of every vector in either result list, by row; null when the dataset has no text.
+             */
+            passages: components["schemas"]["ResultPassageOut"][] | null;
             /**
              * Query
              * @description The query on the view: itself for synthetic data; for a stored dataset the clicked spot on the map, or about where the map puts the question.

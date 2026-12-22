@@ -25,7 +25,7 @@ import dataclasses
 import functools
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -274,6 +274,8 @@ class Comparison:
     query (``projection_quality.map_recall``). Synthetic points are their own view."""
     embed_ms: float | None
     """Questions only: the time the model took to turn the question into its vector, once."""
+    passages: dict[int, Passage] | None
+    """Stored datasets with text only: the text of every vector in either result list."""
     exact_us: Summary
     approx_us: Summary
     repeats: int
@@ -362,12 +364,17 @@ def stored_neighbourhood(spec: StoredPlayground, row: int) -> StoredNeighbourhoo
     sha256 = _sample(spec).manifest.sha256
     stored = _tsne_map(spec, sha256)
     near = neighbourhood(stored.base, stored.view.points, _map_preservation(spec, sha256), row)
-    rows = sorted({row, *near.space_ids.tolist(), *near.map_ids.tolist()})
+    rows = {row, *near.space_ids.tolist(), *near.map_ids.tolist()}
+    return StoredNeighbourhood(near=near, passages=_passages(spec, stored, rows))
+
+
+def _passages(
+    spec: StoredPlayground, stored: _StoredMap, rows: Iterable[int]
+) -> dict[int, Passage] | None:
+    """The text of each of these sampled vectors, by row; None if the dataset has no text."""
+    rows = sorted(rows)
     passages = read_passages(spec.root, spec.name, stored.sample.base_ids[rows].tolist())
-    return StoredNeighbourhood(
-        near=near,
-        passages=None if passages is None else dict(zip(rows, passages, strict=True)),
-    )
+    return None if passages is None else dict(zip(rows, passages, strict=True))
 
 
 @functools.lru_cache(maxsize=MAP_CACHE_SIZE)
@@ -444,16 +451,17 @@ def compare_stored(
         point, embed_ms = _question_vector(spec, query)
         stored = _stored_map(spec)
         (spot,) = _place(stored, point)
-        result = _compare_on_map(stored, point, spot, k=k, approx=approx)
+        result = _compare_on_map(spec, stored, point, spot, k=k, approx=approx)
         return dataclasses.replace(result, embed_ms=embed_ms)
     if len(query) != spec.dim:
         raise ValueError(f"the query has {len(query)} coordinates; the map has {spec.dim}")
     stored = _stored_map(spec)
     point = query_vector_at(stored.view.points, stored.base, query)
-    return _compare_on_map(stored, point, query, k=k, approx=approx)
+    return _compare_on_map(spec, stored, point, query, k=k, approx=approx)
 
 
 def _compare_on_map(
+    spec: StoredPlayground,
     stored: _StoredMap,
     point: Vectors,
     spot: Sequence[float],
@@ -470,7 +478,9 @@ def _compare_on_map(
         )
     result = _compare(base, point, Metric.COSINE, k=k, approx=approx, on_view=spot)
     result = dataclasses.replace(
-        result, map_recall=map_recall(result.exact.ids, stored.view.points, spot)
+        result,
+        map_recall=map_recall(result.exact.ids, stored.view.points, spot),
+        passages=_passages(spec, stored, {*result.exact.ids, *result.approx.ids}),
     )
     if result.cells is None:
         return result
@@ -554,6 +564,7 @@ def _compare(
         else None,
         map_recall=None,
         embed_ms=None,
+        passages=None,
         exact_us=exact_us,
         approx_us=approx_us,
         repeats=TIMING_REPEATS,
