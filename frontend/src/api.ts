@@ -9,6 +9,7 @@ export type HealthResponse = Schemas["HealthResponse"];
 export type IndexResult = Schemas["IndexResult"];
 export type Measured = Schemas["Measured"];
 export type NeighborhoodResponse = Schemas["NeighborhoodResponse"];
+export type Passage = Schemas["PassageOut"];
 export type PointsResponse = Schemas["PointsResponse"];
 export type PreservationResponse = Schemas["PreservationResponse"];
 export type SearchCase = Schemas["SearchCase"];

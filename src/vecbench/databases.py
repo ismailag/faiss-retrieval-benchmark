@@ -21,7 +21,7 @@ from vecbench.sources import (
     SourceError,
     write_held_out,
 )
-from vecbench.store import Manifest, Source
+from vecbench.store import Manifest, Passage, Source
 
 if TYPE_CHECKING:
     from qdrant_client import QdrantClient
@@ -165,6 +165,7 @@ def import_qdrant(
     url: str,
     collection: str,
     vector_name: str | None,
+    text_field: str | None = None,
     root: Path,
     name: str,
     n_queries: int = DEFAULT_HELD_OUT_QUERIES,
@@ -181,6 +182,10 @@ def import_qdrant(
     never appears in a command line or shell history, and it is never stored. Qdrant stores
     cosine vectors normalized, so that is what the import reads for them. ``client`` replaces
     the Qdrant client, for tests.
+
+    ``text_field`` names the payload field that holds each point's text. The import then keeps
+    that text and the point id beside the vectors. No other field is stored, and without
+    ``text_field`` no payload is read.
     """
     origin = f"{url}/collections/{collection}" + (f"#{vector_name}" if vector_name else "")
     try:
@@ -199,9 +204,18 @@ def import_qdrant(
         info = client.get_collection(collection)
         params = _dense_params(info.config.params.vectors, vector_name, collection)
         _note_metric(str(params.distance.value), origin, progress)
-        ids, pages = _read_qdrant(
-            client, collection, vector_name, int(params.size), origin, progress, page_size
+        passages, pages = _read_qdrant(
+            client,
+            collection,
+            vector_name,
+            text_field,
+            int(params.size),
+            origin,
+            progress,
+            page_size,
         )
+        if text_field is not None and passages and all(p.text is None for p in passages):
+            raise SourceError(_no_such_field(client, collection, text_field))
     except UnexpectedResponse as error:
         if error.status_code in (401, 403):
             raise SourceError(
@@ -214,9 +228,12 @@ def import_qdrant(
     # The in-memory client raises ValueError for a missing collection, the server ApiException.
     except (ApiException, ValueError) as error:
         raise SourceError(f"cannot read {origin}: {error}") from error
-    if not ids:
+    if not passages:
         raise SourceError(f"{origin} holds no points")
-    order = sorted(range(len(ids)), key=lambda i: (isinstance(ids[i], str), ids[i]))
+    # Integer ids first, then UUIDs as text.
+    order = sorted(
+        range(len(passages)), key=lambda i: (isinstance(passages[i].id, str), passages[i].id)
+    )
     return write_held_out(
         np.concatenate(pages)[order],
         root=root,
@@ -224,20 +241,43 @@ def import_qdrant(
         n_queries=n_queries,
         seed=seed,
         source=Source(kind="qdrant", origin=origin, public=False),
+        text_field=text_field,
+        passages=[passages[i] for i in order],
     )
+
+
+def _no_such_field(client: "QdrantClient", collection: str, text_field: str) -> str:
+    """The error for a text field that no point has, with the names of the fields there are."""
+    points, _ = client.scroll(collection, limit=1, with_payload=True, with_vectors=False)
+    fields = ", ".join(sorted(points[0].payload or {})) if points else ""
+    return (
+        f"no point of collection {collection!r} has text in the payload field {text_field!r}; "
+        f"the first point has: {fields or 'no payload'}"
+    )
+
+
+def _text_of(point_id: object, payload: dict[str, Any] | None, field: str) -> str | None:
+    text = (payload or {}).get(field)
+    if text is not None and not isinstance(text, str):
+        raise SourceError(
+            f"point {point_id!r}: the payload field {field!r} holds a {type(text).__name__}, "
+            "not text"
+        )
+    return text
 
 
 def _read_qdrant(
     client: "QdrantClient",
     collection: str,
     vector_name: str | None,
+    text_field: str | None,
     dim: int,
     origin: str,
     progress: Progress,
     page_size: int,
-) -> tuple[list[int | str], list[NDArray[np.float32]]]:
-    """Every point's dense vector, page by page, with its id, in scroll order."""
-    ids: list[int | str] = []
+) -> tuple[list[Passage], list[NDArray[np.float32]]]:
+    """Every point's dense vector, page by page, with its id and text, in scroll order."""
+    passages: list[Passage] = []
     pages: list[NDArray[np.float32]] = []
     offset = None
     while True:
@@ -246,7 +286,7 @@ def _read_qdrant(
             limit=page_size,
             offset=offset,
             with_vectors=[vector_name] if vector_name else True,
-            with_payload=False,
+            with_payload=False if text_field is None else [text_field],
         )
         rows = []
         for point in points:
@@ -258,11 +298,12 @@ def _read_qdrant(
             )
             if not isinstance(vector, list) or len(vector) != dim:
                 raise SourceError(f"point {point.id!r} has no dense vector of {dim} values")
-            # Ids sort integers first, then UUIDs as text.
-            ids.append(str(point.id) if isinstance(point.id, UUID) else point.id)
+            text = None if text_field is None else _text_of(point.id, point.payload, text_field)
+            point_id = str(point.id) if isinstance(point.id, UUID) else point.id
+            passages.append(Passage(id=point_id, text=text))
             rows.append(vector)
         if rows:
             pages.append(np.asarray(rows, dtype=np.float32))
-        progress(f"read {len(ids):,} points from {origin}")
+        progress(f"read {len(passages):,} points from {origin}")
         if offset is None:
-            return ids, pages
+            return passages, pages

@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import uvicorn
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import ValidationError
 
 from vecbench.api import create_app
@@ -209,6 +210,10 @@ def _print_import_summary(manifest: Manifest) -> int:
         f"imported {manifest.name}: {manifest.n_base:,} base vectors, {manifest.n_queries:,} "
         f"queries, {manifest.dim}-d ({split}); SHA-256 {manifest.sha256}"
     )
+    if manifest.text is not None:
+        missing = manifest.text.missing
+        without = f"{missing:,} {'vector has' if missing == 1 else 'vectors have'} none"
+        print(f"text kept from the field {manifest.text.field!r} ({without})")
     return 0
 
 
@@ -250,6 +255,7 @@ def _import_qdrant(args: argparse.Namespace) -> int:
             url=args.url,
             collection=args.collection,
             vector_name=args.vector_name,
+            text_field=args.text_field,
             root=args.data_dir,
             name=args.name,
             n_queries=args.n_queries,
@@ -314,6 +320,10 @@ def _report(args: argparse.Namespace) -> int:
     return _render(result, args.charts or output_paths(result.config.preset)[1], args.readme)
 
 
+LOCAL_HOST_NAMES = ("localhost", "127.0.0.1", "[::1]")
+"""The names a browser on this machine uses for it."""
+
+
 def _is_loopback(host: str) -> bool:
     if host == "localhost":
         return True
@@ -337,6 +347,10 @@ def _serve(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
     app = create_app(results_dir=args.results_dir, data_dir=args.data_dir, web_dir=args.web)
+    if _is_loopback(args.host):
+        # A web page can point its own name at 127.0.0.1 (DNS rebinding) and then read this API,
+        # which may hold private text. Its requests still carry that name.
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*LOCAL_HOST_NAMES, args.host])
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
@@ -546,6 +560,11 @@ def _add_data_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPars
     qdrant.add_argument("--url", default="http://localhost:6333", help="Qdrant server URL")
     qdrant.add_argument(
         "--vector-name", help="the named vector to read, if the collection has several"
+    )
+    qdrant.add_argument(
+        "--text-field",
+        help="payload field that holds each point's text: also keep that text and the point id "
+        "in the stored dataset (default: no payload is read)",
     )
     _add_stored_dataset_args(qdrant, npy_only=False)
     qdrant.set_defaults(handler=_import_qdrant)

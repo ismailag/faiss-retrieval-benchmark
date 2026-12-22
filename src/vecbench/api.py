@@ -52,7 +52,13 @@ from vecbench.results import (
     load_published,
 )
 from vecbench.search import HnswParams, IvfParams, Metric
-from vecbench.store import MANIFEST_FILE, NAME_PATTERN, StoredDatasetError, read_manifest
+from vecbench.store import (
+    MANIFEST_FILE,
+    NAME_PATTERN,
+    Passage,
+    StoredDatasetError,
+    read_manifest,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -339,6 +345,8 @@ class StoredPointsResponse(BaseModel):
     )
 
 
+EXCERPT_CHARS = 160
+"""The start of a neighbor's text that the neighborhood response holds."""
 SMOOTHING_DOTS = 15
 """Nearest dots sent per dot, over which the web app can smooth the colors of the map."""
 
@@ -372,11 +380,23 @@ class RankedNeighborsOut(BaseModel):
         "first from 1."
     )
     similarities: list[float] = Field(description="Cosine similarity, in full dimension.")
+    excerpts: list[str | None] | None = Field(
+        description="The start of the text behind each id, on one line; null for a vector "
+        "without text. The list is null when the import kept no text."
+    )
+
+
+class PassageOut(BaseModel):
+    id: int | str = Field(description="The vector's id in the source it was imported from.")
+    text: str | None = Field(description="Its whole text; null if the source had none for it.")
 
 
 class NeighborhoodResponse(BaseModel):
     row: int
     k_max: int
+    passage: PassageOut | None = Field(
+        description="The text behind the vector; null when the import kept no text."
+    )
     vectors: RankedNeighborsOut = Field(
         description="The vector's k_max nearest neighbors (cosine, full dimension), nearest "
         "first; other_ranks are their ranks on the map. At k, an id among the first k is preserved "
@@ -597,27 +617,40 @@ def stored_preservation(
     )
 
 
+def _excerpts(ids: list[int], passages: dict[int, Passage] | None) -> list[str | None] | None:
+    if passages is None:
+        return None
+    texts = (passages[i].text for i in ids)
+    return [None if t is None else " ".join(t[:EXCERPT_CHARS].split()) for t in texts]
+
+
 @router.get("/api/playground/stored/{name}/neighborhood", responses=STORED_ERRORS)
 def stored_neighborhood(
     name: DatasetName, params: Annotated[NeighborhoodParams, Query()], data_dir: DataDir
 ) -> NeighborhoodResponse:
     _use_request_faiss_threads()
     try:
-        near = playground.stored_neighbourhood(_stored(data_dir, name, params), params.row)
+        found = playground.stored_neighbourhood(_stored(data_dir, name, params), params.row)
     except (FileNotFoundError, ValueError) as error:
         raise _stored_error(error) from error
+    near, passages = found.near, found.passages
+    space_ids, map_ids = near.space_ids.tolist(), near.map_ids.tolist()
+    own = None if passages is None else passages[params.row]
     return NeighborhoodResponse(
         row=params.row,
-        k_max=len(near.space_ids),
+        k_max=len(space_ids),
+        passage=None if own is None else PassageOut(id=own.id, text=own.text),
         vectors=RankedNeighborsOut(
-            ids=near.space_ids.tolist(),
+            ids=space_ids,
             other_ranks=near.space_map_ranks.tolist(),
             similarities=near.space_similarities.tolist(),
+            excerpts=_excerpts(space_ids, passages),
         ),
         dots=RankedNeighborsOut(
-            ids=near.map_ids.tolist(),
+            ids=map_ids,
             other_ranks=near.map_space_ranks.tolist(),
             similarities=near.map_similarities.tolist(),
+            excerpts=_excerpts(map_ids, passages),
         ),
     )
 

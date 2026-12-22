@@ -20,7 +20,7 @@ from vecbench.playground import (
     stored_view,
 )
 from vecbench.search import HnswParams
-from vecbench.store import Source, write_dataset
+from vecbench.store import Passage, Source, SourceText, sample_dataset, write_dataset
 
 PRIVATE = Source(kind="qdrant", origin="http://private-host:6333/collections/secret", public=False)
 PUBLIC = Source(
@@ -203,6 +203,74 @@ def test_neighborhood_splits_into_the_counts_of_the_preservation(
             ]
             assert len(preserved) == counts[row, k - 1]
             assert set(preserved) == set(vectors["ids"][:k]) & set(dots["ids"][:k])
+
+
+def test_neighborhood_of_a_dataset_without_text_has_none(stored_client: TestClient) -> None:
+    body = stored_client.get(
+        "/api/playground/stored/mine/neighborhood", params={**VIEW, "row": 0}
+    ).json()
+
+    assert body["passage"] is None
+    assert body["vectors"]["excerpts"] is None
+    assert body["dots"]["excerpts"] is None
+
+
+def _text_client(root: Path) -> TestClient:
+    """A dataset "docs" of 150 vectors; the text of row i starts with "text i" and is long."""
+    vectors = make_dataset(n_base=150, n_queries=5, dim=4, n_clusters=2, spread=0.5, seed=0)
+    base = [Passage(f"point-{i}", f"text {i}\n\n  of <b> {'x' * 500}") for i in range(150)]
+    base[7] = Passage("point-7", None)
+    text = SourceText(field="body", base=base, queries=[Passage(f"q{i}", "q") for i in range(5)])
+    write_dataset(root / "data", "docs", vectors.base, vectors.queries, source=PRIVATE, text=text)
+    return TestClient(create_app(results_dir=root / "r", data_dir=root / "data"))
+
+
+def test_neighborhood_gives_the_text_behind_each_sampled_vector(tmp_path: Path) -> None:
+    client = _text_client(tmp_path)
+    params = {**VIEW, "n_points": 100}
+    # Rows of the sample are not rows of the dataset: the text must follow the sampled vector.
+    ids = sample_dataset(
+        tmp_path / "data", "docs", n_base=100, n_queries=0, seed=VIEW["seed"]
+    ).base_ids.tolist()
+    assert ids != list(range(100))
+
+    for row in (0, 99):
+        body = client.get(
+            "/api/playground/stored/docs/neighborhood", params={**params, "row": row}
+        ).json()
+
+        assert body["passage"]["id"] == f"point-{ids[row]}"
+        assert body["passage"]["text"] == f"text {ids[row]}\n\n  of <b> {'x' * 500}"
+        for near in (body["vectors"], body["dots"]):
+            assert len(near["excerpts"]) == len(near["ids"])
+            for i, excerpt in zip(near["ids"], near["excerpts"], strict=True):
+                if ids[i] == 7:
+                    assert excerpt is None
+                else:
+                    assert excerpt.startswith(f"text {ids[i]} of <b> xxx")
+                    assert len(excerpt) <= 160
+
+
+def test_neighborhood_of_a_vector_without_text(tmp_path: Path) -> None:
+    client = _text_client(tmp_path)
+    # Every base vector is in this sample, so row 7 is point-7.
+    params = {**VIEW, "n_points": 150, "row": 7}
+
+    body = client.get("/api/playground/stored/docs/neighborhood", params=params).json()
+
+    assert body["passage"] == {"id": "point-7", "text": None}
+
+
+def test_changed_text_is_a_server_error(tmp_path: Path) -> None:
+    client = _text_client(tmp_path)
+    (tmp_path / "data" / "docs" / "text.jsonl").write_text("{}\n")
+
+    response = client.get(
+        "/api/playground/stored/docs/neighborhood", params={**VIEW, "n_points": 100, "row": 0}
+    )
+
+    assert response.status_code == 500
+    assert "import it again" in response.json()["detail"]
 
 
 @pytest.mark.parametrize("row", [-1, 1_200, "x", None])

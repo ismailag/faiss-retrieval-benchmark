@@ -5,16 +5,24 @@ This module owns the on-disk format. A stored dataset is a folder ``<root>/<name
 records where the vectors came from and one SHA-256 over both array files, so a benchmark can
 name the exact bytes it ran on and refuse files that changed after the import.
 
+An import may also keep the text behind each vector, with the vector's id in its source, in
+``text.jsonl``: one JSON object per line, the base rows first, then the queries. It has its own
+SHA-256, so the identity of the vectors, and of every result on them, does not depend on it. The
+benchmark never reads it.
+
 Stored datasets serve the cosine-similarity benchmark: a zero vector has no direction, so the
 import drops zero rows and counts them. The playground reads only a seeded sample of rows, so
 its memory use does not grow with the dataset.
 """
 
 import functools
+import hashlib
+import json
 import os
 import re
 import shutil
 import tempfile
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,6 +40,7 @@ DEFAULT_DATA_ROOT = Path("data")
 BASE_FILE = "base.npy"
 QUERIES_FILE = "queries.npy"
 MANIFEST_FILE = "manifest.json"
+TEXT_FILE = "text.jsonl"
 NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 """Lowercase letters, digits and hyphens: safe as a folder name, never a path."""
 
@@ -65,6 +74,18 @@ class Source(BaseModel):
     license: str | None = None
 
 
+class StoredText(BaseModel):
+    """What the manifest records about ``text.jsonl``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    field: str
+    """The field of the source that held the text."""
+    missing: int = Field(ge=0)
+    """Stored vectors, base and queries, whose source had no text in that field."""
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class Manifest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -87,12 +108,33 @@ class Manifest(BaseModel):
     published top-k on a sample of queries, checked at import."""
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     """SHA-256 of the bytes of ``base.npy`` followed by the bytes of ``queries.npy``."""
+    text: StoredText | None = None
+    """Set when the import kept the text behind each vector."""
     created_at: datetime
 
     @model_validator(mode="after")
     def _seed_matches_split(self) -> Self:
         _check_split(self.query_split, self.split_seed)
         return self
+
+
+@dataclass(frozen=True)
+class Passage:
+    """The text behind one vector."""
+
+    id: int | str
+    """The vector's id in its source."""
+    text: str | None
+    """None when the source had no text for this vector."""
+
+
+@dataclass(frozen=True)
+class SourceText:
+    """The passages of an import: one per base vector and one per query, in their order."""
+
+    field: str
+    base: Sequence[Passage]
+    queries: Sequence[Passage]
 
 
 @dataclass(frozen=True)
@@ -126,8 +168,11 @@ def _check_name(name: str) -> None:
         )
 
 
-def _clean(x: NDArray[Any], what: str) -> tuple[NDArray[np.float32], int]:
-    """Validate one array, convert it to float32 and drop its zero rows."""
+def _clean(x: NDArray[Any], what: str) -> tuple[NDArray[np.float32], NDArray[np.bool_]]:
+    """Validate one array, convert it to float32 and drop its zero rows.
+
+    Also returns which rows were kept.
+    """
     x = np.asarray(x)
     check_float_matrix(x, what)
     # Check after the conversion: a large float64 value becomes inf in float32.
@@ -139,7 +184,7 @@ def _clean(x: NDArray[Any], what: str) -> tuple[NDArray[np.float32], int]:
     kept = x32 if nonzero.all() else np.ascontiguousarray(x32[nonzero])
     if len(kept) == 0:
         raise ValueError(f"{what} has no non-zero vectors")
-    return kept, len(x32) - len(kept)
+    return kept, nonzero
 
 
 def _duplicate_rows(x: NDArray[np.float32]) -> int:
@@ -149,6 +194,26 @@ def _duplicate_rows(x: NDArray[np.float32]) -> int:
 
 def _digest(folder: Path) -> str:
     return sha256_of([folder / BASE_FILE, folder / QUERIES_FILE])[1]
+
+
+def _kept_passages(
+    passages: Sequence[Passage], kept: NDArray[np.bool_], what: str
+) -> list[Passage]:
+    if len(passages) != len(kept):
+        raise ValueError(f"{len(passages)} passages for {len(kept)} {what} vectors")
+    return [passage for passage, keep in zip(passages, kept, strict=True) if keep]
+
+
+def _write_text(path: Path, field: str, passages: list[Passage]) -> StoredText:
+    with path.open("w", encoding="utf-8", newline="\n") as f:
+        for p in passages:
+            # JSON escapes line breaks, so every passage is one line.
+            f.write(json.dumps({"id": p.id, "text": p.text}, ensure_ascii=False) + "\n")
+    return StoredText(
+        field=field,
+        missing=sum(p.text is None for p in passages),
+        sha256=sha256_of([path])[1],
+    )
 
 
 def write_dataset(
@@ -161,6 +226,7 @@ def write_dataset(
     query_split: QuerySplit = "source",
     split_seed: int | None = None,
     ground_truth_agreement: float | None = None,
+    text: SourceText | None = None,
 ) -> Manifest:
     """Validate the vectors and write them as the stored dataset ``name`` under ``root``.
 
@@ -169,12 +235,18 @@ def write_dataset(
     """
     _check_name(name)
     _check_split(query_split, split_seed)  # before any file is written
-    base32, dropped_base = _clean(base, "base")
-    queries32, dropped_queries = _clean(queries, "queries")
+    base32, base_kept = _clean(base, "base")
+    queries32, queries_kept = _clean(queries, "queries")
     if base32.shape[1] != queries32.shape[1]:
         raise ValueError(
             f"base dimension {base32.shape[1]} differs from query dimension {queries32.shape[1]}"
         )
+    passages = (
+        None
+        if text is None
+        else _kept_passages(text.base, base_kept, "base")
+        + _kept_passages(text.queries, queries_kept, "query")
+    )
     target = root / name
     if target.exists():
         raise FileExistsError(f"a stored dataset {name!r} already exists in {root}")
@@ -192,11 +264,16 @@ def write_dataset(
             n_base=len(base32),
             n_queries=len(queries32),
             dim=base32.shape[1],
-            dropped_zero_base=dropped_base,
-            dropped_zero_queries=dropped_queries,
+            dropped_zero_base=int(np.sum(~base_kept)),
+            dropped_zero_queries=int(np.sum(~queries_kept)),
             duplicate_base_rows=_duplicate_rows(base32),
             ground_truth_agreement=ground_truth_agreement,
             sha256=_digest(tmp),
+            text=(
+                None
+                if text is None or passages is None
+                else _write_text(tmp / TEXT_FILE, text.field, passages)
+            ),
             created_at=datetime.now(UTC),
         )
         (tmp / MANIFEST_FILE).write_text(manifest.model_dump_json(indent=2) + "\n")
@@ -344,3 +421,46 @@ def sample_dataset(
     return StoredSample(
         base=base, base_ids=base_ids, queries=queries, query_ids=query_ids, manifest=manifest
     )
+
+
+@functools.lru_cache(maxsize=16)
+def _text_lines(path: Path, _state: FileState) -> tuple[str, NDArray[np.int64]]:
+    """The SHA-256 of a text file and where each line starts, plus the end of the file.
+
+    One pass; ``_state`` keys the cache only. The text itself is not kept in memory.
+    """
+    digest = hashlib.sha256()
+    lengths = []
+    with path.open("rb") as f:
+        for line in f:
+            digest.update(line)
+            lengths.append(len(line))
+    return digest.hexdigest(), np.cumsum([0, *lengths], dtype=np.int64)
+
+
+def read_passages(root: Path, name: str, rows: Iterable[int]) -> list[Passage] | None:
+    """The text behind the given rows of a stored dataset, or None if the import kept none.
+
+    Row ``i`` is row ``i`` of ``base.npy``; the queries follow, from row ``n_base``. Only these
+    rows are read. The file is checked against the manifest, once per process while it does not
+    change (see ``sample_dataset``).
+    """
+    manifest = read_manifest(root, name)
+    if manifest.text is None:
+        return None
+    path = root / name / TEXT_FILE
+    if not path.is_file():
+        raise StoredDatasetError(f"{TEXT_FILE} of dataset {name!r} is missing; import it again")
+    actual, starts = _text_lines(path, _state(path))
+    if actual != manifest.text.sha256:
+        raise StoredDatasetError(
+            f"{TEXT_FILE} of dataset {name!r} changed after the import (SHA-256 {actual}, "
+            f"manifest {manifest.text.sha256}); import it again"
+        )
+    passages = []
+    with path.open("rb") as f:
+        for row in rows:
+            f.seek(int(starts[row]))
+            stored = json.loads(f.read(int(starts[row + 1] - starts[row])))
+            passages.append(Passage(id=stored["id"], text=stored["text"]))
+    return passages

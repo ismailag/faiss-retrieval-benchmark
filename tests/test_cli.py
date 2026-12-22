@@ -227,8 +227,33 @@ def test_serve_gives_the_playground_the_data_folder(
     monkeypatch.setattr("vecbench.cli.uvicorn.run", lambda app, **kwargs: apps.append(app))
 
     assert main(["serve", "--data-dir", str(tmp_path)]) == 0
-    listed = TestClient(apps[0]).get("/api/playground/datasets").json()
+    client = TestClient(apps[0], base_url="http://127.0.0.1:8000")
+    listed = client.get("/api/playground/datasets").json()
     assert [d["name"] for d in listed] == ["served"]
+
+
+@pytest.mark.parametrize(
+    ("listen", "asked", "status"),
+    [
+        ("127.0.0.1", "127.0.0.1:8000", 200),
+        ("127.0.0.1", "localhost:5173", 200),
+        ("::1", "[::1]:8000", 200),
+        ("127.0.0.1", "attacker.example", 400),
+        ("localhost", "attacker.example:8000", 400),
+        # Beyond this machine, the names it is reached by are not known.
+        ("0.0.0.0", "my-server.example", 200),
+    ],
+)
+def test_serve_on_this_machine_answers_only_local_host_names(
+    monkeypatch: pytest.MonkeyPatch, listen: str, asked: str, status: int
+) -> None:
+    """A web page can point its own name at 127.0.0.1 (DNS rebinding) to read a local API."""
+    apps: list[Any] = []
+    monkeypatch.setattr("vecbench.cli.uvicorn.run", lambda app, **kwargs: apps.append(app))
+
+    assert main(["serve", "--host", listen]) == 0
+
+    assert TestClient(apps[0], base_url=f"http://{asked}").get("/api/health").status_code == status
 
 
 @pytest.mark.parametrize(

@@ -8,7 +8,16 @@ import numpy as np
 import pytest
 
 from vecbench import store
-from vecbench.store import Source, load_dataset, sample_dataset, write_dataset
+from vecbench.store import (
+    Passage,
+    Source,
+    SourceText,
+    StoredDatasetError,
+    load_dataset,
+    read_passages,
+    sample_dataset,
+    write_dataset,
+)
 
 SOURCE = Source(kind="file", origin="unit test", public=False)
 
@@ -314,3 +323,88 @@ def test_sample_refuses_arrays_that_disagree_with_the_manifest(
 def test_sample_missing_dataset_names_it(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="absent"):
         sample_dataset(tmp_path, "absent", n_base=10, n_queries=2, seed=0)
+
+
+# --- source text -----------------------------------------------------------------------------
+
+
+def _text(n_base: int, n_queries: int) -> SourceText:
+    """Text with line breaks, quotes and non-Latin letters; base row 1 has none."""
+    return SourceText(
+        field="body",
+        base=[
+            Passage(i, None if i == 1 else f'base "{i}"\nzweite Zeile ü {i}') for i in range(n_base)
+        ],
+        queries=[Passage(f"q-{i}", f"query {i} 向量") for i in range(n_queries)],
+    )
+
+
+def test_text_is_read_back_for_the_rows_asked_for(tmp_path: Path) -> None:
+    text = _text(20, 3)
+
+    manifest = write_dataset(
+        tmp_path, "docs", _vectors(20), _vectors(3, seed=1), source=SOURCE, text=text
+    )
+
+    assert manifest.text is not None
+    assert (manifest.text.field, manifest.text.missing) == ("body", 1)
+    assert manifest.text.sha256 == _sha256_of(tmp_path / "docs" / "text.jsonl")
+    assert read_passages(tmp_path, "docs", [7, 1, 0, 19]) == [text.base[i] for i in (7, 1, 0, 19)]
+    # The held-out queries follow the base rows.
+    assert read_passages(tmp_path, "docs", [20, 22]) == [text.queries[0], text.queries[2]]
+
+
+def test_text_leaves_the_vectors_and_their_sha256_alone(tmp_path: Path) -> None:
+    base, queries = _vectors(6), _vectors(2, seed=1)
+
+    without = write_dataset(tmp_path, "without", base, queries, source=SOURCE)
+    with_text = write_dataset(tmp_path, "with", base, queries, source=SOURCE, text=_text(6, 2))
+
+    assert without.text is None
+    assert with_text.sha256 == without.sha256
+    assert not (tmp_path / "without" / "text.jsonl").exists()
+    assert read_passages(tmp_path, "without", [0]) is None
+
+
+def test_text_of_dropped_zero_rows_is_dropped_too(tmp_path: Path) -> None:
+    base, queries = _vectors(6), _vectors(3, seed=1)
+    base[[1, 2]] = 0.0
+    queries[0] = 0.0
+    text = _text(6, 3)
+
+    manifest = write_dataset(tmp_path, "zeros", base, queries, source=SOURCE, text=text)
+
+    assert manifest.text is not None
+    assert manifest.text.missing == 0  # the one row without text was dropped
+    kept = [text.base[i] for i in (0, 3, 4, 5)] + [text.queries[i] for i in (1, 2)]
+    assert read_passages(tmp_path, "zeros", range(6)) == kept
+
+
+def test_text_needs_one_passage_per_vector(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="19 passages for 20 base vectors"):
+        write_dataset(
+            tmp_path, "short", _vectors(20), _vectors(3), source=SOURCE, text=_text(19, 3)
+        )
+
+    assert not (tmp_path / "short").exists()
+
+
+def test_text_changed_after_the_import_is_refused(tmp_path: Path) -> None:
+    write_dataset(tmp_path, "edited", _vectors(5), _vectors(2), source=SOURCE, text=_text(5, 2))
+    read_passages(tmp_path, "edited", [0])
+    path = tmp_path / "edited" / "text.jsonl"
+    before = path.stat().st_mtime_ns
+    path.write_text(path.read_text().replace("query 0", "query 9"))
+    # A real edit has a later time (see test_sample_detects_files_changed_after_import).
+    os.utime(path, ns=(before + 1_000_000_000, before + 1_000_000_000))
+
+    with pytest.raises(StoredDatasetError, match="import it again"):
+        read_passages(tmp_path, "edited", [0])
+
+
+def test_text_file_missing_after_the_import_is_refused(tmp_path: Path) -> None:
+    write_dataset(tmp_path, "gone", _vectors(5), _vectors(2), source=SOURCE, text=_text(5, 2))
+    (tmp_path / "gone" / "text.jsonl").unlink()
+
+    with pytest.raises(StoredDatasetError, match="import it again"):
+        read_passages(tmp_path, "gone", [0])

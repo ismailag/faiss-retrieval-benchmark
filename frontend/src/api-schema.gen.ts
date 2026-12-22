@@ -537,6 +537,8 @@ export interface components {
             dots: components["schemas"]["RankedNeighborsOut"];
             /** K Max */
             k_max: number;
+            /** @description The text behind the vector; null when the import kept no text. */
+            passage: components["schemas"]["PassageOut"] | null;
             /** Row */
             row: number;
             /** @description The vector's k_max nearest neighbors (cosine, full dimension), nearest first; other_ranks are their ranks on the map. At k, an id among the first k is preserved if its other rank is at most k, and displaced otherwise. */
@@ -551,6 +553,19 @@ export interface components {
              * @description Nearest first: Euclidean distances (metric l2) or cosine similarities (metric cosine).
              */
             scores: number[];
+        };
+        /** PassageOut */
+        PassageOut: {
+            /**
+             * Id
+             * @description The vector's id in the source it was imported from.
+             */
+            id: number | string;
+            /**
+             * Text
+             * @description Its whole text; null if the source had none for it.
+             */
+            text: string | null;
         };
         /**
          * PlaygroundDefaults
@@ -634,6 +649,11 @@ export interface components {
         };
         /** RankedNeighborsOut */
         RankedNeighborsOut: {
+            /**
+             * Excerpts
+             * @description The start of the text behind each id, on one line; null for a vector without text. The list is null when the import kept no text.
+             */
+            excerpts: (string | null)[] | null;
             /** Ids */
             ids: number[];
             /**
