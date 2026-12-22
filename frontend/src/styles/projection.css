@@ -166,3 +166,155 @@
   font-size: 11px;
   color: var(--ink-2);
 }
+
+/* --- the k timeline ------------------------------------------------------------------------ */
+
+.timeline {
+  flex: 1 1 420px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.timeline-play {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.timeline-play:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.timeline-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.timeline-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.timeline-head output {
+  margin-left: 4px;
+  font: 14px var(--mono);
+  color: var(--ink);
+}
+
+.timeline-key {
+  font: 11px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-key i {
+  display: inline-block;
+  width: 14px;
+  margin: 0 5px 3px 12px;
+  border-top: 1.5px solid var(--accent);
+}
+
+.timeline-key i.timeline-key-random {
+  border-top: 1.5px dashed var(--ink-3);
+}
+
+/* The slider's thumb is 14px wide and its center stops 7px before each end; so does the plot. */
+.timeline-plot,
+.timeline-ticks {
+  position: relative;
+  margin: 0 7px;
+}
+
+.timeline-plot {
+  height: 40px;
+  margin-top: 6px;
+}
+
+.timeline-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.timeline-plot polyline {
+  fill: none;
+  stroke-width: 1.5;
+}
+
+.timeline-mean {
+  stroke: var(--accent);
+}
+
+.timeline-random {
+  stroke: var(--ink-3);
+  stroke-dasharray: 3 3;
+}
+
+.timeline-now {
+  position: absolute;
+  top: 0;
+  bottom: -8px;
+  width: 1px;
+  background: var(--line-strong);
+}
+
+.timeline-dot {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.timeline-body input[type="range"] {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 16px;
+  margin: 2px 0 0;
+  background: linear-gradient(var(--line-strong), var(--line-strong)) center / 100% 2px no-repeat;
+  cursor: pointer;
+}
+
+.timeline-body input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.timeline-body input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.timeline-ticks {
+  height: 14px;
+  font: 10px var(--mono);
+  color: var(--ink-3);
+}
+
+.timeline-ticks span {
+  position: absolute;
+  transform: translateX(-50%);
+}

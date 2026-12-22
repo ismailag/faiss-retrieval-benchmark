@@ -3,13 +3,13 @@ import type { NeighborhoodResponse, PreservationResponse } from "../../api";
 import { aurora, auroraGradient } from "../../theme";
 import {
   chance,
-  clampK,
   decodeScores,
   distribution,
+  kStops,
   neighborsAt,
-  nextK,
   recallAt,
   smooth,
+  stopIndex,
 } from "./scores";
 
 const base64 = (values: number[]) => btoa(String.fromCharCode(...values));
@@ -48,10 +48,6 @@ describe("scores", () => {
     expect([...raw]).toEqual([0, 0.5, 1, 0.5]);
   });
 
-  it("keeps k inside the measured range", () => {
-    expect([clampK(0, 200), clampK(12.4, 200), clampK(500, 49)]).toEqual([1, 12, 49]);
-  });
-
   it("gives the recall of a random map", () => {
     expect(chance(3_000, 30)).toBeCloseTo(30 / 2_999);
   });
@@ -86,19 +82,25 @@ describe("distribution", () => {
   });
 });
 
-describe("playing through k", () => {
-  it("visits growing k and ends on the last one", () => {
-    const seen = [1];
-    for (let k = nextK(1, 200); k !== null; k = nextK(k, 200)) seen.push(k);
-    expect(seen.slice(0, 4)).toEqual([1, 2, 3, 4]);
-    expect(seen.every((k, i) => i === 0 || k > (seen[i - 1] ?? 0))).toBe(true);
-    expect(seen.at(-1)).toBe(200);
-    expect(seen.length).toBeLessThan(80);
+describe("the stops of k", () => {
+  it("grow from 1 to the limit and include the usual k", () => {
+    const stops = kStops(200);
+    expect(stops.slice(0, 3)).toEqual([1, 2, 3]);
+    expect(stops.at(-1)).toBe(200);
+    expect(stops.every((k, i) => i === 0 || k > (stops[i - 1] ?? 0))).toBe(true);
+    expect(stops).toEqual(expect.arrayContaining([5, 10, 20, 25, 50, 100]));
+    expect(stops.length).toBeLessThan(60);
   });
 
-  it("ends on the limit of a small sample", () => {
-    expect(nextK(48, 49)).toBe(49);
-    expect(nextK(49, 49)).toBeNull();
+  it("end on the limit of a small sample, once", () => {
+    expect(kStops(49).slice(-2)).toEqual([45, 49]);
+    expect(kStops(50).slice(-2)).toEqual([45, 50]);
+    expect(kStops(1)).toEqual([1]);
+  });
+
+  it("take the nearest stop for a k between them or outside", () => {
+    const at = (k: number, kMax: number) => kStops(kMax)[stopIndex(kStops(kMax), k)];
+    expect([at(10, 200), at(51, 200), at(500, 49), at(0, 200)]).toEqual([10, 50, 49, 1]);
   });
 });
 

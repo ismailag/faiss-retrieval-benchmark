@@ -1,10 +1,11 @@
-import { type RefObject, Suspense, lazy, useMemo } from "react";
+import { type RefObject, Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { type StoredDataset, type StoredPointsResponse, type StoredViewParams, api } from "../../api";
 import { useRequest } from "../../useRequest";
 import { SpaceSkeleton } from "../space/SpaceSkeleton";
 import type { KeptCamera } from "../space/stage";
+import { KTimeline, PLAY_STEP_MS } from "./KTimeline";
 import { ScaleLegend, percent } from "./ScaleLegend";
-import { type Scores, chance, clampK, decodeScores, distribution, recallAt, smooth } from "./scores";
+import { type Scores, chance, decodeScores, distribution, kStops, recallAt, smooth, stopIndex } from "./scores";
 
 const ProjectionSpace = lazy(() => import("./ProjectionSpace"));
 
@@ -115,13 +116,33 @@ export function ProjectionMode({
     0,
   );
   const scores = map && measured.dataKey === mapKey ? measured.data : undefined;
-  const k = scores ? clampK(settings.k, scores.kMax) : settings.k;
+  const stops = useMemo(() => (scores ? kStops(scores.kMax) : []), [scores]);
+  const stop = stopIndex(stops, settings.k);
+  const k = stops[stop] ?? settings.k;
   const raw = useMemo(() => (scores ? recallAt(scores, k) : null), [scores, k]);
   const colors = useMemo(
     () => (scores && raw && settings.smoothed ? smooth(scores, raw) : raw),
     [scores, raw, settings.smoothed],
   );
   const spread = useMemo(() => (scores ? distribution(scores, k) : undefined), [scores, k]);
+
+  // Playing moves k one stop at a time and ends on the last one.
+  const [playing, setPlaying] = useState(false);
+  const next = stops[stop + 1];
+  useEffect(() => {
+    if (!playing) return;
+    if (next === undefined) {
+      setPlaying(false);
+      return;
+    }
+    const timer = setTimeout(() => onSettings({ ...settings, k: next }), PLAY_STEP_MS);
+    return () => clearTimeout(timer);
+  }, [playing, next, settings, onSettings]);
+  const play = () => {
+    // From the end, start again.
+    if (!playing && next === undefined) onSettings({ ...settings, k: 1 });
+    setPlaying(!playing);
+  };
 
   if (!map) return <SpaceSkeleton message={loading} titles={[TITLE]} />;
   const dim = view.dim === 3 ? 3 : 2;
@@ -157,6 +178,19 @@ export function ProjectionMode({
           footer={
             <>
               <div className="projection-dock">
+                {scores && (
+                  <KTimeline
+                    scores={scores}
+                    stops={stops}
+                    stop={stop}
+                    onK={(chosen) => {
+                      setPlaying(false);
+                      onSettings({ ...settings, k: chosen });
+                    }}
+                    playing={playing}
+                    onPlay={play}
+                  />
+                )}
                 <ScaleLegend
                   k={k}
                   distribution={spread}

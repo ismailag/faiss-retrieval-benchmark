@@ -38,9 +38,20 @@ export function decodeScores(response: PreservationResponse): Scores {
   return { n, kMax, kept, nearest, dots, meanRecall: response.mean_recall };
 }
 
-/** k as an integer the scores cover. */
-export function clampK(k: number, kMax: number): number {
-  return Math.max(1, Math.min(kMax, Math.round(k)));
+/** The k the slider stops at and playing visits: every k at first, where recall changes fast. */
+export function kStops(kMax: number): number[] {
+  const stops: number[] = [];
+  for (let k = 1; k < kMax; k += k < 30 ? 1 : k < 100 ? 5 : 10) stops.push(k);
+  return [...stops, kMax];
+}
+
+/** Index of the stop nearest to k. */
+export function stopIndex(stops: readonly number[], k: number): number {
+  let best = 0;
+  stops.forEach((stop, i) => {
+    if (Math.abs(stop - k) < Math.abs((stops[best] ?? 0) - k)) best = i;
+  });
+  return best;
 }
 
 /** Every vector's neighborhood recall@k: the measurement itself. */
@@ -111,12 +122,6 @@ export function distribution(scores: Scores, k: number): Distribution {
   };
   const median = (at(Math.floor((scores.n - 1) / 2)) + at(Math.floor(scores.n / 2))) / 2 / k;
   return { bars, median, none: (count[0] ?? 0) / scores.n };
-}
-
-/** The next k while playing: every k at first, larger steps later; null at the end. */
-export function nextK(k: number, kMax: number): number | null {
-  if (k >= kMax) return null;
-  return Math.min(kMax, k + (k < 20 ? 1 : k < 50 ? 2 : 5));
 }
 
 export type Group = "preserved" | "displaced" | "false";
