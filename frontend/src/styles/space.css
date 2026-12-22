@@ -275,6 +275,32 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   line-height: 1.55;
 }
 
+/* A stored dataset's map: its numbers, label over value, each with its meaning as a hint. */
+.map-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 10px 0 0;
+}
+
+.map-stat {
+  cursor: help;
+}
+
+.map-stat dt {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--ink-3);
+}
+
+.map-stat dd {
+  margin: 2px 0 0;
+  font: 13px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
 .stack {
   display: flex;
   flex-direction: column;

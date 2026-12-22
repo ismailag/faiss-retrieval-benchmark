@@ -94,47 +94,71 @@ export interface MapInfo {
 
 const count = (n: number) => n.toLocaleString("en-US");
 
-function coverage(map: MapInfo): string {
-  if (map.nPoints >= map.datasetNBase) return `It draws all ${count(map.nPoints)} vectors of the dataset. `;
-  const share = ((100 * map.nPoints) / map.datasetNBase).toPrecision(2);
-  return (
-    `It draws ${count(map.nPoints)} of the dataset's ${count(map.datasetNBase)} vectors (${share}%); ` +
-    `the search runs on these ${count(map.nPoints)} only. `
-  );
-}
-
-function kept(map: MapInfo): string {
-  const at10 = map.quality.find((q) => q.k === 10);
-  if (!at10) return "";
-  return (
-    `Over ${count(map.qualityQueries)} of them, ${Math.round(at10.recall * 100)}% of a vector's 10 ` +
-    `nearest neighbors are also among its 10 nearest dots (recall@10); trustworthiness@10 is ` +
-    `${at10.trustworthiness.toFixed(2)} and continuity@10 ${at10.continuity.toFixed(2)} (1 would mean ` +
-    "that no dot near on the map is far in truth, and that no true neighbor is drawn far). "
-  );
+/** One number of a stored dataset's map, with what it means in its hint. */
+export interface MapStat {
+  label: string;
+  value: string;
+  hint: string;
 }
 
 /**
- * Under the legend for a stored dataset: what the map draws, what it keeps and what it does not
- * show; with `clicked`, how many of this query's true neighbors lie near the spot.
+ * The numbers shown under the legend for a stored dataset: how much of the dataset the map draws,
+ * how much of each neighborhood it keeps (at k 10), and with `clicked`, how many of this query's
+ * true neighbors lie near the spot.
  */
-export function mapNote(map: MapInfo, clicked?: { k: number; mapRecall: number }): string {
-  const own = clicked
-    ? `For this query, ${Math.round(clicked.mapRecall * clicked.k)} of its ${clicked.k} true neighbors ` +
-      `are among the ${clicked.k} dots nearest the spot. `
-    : "";
+export function mapStats(map: MapInfo, clicked?: { k: number; mapRecall: number }): MapStat[] {
+  const dim = `${map.datasetDim}-D`;
+  const all = map.nPoints >= map.datasetNBase;
+  const share = ((100 * map.nPoints) / map.datasetNBase).toPrecision(2);
+  const stats: MapStat[] = [
+    {
+      label: "Drawn and searched",
+      value: all ? `all ${count(map.nPoints)}` : `${count(map.nPoints)} of ${count(map.datasetNBase)} (${share}%)`,
+      hint: all
+        ? "The map draws every vector of the dataset, and the search runs on all of them."
+        : `A seeded sample of the dataset's vectors; the search runs on these ${count(map.nPoints)} only.`,
+    },
+  ];
+  const at10 = map.quality.find((q) => q.k === 10);
+  if (at10) {
+    stats.push(
+      {
+        label: "Neighbors kept@10",
+        value: `${Math.round(at10.recall * 100)}%`,
+        hint:
+          `Over ${count(map.qualityQueries)} sampled vectors: the share of a vector's 10 nearest ` +
+          `neighbors in ${dim} that are also among its 10 nearest dots.`,
+      },
+      {
+        label: "Trustworthiness@10",
+        value: at10.trustworthiness.toFixed(2),
+        hint: `From 0 to 1. 1 means no dot near on the map is far in ${dim}.`,
+      },
+      {
+        label: "Continuity@10",
+        value: at10.continuity.toFixed(2),
+        hint: `From 0 to 1. 1 means no true neighbor is drawn far away.`,
+      },
+    );
+  }
+  if (clicked) {
+    stats.push({
+      label: "This query",
+      value: `${Math.round(clicked.mapRecall * clicked.k)} of ${clicked.k} near the spot`,
+      hint: `How many of this query's ${clicked.k} true neighbors are among the ${clicked.k} dots nearest the spot.`,
+    });
+  }
+  return stats;
+}
+
+/** Under the numbers for a stored dataset: what the map is, and what the search and query are. */
+export function mapNote(map: MapInfo): string {
+  const dim = map.datasetDim;
   return (
-    `This is a t-SNE map of the normalized ${map.datasetDim}-D vectors: it places vectors that are ` +
-    `near each other in all ${map.datasetDim} dimensions near each other where it can. ` +
-    coverage(map) +
-    kept(map) +
-    own +
-    "Nearness on the map is a hint, and its axes have no units. The search runs in " +
-    `all ${map.datasetDim} dimensions with cosine similarity over the sampled vectors. The query is ` +
-    `the spot you pick on the map. Its ${map.datasetDim}-D vector is the average of the vectors of ` +
-    "the 5 dots nearest to it, nearer dots counting more: a guess at what lies there, not a real " +
-    "vector. On 3,000 GloVe-100 vectors, such a guess shares about 23–28% of a real query's 10 " +
-    "nearest neighbors. The search from it is exact."
+    `A t-SNE map of the ${dim}-D vectors: near on the map often means near in ${dim}-D, but not ` +
+    `always, and the axes have no units. The search runs in all ${dim} dimensions with cosine ` +
+    `similarity. The query is the average of the vectors of the 5 dots nearest to it, nearer ` +
+    "dots counting more: a guess at what lies there. The search from it is exact."
   );
 }
 
@@ -183,13 +207,22 @@ export function Legend({ dim, result, approx, hidden, onToggle, method, map }: L
         ))}
       </ul>
       {map ? (
-        <p className="legend-note">
-          {mapNote(
-            map,
-            result && result.map_recall !== null ? { k: result.k, mapRecall: result.map_recall } : undefined,
-          )}{" "}
-          {method}
-        </p>
+        <>
+          <dl className="map-stats" aria-label="How well the map keeps neighborhoods">
+            {mapStats(
+              map,
+              result && result.map_recall !== null ? { k: result.k, mapRecall: result.map_recall } : undefined,
+            ).map((stat) => (
+              <div key={stat.label} className="map-stat" title={stat.hint}>
+                <dt>{stat.label}</dt>
+                <dd>{stat.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="legend-note">
+            {mapNote(map)} {method}
+          </p>
+        </>
       ) : (
         <p className="legend-note">
           The coordinates are the {dim}-D vectors themselves, not a projection; distances are Euclidean.

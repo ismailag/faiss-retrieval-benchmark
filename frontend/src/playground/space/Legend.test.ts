@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type MapInfo, mapNote } from "./Legend";
+import { type MapInfo, mapNote, mapStats } from "./Legend";
 
 const MAP: MapInfo = {
   datasetDim: 100,
@@ -12,43 +12,59 @@ const MAP: MapInfo = {
   ],
 };
 
+const values = (stats: ReturnType<typeof mapStats>) => Object.fromEntries(stats.map((s) => [s.label, s.value]));
+
 describe("t-SNE map note", () => {
-  it("names the map and says how far nearness on it can be trusted", () => {
+  it("names the map and says what the search and the query are", () => {
     const note = mapNote(MAP);
-    expect(note).toContain("This is a t-SNE map of the normalized 100-D vectors");
-    expect(note).toContain(
-      "Over 1,000 of them, 10% of a vector's 10 nearest neighbors are also among its 10 nearest dots",
-    );
-    expect(note).toContain("trustworthiness@10 is 0.93 and continuity@10 0.95");
+    expect(note).toContain("A t-SNE map of the 100-D vectors");
     expect(note).toContain("all 100 dimensions with cosine similarity");
-    expect(note).toContain("The query is the spot you pick on the map.");
-    expect(note).toContain(
-      "Its 100-D vector is the average of the vectors of the 5 dots nearest to it, nearer dots counting more",
-    );
-    expect(note).toContain("about 23–28% of a real query's 10 nearest neighbors");
+    expect(note).toContain("the average of the vectors of the 5 dots nearest to it");
     expect(note).toContain("The search from it is exact.");
-    expect(note).not.toContain("Rings");
   });
 
-  it("says how much of the dataset the map draws", () => {
-    expect(mapNote(MAP)).toContain(
-      "It draws 3,000 of the dataset's 1,183,514 vectors (0.25%); the search runs on these 3,000 only.",
+  it("keeps the numbers out of the text", () => {
+    const note = mapNote(MAP);
+    expect(note).not.toContain("1,183,514");
+    expect(note).not.toContain("trustworthiness");
+    expect(note.length).toBeLessThan(400);
+  });
+});
+
+describe("t-SNE map numbers", () => {
+  it("shows the coverage, the neighbors kept, trustworthiness and continuity at k 10", () => {
+    expect(values(mapStats(MAP))).toEqual({
+      "Drawn and searched": "3,000 of 1,183,514 (0.25%)",
+      "Neighbors kept@10": "10%",
+      "Trustworthiness@10": "0.93",
+      "Continuity@10": "0.95",
+    });
+  });
+
+  it("explains each number in its hint", () => {
+    const hints = Object.fromEntries(mapStats(MAP).map((s) => [s.label, s.hint]));
+    expect(hints["Neighbors kept@10"]).toBe(
+      "Over 1,000 sampled vectors: the share of a vector's 10 nearest neighbors in 100-D that are also among its 10 nearest dots.",
     );
-    expect(mapNote({ ...MAP, nPoints: 4800, datasetNBase: 4800 })).toContain(
-      "It draws all 4,800 vectors of the dataset.",
+    expect(hints["Trustworthiness@10"]).toContain("1 means no dot near on the map is far in 100-D");
+    expect(hints["Continuity@10"]).toContain("1 means no true neighbor is drawn far away");
+    expect(hints["Drawn and searched"]).toContain("the search runs on these 3,000 only");
+  });
+
+  it("says when the map draws the whole dataset", () => {
+    expect(values(mapStats({ ...MAP, nPoints: 4800, datasetNBase: 4800 }))["Drawn and searched"]).toBe(
+      "all 4,800",
     );
   });
 
-  it("reports the clicked query's own neighbors near the spot", () => {
-    expect(mapNote(MAP, { k: 10, mapRecall: 0.3 })).toContain(
-      "For this query, 3 of its 10 true neighbors are among the 10 dots nearest the spot.",
-    );
-    expect(mapNote(MAP)).not.toContain("For this query");
+  it("adds the clicked query's own neighbors near the spot", () => {
+    expect(values(mapStats(MAP, { k: 10, mapRecall: 0.3 }))["This query"]).toBe("3 of 10 near the spot");
+    expect(values(mapStats(MAP))).not.toHaveProperty("This query");
   });
 
   it("leaves the k-10 numbers out when the sample is too small for them", () => {
-    const note = mapNote({ ...MAP, quality: MAP.quality.slice(0, 1) });
-    expect(note).not.toContain("recall@10");
-    expect(note).toContain("This is a t-SNE map");
+    expect(Object.keys(values(mapStats({ ...MAP, quality: MAP.quality.slice(0, 1) })))).toEqual([
+      "Drawn and searched",
+    ]);
   });
 });
