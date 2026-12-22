@@ -46,7 +46,11 @@ jobs:
         run: uv run vecbench bench --preset smoke --out "$RUNNER_TEMP/smoke.json"
 
       - name: Dependency vulnerability audit
-        run: uv run pip-audit
+        # CVE-2026-137940 is in pillow 13.0.0, which matplotlib requires. No fixed pillow
+        # exists yet. matplotlib's SVG writer calls pillow only to embed a raster image, and
+        # the charts (src/vecbench/charts.py) draw none. Skip approved by the maintainer
+        # in the pull request. Remove the skip when a fixed pillow is released.
+        run: uv run pip-audit --ignore-vuln CVE-2026-137940
 
   frontend:
     name: Frontend (types, build, API type drift, audit)
