@@ -9,7 +9,8 @@
 
 .space-stage[data-views="1"] .space-view {
   aspect-ratio: auto;
-  height: 74vh;
+  /* Leaves room for the k timeline and the color scale under it, without scrolling. */
+  height: calc(100vh - 272px);
   min-height: 420px;
   max-height: 980px;
 }

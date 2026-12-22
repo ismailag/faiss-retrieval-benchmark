@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Inspector } from "./Inspector";
 import { START_SETTINGS, selectedRow } from "./ProjectionMode";
-import { neighborAlpha } from "./engine";
+import { neighborStrength } from "./engine";
 import type { Group, Neighbor } from "./scores";
 
 const NEIGHBORS: Neighbor[] = [
@@ -66,9 +66,10 @@ describe("the selected vector", () => {
   });
 
   it("draws many neighbors fainter than few", () => {
-    expect(neighborAlpha(200).line).toBeLessThan(neighborAlpha(50).line);
-    expect(neighborAlpha(50).line).toBeLessThan(neighborAlpha(10).line);
-    expect(neighborAlpha(1)).toEqual(neighborAlpha(10));
-    expect(neighborAlpha(200).mark).toBeGreaterThan(0.3);
+    expect(neighborStrength(200).line).toBeLessThan(neighborStrength(50).line);
+    expect(neighborStrength(50).line).toBeLessThan(neighborStrength(10).line);
+    expect(neighborStrength(1)).toEqual(neighborStrength(10));
+    expect(neighborStrength(200).mark).toBeGreaterThan(0.3);
+    expect(neighborStrength(200).size).toBeLessThan(1);
   });
 });

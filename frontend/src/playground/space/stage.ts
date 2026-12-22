@@ -64,6 +64,8 @@ export interface StageOptions {
   dim: 2 | 3;
   /** Where the cameras start; the whole dataset in view when missing. */
   camera?: CameraState;
+  /** 3-D: how far the starting camera stands, in radii of the points; 2.2 when missing. */
+  homeDistance?: number;
   /** The GPU context was lost; the view cannot draw any more. */
   onLost: () => void;
 }
@@ -402,7 +404,7 @@ export abstract class Stage<V extends StageView> {
       ? this.state(new Vector3(b.middle[0], b.middle[1], 0), new Vector3(b.middle[0], b.middle[1], b.radius * 10), 1)
       : this.state(
           new Vector3(...b.center),
-          new Vector3(...b.center).addScaledVector(HOME_DIRECTION, b.radius * HOME_DISTANCE),
+          new Vector3(...b.center).addScaledVector(HOME_DIRECTION, b.radius * (this.stageOptions.homeDistance ?? HOME_DISTANCE)),
           1,
         );
     for (const rig of this.activeRigs) this.glide(rig, to);

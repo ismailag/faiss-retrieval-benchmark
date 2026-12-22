@@ -14,6 +14,10 @@ import type { Group, Neighbor } from "./scores";
  */
 
 const PICK_RADIUS_PX = 10;
+/** The whole cloud fits: the farthest point is one radius from the center. */
+const HOME_DISTANCE = 2.9;
+/** The one wide view has room for larger dots, whose color is easier to read. */
+const DOT_SCALE = { flat: 1.7, deep: 1.4 };
 /** How long the colors take to reach new scores. */
 const RECOLOR_MS = 420;
 /** Neighbors come and go faster than one step of playing k (KTimeline). */
@@ -27,10 +31,10 @@ export const GROUP_STYLE: Record<Group, { color: string; shape: MarkItem["shape"
   false: { color: palette.approxOnly, shape: "diamondOutline", size: 24 },
 };
 
-/** How strongly k neighbors are drawn: many lines fade, so they never cover the colors. */
-export function neighborAlpha(k: number): { mark: number; line: number } {
+/** How strongly k neighbors are drawn: many fade and shrink, so they never cover the colors. */
+export function neighborStrength(k: number): { mark: number; line: number; size: number } {
   const share = Math.min(1, 10 / Math.max(1, k));
-  return { mark: 0.95 * share ** 0.25, line: 0.5 * share ** 0.5 };
+  return { mark: 0.95 * share ** 0.35, line: 0.5 * share ** 0.5, size: share ** 0.12 };
 }
 
 export interface Selection {
@@ -76,7 +80,7 @@ export class ProjectionEngine extends Stage<View> {
     els: ViewElements,
     private readonly options: ProjectionEngineOptions,
   ) {
-    super(stage, [createRig(options.dim)], options);
+    super(stage, [createRig(options.dim)], { ...options, homeDistance: HOME_DISTANCE });
     this.start(this.rigs.map((rig) => this.createView(els, rig)));
   }
 
@@ -120,7 +124,7 @@ export class ProjectionEngine extends Stage<View> {
   }
 
   protected createCloud(positions: BufferAttribute, worldSize: number): AuroraCloud {
-    return new AuroraCloud(positions, worldSize, this.blend);
+    return new AuroraCloud(positions, worldSize * (this.flat ? DOT_SCALE.flat : DOT_SCALE.deep), this.blend);
   }
 
   /** One score from 0 to 1 per dot; null while they are not known. */
@@ -145,6 +149,7 @@ export class ProjectionEngine extends Stage<View> {
     // The lines start at the selected dot, so another selection replaces them at once.
     this.neighbors.set(entries, now, this.reduced || moved);
     this.neighborsDirty = true;
+    this.hoverDirty = true;
     this.dirty = true;
   }
 
@@ -205,10 +210,11 @@ export class ProjectionEngine extends Stage<View> {
     this.neighborsDirty = this.neighbors.busy(now);
     const from = this.selectedAt;
     const shown = from ? this.neighbors.frame(now) : [];
-    const strength = neighborAlpha(this.selection?.k ?? 1);
+    const strength = neighborStrength(this.selection?.k ?? 1);
     for (const view of this.views) {
       const marks: MarkItem[] = shown.map(({ item, alpha }) => ({
         ...GROUP_STYLE[item.group],
+        size: GROUP_STYLE[item.group].size * strength.size,
         position: item.to,
         alpha: alpha * strength.mark,
       }));
@@ -234,7 +240,8 @@ export class ProjectionEngine extends Stage<View> {
     const row = p ? this.dotAt(p.view, p.x, p.y) : -1;
     const at: Vec3 | null = row >= 0 ? vec3(this.points?.points[row]) : null;
     for (const view of this.views) {
-      this.showTip(view, row >= 0 ? this.options.describe(row) : null);
+      // The inspector already describes the selected dot; a tip would cover its neighbors.
+      this.showTip(view, row >= 0 && row !== this.selection?.row ? this.options.describe(row) : null);
       view.els.root.style.cursor = at ? "pointer" : "";
     }
     if (row === this.hovered) return;
