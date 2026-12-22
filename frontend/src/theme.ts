@@ -80,6 +80,23 @@ export const palette: Palette = {
   axisZ: "#7896e8",
 };
 
+/**
+ * The Aurora scale of the projection view: how much of a vector's neighborhood its map keeps, from
+ * 0 (none) to 1 (all). The scale is the same for every k and every map. It gets lighter all the
+ * way, so the order also reads without hue. The shader and the legend both mix neighboring stops
+ * linearly in sRGB, so a dot has exactly its legend color.
+ */
+export const aurora: readonly { at: number; color: string }[] = [
+  { at: 0, color: "#5a2be0" },
+  { at: 0.3, color: "#3d72ff" },
+  { at: 0.6, color: "#25c3f7" },
+  { at: 0.8, color: "#35e6c4" },
+  { at: 1, color: "#c4ffdd" },
+];
+
+/** The Aurora scale as a CSS gradient, from left to right. */
+export const auroraGradient = `linear-gradient(90deg, ${aurora.map((s) => `${s.color} ${s.at * 100}%`).join(", ")})`;
+
 /** Write every color as a CSS custom property on the root element. */
 export function applyTheme(root: HTMLElement): void {
   for (const [name, value] of Object.entries(palette)) {
