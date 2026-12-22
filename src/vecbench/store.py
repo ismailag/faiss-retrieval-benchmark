@@ -6,9 +6,11 @@ records where the vectors came from and one SHA-256 over both array files, so a 
 name the exact bytes it ran on and refuse files that changed after the import.
 
 Stored datasets serve the cosine-similarity benchmark: a zero vector has no direction, so the
-import drops zero rows and counts them.
+import drops zero rows and counts them. The playground reads only a seeded sample of rows, so
+its memory use does not grow with the dataset.
 """
 
+import functools
 import os
 import re
 import shutil
@@ -99,6 +101,20 @@ class StoredVectors:
     """Shape (n_base, dim), C-contiguous, finite, no zero rows."""
     queries: NDArray[np.float32]
     """Shape (n_queries, dim), same properties."""
+    manifest: Manifest
+
+
+@dataclass(frozen=True)
+class StoredSample:
+    """A seeded sample of the rows of a stored dataset."""
+
+    base: NDArray[np.float32]
+    """Shape (len(base_ids), dim), C-contiguous, finite."""
+    base_ids: NDArray[np.int64]
+    """The row of ``base.npy`` that each sampled base vector comes from, ascending."""
+    queries: NDArray[np.float32]
+    query_ids: NDArray[np.int64]
+    """The row of ``queries.npy`` that each sampled query comes from, ascending."""
     manifest: Manifest
 
 
@@ -206,6 +222,61 @@ def read_manifest(root: Path, name: str) -> Manifest:
     return manifest
 
 
+def _check_digest(name: str, actual: str, manifest: Manifest) -> None:
+    if actual != manifest.sha256:
+        raise StoredDatasetError(
+            f"the files of dataset {name!r} changed after the import (SHA-256 {actual}, "
+            f"manifest {manifest.sha256}); import it again"
+        )
+
+
+def _check_layout(
+    file: str, manifest: Manifest, rows: int, dtype: np.dtype[Any], shape: Any, c_order: bool
+) -> None:
+    expected = (rows, manifest.dim)
+    if dtype != np.float32 or shape != expected or not c_order:
+        raise StoredDatasetError(
+            f"{file} of dataset {manifest.name!r} holds {dtype} with shape {shape}, "
+            f"expected C-ordered float32 with shape {expected}"
+        )
+
+
+def _read_rows(
+    folder: Path, file: str, rows: int, manifest: Manifest, ids: NDArray[np.int64]
+) -> NDArray[np.float32]:
+    """Rows ``ids`` of an array file, read one by one after checking its header.
+
+    One read per row keeps memory at the size of the rows: a memory map would also map the
+    pages around each row into the process (fault-around), which for a sparse sample of a
+    large file is most of the file.
+    """
+    with (folder / file).open("rb") as f:
+        version = np.lib.format.read_magic(f)
+        if version == (1, 0):
+            shape, fortran, dtype = np.lib.format.read_array_header_1_0(f)
+        elif version == (2, 0):
+            shape, fortran, dtype = np.lib.format.read_array_header_2_0(f)
+        else:
+            raise StoredDatasetError(
+                f"{file} of dataset {manifest.name!r} has .npy version {version}"
+            )
+        _check_layout(file, manifest, rows, dtype, shape, not fortran or manifest.dim == 1)
+        offset, row_bytes = f.tell(), manifest.dim * 4
+        out = np.empty((len(ids), manifest.dim), dtype=np.float32)
+        for i, row in enumerate(ids):
+            data = os.pread(f.fileno(), row_bytes, offset + int(row) * row_bytes)
+            if len(data) != row_bytes:
+                raise StoredDatasetError(f"{file} of dataset {manifest.name!r} is truncated")
+            out[i] = np.frombuffer(data, dtype=np.float32)
+    return out
+
+
+def _check_finite(x: NDArray[np.float32], file: str, name: str) -> NDArray[np.float32]:
+    if not np.isfinite(x).all():
+        raise StoredDatasetError(f"{file} of dataset {name!r} holds NaN or inf")
+    return x
+
+
 def load_dataset(root: Path, name: str, *, expect_sha256: str | None = None) -> StoredVectors:
     """Load a stored dataset after checking that its files are the ones the import wrote.
 
@@ -215,28 +286,61 @@ def load_dataset(root: Path, name: str, *, expect_sha256: str | None = None) -> 
     manifest = read_manifest(root, name)
     folder = root / name
     actual = _digest(folder)
-    if actual != manifest.sha256:
-        raise StoredDatasetError(
-            f"the files of dataset {name!r} changed after the import (SHA-256 {actual}, "
-            f"manifest {manifest.sha256}); import it again"
-        )
+    _check_digest(name, actual, manifest)
     if expect_sha256 is not None and actual != expect_sha256:
         raise StoredDatasetError(f"dataset {name!r} has SHA-256 {actual}, expected {expect_sha256}")
 
     def array(file: str, rows: int) -> NDArray[np.float32]:
         x: NDArray[np.float32] = np.load(folder / file, allow_pickle=False)
-        expected = (rows, manifest.dim)
-        if x.dtype != np.float32 or x.shape != expected or not x.flags.c_contiguous:
-            raise StoredDatasetError(
-                f"{file} of dataset {name!r} holds {x.dtype} with shape {x.shape}, expected "
-                f"C-ordered float32 with shape {expected}"
-            )
-        if not np.isfinite(x).all():
-            raise StoredDatasetError(f"{file} of dataset {name!r} holds NaN or inf")
-        return x
+        _check_layout(file, manifest, rows, x.dtype, x.shape, x.flags.c_contiguous)
+        return _check_finite(x, file, name)
 
     return StoredVectors(
         base=array(BASE_FILE, manifest.n_base),
         queries=array(QUERIES_FILE, manifest.n_queries),
         manifest=manifest,
+    )
+
+
+FileState = tuple[int, int, int, int]
+"""Device, inode, modification time (ns) and size of a file."""
+
+
+def _state(path: Path) -> FileState:
+    stat = path.stat()
+    return (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+
+
+@functools.lru_cache(maxsize=16)
+def _cached_digest(folder: Path, _states: tuple[FileState, ...]) -> str:
+    """The digest of the array files of ``folder``; ``_states`` keys the cache only."""
+    return _digest(folder)
+
+
+def sample_dataset(
+    root: Path, name: str, *, n_base: int, n_queries: int, seed: int
+) -> StoredSample:
+    """A seeded sample of ``n_base`` base rows and ``n_queries`` query rows of a stored dataset.
+
+    Each count is capped at the stored rows. Only the sampled rows are read, so memory use
+    does not grow with the dataset. The files are checked against the
+    manifest's SHA-256 like ``load_dataset``, but the digest is computed once per process for
+    files whose device, inode, modification time and size did not change: the playground
+    would otherwise hash a dataset of hundreds of megabytes on every request.
+    """
+    manifest = read_manifest(root, name)
+    folder = root / name
+    files = (folder / BASE_FILE, folder / QUERIES_FILE)
+    _check_digest(name, _cached_digest(folder, tuple(_state(f) for f in files)), manifest)
+
+    base_rng, query_rng = (np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(2))
+
+    def rows(file: str, stored: int, wanted: int, rng: np.random.Generator) -> tuple[Any, Any]:
+        ids = np.sort(rng.choice(stored, size=min(wanted, stored), replace=False)).astype(np.int64)
+        return _check_finite(_read_rows(folder, file, stored, manifest, ids), file, name), ids
+
+    base, base_ids = rows(BASE_FILE, manifest.n_base, n_base, base_rng)
+    queries, query_ids = rows(QUERIES_FILE, manifest.n_queries, n_queries, query_rng)
+    return StoredSample(
+        base=base, base_ids=base_ids, queries=queries, query_ids=query_ids, manifest=manifest
     )

@@ -12,6 +12,10 @@ export type PointsResponse = Schemas["PointsResponse"];
 export type SearchCase = Schemas["SearchCase"];
 export type SearchRequest = Schemas["SearchRequest"];
 export type SearchResponse = Schemas["SearchResponse"];
+export type StoredDataset = Schemas["StoredDatasetOut"];
+export type StoredPointsResponse = Schemas["StoredPointsResponse"];
+export type StoredSearchRequest = Schemas["StoredSearchRequest"];
+export type StoredViewParams = Schemas["StoredViewParams"];
 
 /** An HTTP error from the API, with FastAPI's `detail` turned into one readable line. */
 export class ApiError extends Error {
@@ -37,6 +41,10 @@ async function describe(response: Response): Promise<string> {
   return response.statusText;
 }
 
+function queryString(params: object): string {
+  return new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)])).toString();
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (!response.ok) throw new ApiError(response.status, await describe(response));
@@ -50,14 +58,22 @@ export const api = {
   benchmark: (name: string, signal: AbortSignal) =>
     request<BenchmarkResult>(`/api/benchmarks/${encodeURIComponent(name)}`, { signal }),
   points: (dataset: DatasetParams, signal: AbortSignal) =>
-    request<PointsResponse>(
-      `/api/playground/points?${new URLSearchParams(
-        Object.entries(dataset).map(([key, value]) => [key, String(value)]),
-      ).toString()}`,
-      { signal },
-    ),
+    request<PointsResponse>(`/api/playground/points?${queryString(dataset)}`, { signal }),
   search: (body: SearchRequest, signal: AbortSignal) =>
     request<SearchResponse>("/api/playground/search", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  datasets: () => request<StoredDataset[]>("/api/playground/datasets"),
+  storedPoints: (name: string, view: StoredViewParams, signal: AbortSignal) =>
+    request<StoredPointsResponse>(
+      `/api/playground/stored/${encodeURIComponent(name)}/points?${queryString(view)}`,
+      { signal },
+    ),
+  storedSearch: (name: string, body: StoredSearchRequest, signal: AbortSignal) =>
+    request<SearchResponse>(`/api/playground/stored/${encodeURIComponent(name)}/search`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),

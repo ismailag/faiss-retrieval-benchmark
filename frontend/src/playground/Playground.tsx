@@ -1,9 +1,19 @@
-import { Suspense, lazy, useCallback, useState } from "react";
-import { type ConfigResponse, type DatasetParams, type SearchRequest, api } from "../api";
+import { Suspense, lazy, useCallback, useMemo, useState } from "react";
+import {
+  type ConfigResponse,
+  type DatasetParams,
+  type PointsResponse,
+  type SearchRequest,
+  type StoredPointsResponse,
+  type StoredSearchRequest,
+  type StoredViewParams,
+  api,
+} from "../api";
 import { useRequest } from "../useRequest";
-import { Controls, type Dimension, type Params, paramsFrom } from "./Controls";
+import { Controls, type Dimension, type Params, consistent, paramsFrom } from "./Controls";
 import { MetricsBar, NeighborTable } from "./Results";
 import { Legend } from "./space/Legend";
+import { SpaceSkeleton } from "./space/SpaceSkeleton";
 import type { Toggle } from "./space/encoding";
 
 // three.js loads with the vector space, the first time the playground draws it, so the
@@ -37,11 +47,38 @@ export function method(params: Params): string {
     : `IVF compares the query only with the points in the ${params.nprobe === 1 ? "cell whose center is" : `${params.nprobe} cells whose centers are`} nearest to it (brighter points, filled squares).`;
 }
 
+/** What the vector space's skeleton says while the first points of a dataset load. */
+export function loadingMessage(stored: string | undefined): string {
+  return stored
+    ? `Drawing the t-SNE map of ${stored}: about 10 to 40 s for 3,000 vectors, up to about 2 minutes for 10,000 vectors in 3-D.`
+    : "Loading the points…";
+}
+
+/** A spot the user picked on one stored dataset's map; `map` names the map (its points key). */
+export interface MapSpot {
+  map: string;
+  spot: number[];
+}
+
+/**
+ * The query on a stored dataset's map: the spot last picked on this map, else its first dot.
+ * The server builds the query's full vector from the dots around the spot.
+ */
+export function mapQuery(picked: MapSpot | null, map: string, dots: readonly (readonly number[])[]): number[] {
+  return picked?.map === map ? picked.spot : [...(dots[0] ?? [])];
+}
+
 export function Playground({ config }: { config: ConfigResponse }) {
   const [params, setParams] = useState<Params>(() => paramsFrom(config.defaults));
   // One query per dimension, so switching back keeps the last query of that view.
   const [queries, setQueries] = useState(START_QUERY);
-  const query = queries[params.dim];
+
+  // A stored dataset instead of synthetic clusters: searched in full dimension with cosine,
+  // drawn on a t-SNE map, from the spot the user picks on it.
+  const datasets = useRequest("datasets", () => api.datasets(), 0);
+  const [source, setSource] = useState<string | null>(null);
+  const stored = datasets.data?.find((d) => d.name === source);
+  const [picked, setPicked] = useState<MapSpot | null>(null);
 
   const dataset: DatasetParams = {
     dim: params.dim,
@@ -50,12 +87,42 @@ export function Playground({ config }: { config: ConfigResponse }) {
     n_clusters: params.n_clusters,
     spread: params.spread,
   };
-  const datasetKey = JSON.stringify(dataset);
-  const points = useRequest(datasetKey, (signal) => api.points(dataset, signal), 200);
+  const view: StoredViewParams = { dim: params.dim, seed: params.seed, n_points: params.n_points };
+  const pointsKey = stored ? `stored:${stored.name}:${JSON.stringify(view)}` : JSON.stringify(dataset);
+  const points = useRequest<PointsResponse | StoredPointsResponse>(
+    pointsKey,
+    (signal) => (stored ? api.storedPoints(stored.name, view, signal) : api.points(dataset, signal)),
+    200,
+  );
 
-  const searchBody: SearchRequest = { dataset, query, k: params.k, ...approxRequest(params) };
-  const searchKey = `${datasetKey}|${JSON.stringify({ ...searchBody, dataset: undefined })}`;
-  const search = useRequest(searchKey, (signal) => api.search(searchBody, signal), 120);
+  // Points of the other dimension or source are still shown for a moment after a switch; wait
+  // for these.
+  const shown =
+    points.data &&
+    points.data.points[0]?.length === params.dim &&
+    "neighbors_kept" in points.data === (stored !== undefined)
+      ? points.data
+      : undefined;
+  const map = shown && "neighbors_kept" in shown ? shown : undefined;
+  // The map on screen. While a new one loads, the old one stays but takes no clicks, and no
+  // search starts: a spot on one map means nothing on another.
+  const mapKey = points.dataKey ?? "";
+  const redrawing = map !== undefined && mapKey !== pointsKey;
+  const storedQuery = useMemo(() => mapQuery(picked, mapKey, map?.points ?? []), [picked, mapKey, map]);
+  const query = stored ? storedQuery : queries[params.dim];
+
+  const approx = approxRequest(params);
+  const syntheticBody: SearchRequest = { dataset, query: queries[params.dim], k: params.k, ...approx };
+  const storedBody: StoredSearchRequest = { dataset: view, query: storedQuery, k: params.k, ...approx };
+  const body = stored ? storedBody : syntheticBody;
+  const searchKey =
+    stored && (map === undefined || redrawing) ? null : `${pointsKey}|${JSON.stringify({ ...body, dataset: undefined })}`;
+  const search = useRequest(
+    searchKey,
+    (signal) =>
+      stored ? api.storedSearch(stored.name, storedBody, signal) : api.search(syntheticBody, signal),
+    120,
+  );
   // Draw a search result only on the points it was computed for (the key includes the
   // dimension), and only for the index the right panel names.
   const result =
@@ -80,23 +147,40 @@ export function Playground({ config }: { config: ConfigResponse }) {
   const [sync, setSync] = useState(true);
 
   const pick = useCallback(
-    (q: number[]) => setQueries((all) => (q.length === 3 ? { ...all, 3: q } : { ...all, 2: q })),
-    [],
+    (q: number[]) => {
+      // A spot on the old map means nothing on the new one, which is drawn from another sample.
+      if (map) {
+        if (!redrawing) setPicked({ map: mapKey, spot: q });
+      } else setQueries((all) => (q.length === 3 ? { ...all, 3: q } : { ...all, 2: q }));
+    },
+    [map, mapKey, redrawing],
   );
 
-  // Points of the other dimension are still shown for a moment after a switch; wait for these.
-  const shown = points.data && points.data.points[0]?.length === params.dim ? points.data : undefined;
-  const error = points.error ?? search.error;
+  const choose = (name: string | null) => {
+    setSource(name);
+    setPicked(null);
+    const chosen = datasets.data?.find((d) => d.name === name);
+    if (chosen) {
+      setParams((p) => consistent({ ...p, n_points: Math.min(p.n_points, chosen.n_base) }, config.min_points_per_cell));
+    }
+  };
+
+  const error = points.error ?? search.error ?? datasets.error;
 
   return (
     <div className="playground">
       {error && <div className="banner">Request failed: {error}</div>}
+      {!shown && !error && <SpaceSkeleton message={loadingMessage(stored?.name)} />}
       {shown && (
-        <Suspense fallback={<p className="note">Loading the vector space…</p>}>
+        <Suspense fallback={<SpaceSkeleton message="Loading the vector space…" />}>
           <VectorSpace
-            key={params.dim}
+            key={`${source ?? ""}:${params.dim}`}
             dim={params.dim}
             points={shown}
+            metric={map ? "cosine" : "l2"}
+            redrawing={
+              redrawing && !points.error && stored ? `Drawing the new t-SNE map of ${stored.name}…` : undefined
+            }
             result={result}
             pending={search.dataKey !== searchKey}
             query={query}
@@ -113,6 +197,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
                 hidden={hidden}
                 onToggle={toggle}
                 method={method(params)}
+                map={map && { datasetDim: map.dataset_dim, neighborsKept: map.neighbors_kept }}
               />
             }
           />
@@ -124,6 +209,9 @@ export function Playground({ config }: { config: ConfigResponse }) {
         minPointsPerCell={config.min_points_per_cell}
         dimensions={config.dimensions}
         onChange={setParams}
+        datasets={datasets.data ?? []}
+        source={stored ? stored.name : null}
+        onSource={choose}
       />
       {result && <MetricsBar result={result} loading={search.loading || points.loading} />}
       {result && <NeighborTable result={result} />}

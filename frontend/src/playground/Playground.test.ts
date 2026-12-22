@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Params } from "./Controls";
-import { approxLabel, approxRequest, method } from "./Playground";
+import { approxLabel, approxRequest, loadingMessage, mapQuery, method } from "./Playground";
 
 const PARAMS: Params = {
   approx: "hnsw",
@@ -38,5 +38,37 @@ describe("playground request", () => {
     expect(method({ ...PARAMS, approx: "ivf", nprobe: 1 })).toContain("the cell whose center is nearest");
     expect(method({ ...PARAMS, approx: "ivf", nprobe: 4 })).toContain("the 4 cells whose centers are nearest");
     expect(method(PARAMS)).toContain("proximity graph");
+  });
+});
+
+describe("stored-dataset query", () => {
+  const dots = [
+    [4, 5],
+    [1, 0],
+  ];
+
+  it("is the spot clicked on this map, wherever it is", () => {
+    expect(mapQuery({ map: "glove:2", spot: [0.3, -7] }, "glove:2", dots)).toEqual([0.3, -7]);
+  });
+
+  it("starts on the first dot of a map not clicked yet", () => {
+    expect(mapQuery(null, "glove:2", dots)).toEqual([4, 5]);
+    // A spot clicked on another map (other sample, seed or dimension) means nothing here.
+    expect(mapQuery({ map: "glove:3", spot: [0.3, -7, 1] }, "glove:2", dots)).toEqual([4, 5]);
+  });
+
+  it("is empty while the map has no dots", () => {
+    expect(mapQuery(null, "glove:2", [])).toEqual([]);
+  });
+});
+
+describe("loading message", () => {
+  it("names the stored dataset whose t-SNE map is being drawn, and how long it can take", () => {
+    expect(loadingMessage("glove")).toContain("Drawing the t-SNE map of glove");
+    expect(loadingMessage("glove")).toContain("up to about 2 minutes for 10,000 vectors in 3-D");
+  });
+
+  it("says points for synthetic data", () => {
+    expect(loadingMessage(undefined)).toBe("Loading the points…");
   });
 });

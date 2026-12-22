@@ -22,8 +22,8 @@ const RESULT: SearchResponse = {
   k: 3,
   query: [0.1, 0.2, 0.3],
   approx_index: "ivf",
-  exact: { ids: [0, 1, 2], distances: [0.11, 0.22, 0.33] },
-  approx: { ids: [0, 1, 4], distances: [0.11, 0.22, 0.44] },
+  exact: { ids: [0, 1, 2], scores: [0.11, 0.22, 0.33] },
+  approx: { ids: [0, 1, 4], scores: [0.11, 0.22, 0.44] },
   matched_ids: [0, 1],
   missed_ids: [2],
   incorrect_ids: [4],
@@ -234,5 +234,24 @@ describe("isStale", () => {
     expect(isStale({ ...fresh, dragging: true })).toBe(true);
     expect(isStale({ ...fresh, query: [0.1, 0.2, 0.31] })).toBe(true);
     expect(isStale({ ...fresh, query: [0.1, 0.2] })).toBe(true);
+  });
+});
+
+describe("stored datasets: cosine on a t-SNE map", () => {
+  const COSINE: SearchResponse = {
+    ...RESULT,
+    metric: "cosine",
+    exact: { ids: [0, 1, 2], scores: [0.99, 0.95, 0.9] },
+    approx: { ids: [0, 1, 4], scores: [0.99, 0.95, 0.8] },
+  };
+  const MAP = POINTS;
+
+  it("draws no search sphere: map distance is not the search's similarity", () => {
+    expect(encode("exact", MAP, COSINE, new Set()).sphere).toBeNull();
+  });
+
+  it("names similarities, and gives no browser distance on the map", () => {
+    expect(describePoint("exact", MAP, COSINE, 1)).toEqual(["id 1", "rank 2 of 3 · similarity 0.9500", "true neighbor"]);
+    expect(describePoint("approx", MAP, COSINE, 5)).toEqual(["id 5", "not in the top-3"]);
   });
 });

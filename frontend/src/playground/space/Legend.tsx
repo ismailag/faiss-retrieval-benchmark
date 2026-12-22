@@ -77,11 +77,28 @@ export interface LegendProps {
   onToggle: (toggle: Toggle) => void;
   /** How the approximate index searches, in one sentence. */
   method: string;
+  /** Set for a stored dataset: the view is a t-SNE map, not the vectors themselves. */
+  map?: { datasetDim: number; neighborsKept: number };
 }
 
-export function Legend({ dim, result, approx, hidden, onToggle, method }: LegendProps) {
+/** Under the legend for a stored dataset: what the map keeps and what it does not show. */
+export function mapNote(map: { datasetDim: number; neighborsKept: number }): string {
+  return (
+    `This is a t-SNE map of the normalized ${map.datasetDim}-D vectors: it places vectors that are ` +
+    `near each other in all ${map.datasetDim} dimensions near each other where it can. ` +
+    `${Math.round(map.neighborsKept * 100)}% of a vector's 10 nearest neighbors are also among its 10 ` +
+    "nearest dots: nearness on the map is a hint, and its axes have no units. The search runs in " +
+    `all ${map.datasetDim} dimensions with cosine similarity over the sampled vectors. The query is ` +
+    `the spot you pick on the map. Its ${map.datasetDim}-D vector is the average of the vectors of ` +
+    "the 5 dots nearest to it, nearer dots counting more: a guess at what lies there, not a real " +
+    "vector. On 3,000 GloVe-100 vectors, such a guess shares about 23–28% of a real query's 10 " +
+    "nearest neighbors. The search from it is exact."
+  );
+}
+
+export function Legend({ dim, result, approx, hidden, onToggle, method, map }: LegendProps) {
   const region = dim === 3 ? "sphere" : "circle";
-  const radius = result?.exact.distances[result.exact.distances.length - 1];
+  const radius = result?.exact.scores[result.exact.scores.length - 1];
   const items: Item[] = [
     { icon: ICONS.query, label: "Query" },
     { icon: ICONS.vector, label: "Vector" },
@@ -94,7 +111,7 @@ export function Legend({ dim, result, approx, hidden, onToggle, method }: Legend
       count: result?.incorrect_ids.length,
       toggle: "approxOnly",
     },
-    { icon: ICONS.sphere, label: `Search ${region}`, toggle: "sphere" },
+    ...(map ? [] : [{ icon: ICONS.sphere, label: `Search ${region}`, toggle: "sphere" as const }]),
     ...(approx === "ivf" ? [{ icon: ICONS.cells, label: "Cell center", toggle: "cells" as const }] : []),
   ];
   return (
@@ -123,13 +140,19 @@ export function Legend({ dim, result, approx, hidden, onToggle, method }: Legend
           </li>
         ))}
       </ul>
-      <p className="legend-note">
-        The coordinates are the {dim}-D vectors themselves, not a projection; distances are Euclidean.
-        The {region} reaches the {result ? ordinal(result.k) : "k-th"} true neighbor
-        {radius !== undefined && ` (distance ${radius.toFixed(4)})`}, the same in both views: every
-        true neighbor, correct or missed, lies within it; an approximate-only result lies on or
-        outside it. {method}
-      </p>
+      {map ? (
+        <p className="legend-note">
+          {mapNote(map)} {method}
+        </p>
+      ) : (
+        <p className="legend-note">
+          The coordinates are the {dim}-D vectors themselves, not a projection; distances are Euclidean.
+          The {region} reaches the {result ? ordinal(result.k) : "k-th"} true neighbor
+          {radius !== undefined && ` (distance ${radius.toFixed(4)})`}, the same in both views: every
+          true neighbor, correct or missed, lies within it; an approximate-only result lies on or
+          outside it. {method}
+        </p>
+      )}
     </div>
   );
 }

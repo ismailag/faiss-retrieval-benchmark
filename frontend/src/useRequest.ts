@@ -33,10 +33,11 @@ export function startRequest<T>(
 
 /**
  * Run `run` after `delayMs` whenever `key` changes, cancel the request it replaces, and keep
- * the previous data visible while the next one loads.
+ * the previous data visible while the next one loads. A null key asks for nothing yet: the
+ * request it replaces is cancelled and the previous data stays.
  */
 export function useRequest<T>(
-  key: string,
+  key: string | null,
   run: (signal: AbortSignal) => Promise<T>,
   delayMs: number,
 ): RequestState<T> {
@@ -48,6 +49,7 @@ export function useRequest<T>(
   });
 
   useEffect(() => {
+    if (key === null) return;
     setState((previous) => ({ ...previous, loading: true }));
     return startRequest(run, delayMs, {
       onData: (data) => setState({ data, dataKey: key, error: undefined, loading: false }),

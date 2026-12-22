@@ -5,7 +5,7 @@
 - **Reproducible:** a public dataset pinned by its SHA-256 and seeded synthetic data, fixed thread counts, 5 alternating runs per case, one command rebuilds every number and chart below.
 - **Honest numbers:** recall@10 against exact ground truth next to every speed number; medians with min–max ranges; validity checks on every timed search.
 - **Explained:** each headline names what limits it (distance computations per query), not only how fast it is.
-- **Interactive:** a web app with a 2-D and 3-D playground (pick a query, see the exact neighbors next to the HNSW or IVF neighbors, including the ones the approximate search misses; for IVF, see which cells it scanned; in 3-D, rotate the view and drag the query) and a dashboard of the measured results. Every search in it is a real FAISS search.
+- **Interactive:** a web app with a 2-D and 3-D playground (pick a query, see the exact neighbors next to the HNSW or IVF neighbors, including the ones the approximate search misses; for IVF, see which cells it scanned; in 3-D, rotate the view and drag the query; on synthetic clusters or on your own stored dataset, drawn as a t-SNE map) and a dashboard of the measured results. Every search in it is a real FAISS search.
 
 <p align="center">
   <img alt="The 3-D playground: exact search and HNSW search side by side on 3,000 seeded points. The view rotates; the query moves with the arrow keys and recall@10 rises from 0.00 to 1.00" src="docs/playground-3d.gif" width="900">
@@ -254,7 +254,7 @@ flowchart LR
         bench["bench.py<br/>presets, benchmark runner"]
         results["results.py<br/>result file format,<br/>published results"]
         report["report.py, charts.py, text.py<br/>README block, SVG charts"]
-        playground["playground.py<br/>2-D or 3-D exact vs HNSW or IVF"]
+        playground["playground.py<br/>exact vs HNSW or IVF,<br/>2-D/3-D or t-SNE map"]
         api["api.py<br/>FastAPI"]
         cli["cli.py<br/>vecbench command"]
         datasets --> bench & playground
@@ -262,6 +262,7 @@ flowchart LR
         sources --> databases --> store
         search & metrics --> sources & results & bench & playground
         results --> bench & report & api
+        store --> playground
         playground --> api
         cli --> bench & report & sources & databases & api
     end
@@ -272,10 +273,11 @@ flowchart LR
     bench -- "vecbench bench (only writer)" --> result
     result --> report
     result -- read --> api
+    data -- "read (playground)" --> api
     api -- "/api + built web app" --> web
 ```
 
-The benchmark runs only from the command line, in its own process, and is the only writer of the result files; the API and the report only read them. It never reads the network: a public dataset is downloaded and checked once by `vecbench data import`, and every run checks the stored files against their SHA-256. The API is stateless: each playground request builds its own indexes from a seed, so requests share nothing. The frontend's request and response types are generated from the API's OpenAPI schema, and CI fails if they drift apart.
+The benchmark runs only from the command line, in its own process, and is the only writer of the result files; the API and the report only read them. It never reads the network: a public dataset is downloaded and checked once by `vecbench data import`, and every run checks the stored files against their SHA-256. The API is stateless: each playground request builds its own indexes from a seed, so requests share nothing. It keeps two things between requests: the SHA-256 of each stored dataset's files, recomputed when a file's device, inode, modification time or size changes, and up to 4 fitted t-SNE maps, each keyed by its dataset's SHA-256, sample and map dimension. It reads stored datasets and never writes them. The frontend's request and response types are generated from the API's OpenAPI schema, and CI fails if they drift apart.
 
 ## API
 
@@ -286,11 +288,16 @@ The benchmark runs only from the command line, in its own process, and is the on
 | `GET /api/health` | Status, FAISS and NumPy versions, FAISS threads per request |
 | `GET /api/playground/config` | Default values and limits for every playground parameter |
 | `GET /api/playground/points` | The seeded 2-D or 3-D points of a playground dataset (`dim`, default 2) |
-| `POST /api/playground/search` | One query (2 or 3 coordinates, matching `dim`), searched with exact (`IndexFlatL2`) and HNSW (`hnsw`) or IVF (`ivf`) indexes on the same points: both neighbor lists, matched, missed and incorrect ids, recall, timing; for IVF also the cells, the scanned cells and any empty result slots |
+| `POST /api/playground/search` | One query (2 or 3 coordinates, matching `dim`), searched with exact (`IndexFlatL2`) and HNSW (`hnsw`) or IVF (`ivf`) indexes on the same points: both neighbor lists with their scores (Euclidean distances), matched, missed and incorrect ids, recall, timing; for IVF also the cells, the scanned cells and any empty result slots |
+| `GET /api/playground/datasets` | The stored datasets in the data folder: name, dimension, vector and query counts (never their source) |
+| `GET /api/playground/stored/{name}/points` | A seeded sample of a stored dataset (`seed`, `n_points`) on a 2-D or 3-D t-SNE map (`dim`), with the share of each vector's 10 nearest neighbors that the map keeps among its 10 nearest dots |
+| `POST /api/playground/stored/{name}/search` | A spot picked on the map (`query`, map coordinates): the server builds its full vector from the dots nearest to it and searches over the sample in the vectors' full dimension with cosine similarity: exact (`IndexFlatIP`) and HNSW or IVF, same response as `POST /api/playground/search`, scores are cosine similarities, IVF cell centers are on the map |
 | `GET /api/benchmarks` | The published results (GloVe-100, synthetic) and whether each is available |
 | `GET /api/benchmarks/{name}` | One published result, validated; only published names are served |
 
 The playground works in **2-D or 3-D with Euclidean distance**, so that "near on screen" means "near in the search". It is for intuition only: in 2-D and 3-D, HNSW misses mostly with small `M` and `efConstruction`, while at 100 or 128 dimensions the same index misses far more often (see "Results"). Both views share one set of defaults, so switching from 2-D to 3-D shows what one more dimension does: with the default graph, recall@10 drops from about 0.72 to 0.56 (a probe over 200 random queries). Both dimensions are drawn with three.js, which loads with the playground and not with the Benchmarks tab. Exact and approximate search sit side by side with one camera (or one each, with "Sync cameras" off): in 3-D drag to rotate, in 2-D drag to pan, scroll to zoom, drag the query itself to move it (searched on release), click a point (3-D) or any spot (2-D) to search from there, and hover any point for its id, rank and distance. The coordinates are the vectors themselves, not a projection, so the search sphere (a circle in 2-D) is exact: it reaches the k-th true neighbor, every true neighbor lies within it and every approximate-only result on or outside it. Correct matches are mint discs, missed neighbors coral rings, approximate-only results amber diamonds; the legend hides any of them. While a newer request runs, the result on screen dims. IVF misses are easy to see: the points of the `nprobe` scanned cells are brighter, and a true neighbor just across the border of a cell that was not scanned is lost; raising `nprobe` scans more cells. With small cells, some result slots stay empty, and each counts as a miss. Each IVF cell needs at least 39 points (FAISS k-means asks for them), which caps `nlist`. Each request builds its own indexes on one FAISS thread; limits on every parameter keep a request under about half a second on the reference laptop.
+
+**On your own data.** Pick a stored dataset (see "Import your own vectors") in the playground's dataset menu. The search then runs on a seeded sample of its real vectors (up to 10,000; the "Sampled vectors" slider), in their full dimension with cosine similarity, exactly as the benchmark searches them; recall is over that sample, not over the whole dataset. Only the picture is 2-D or 3-D: a [t-SNE](https://opentsne.readthedocs.io/) map of the normalized sample (openTSNE, perplexity 30, cosine, PCA initialization, Barnes-Hut, the sample's seed, 4 threads), which places vectors that are near in full dimension near each other where it can. Vectors of 64 or 100 dimensions do not fit into 2 or 3 without loss, so the legend states how much the map keeps: the share of a vector's 10 nearest neighbors (full dimension) that are also among its 10 nearest dots. On a 10,000-vector GloVe-100 sample that share is 25.6% in 2-D and 27.1% in 3-D; on `qdrant-demo` (4,800 vectors), whose vectors look like random noise, 21.5% and 21.9%. The playground drew a PCA map first, then a UMAP map. A comparison on GloVe-100 (3,000 and 10,000 vectors, 2-D and 3-D, two samples each) found that t-SNE kept 25–30% of those neighbors (scikit-learn and openTSNE alike), UMAP 11–23% and PaCMAP 7–17%, and t-SNE kept the most in every case; PCA had kept 0.4–2%. openTSNE was chosen over scikit-learn because it can place new points on a fitted map, which the IVF cell centers need. On a t-SNE map the distance between groups of dots means little, and nearness is a hint, not the search: a true neighbor can sit far from the query, and there is no search circle. The query is any spot you pick on the map (a click anywhere in 2-D, a click on a dot in 3-D, or a drag or the arrow keys in both), and it stays where you picked it. A map spot has no exact full vector, so the server builds one: the average of the vectors of the 5 dots nearest to the spot, each weighted by exp(−2 d²/d_k²), where d is its distance to the spot and d_k that of the farthest of the 5. It is a guess at what lies there, not a real vector; the search from it is exact. A probe on GloVe-100 measured how good the guess is: 200 of its held-out queries were placed on the map with openTSNE's `transform`, a vector was built at each place, and its 10 nearest neighbors were compared with the real query's. Over three samples, in 2-D and 3-D, the built vector shared 26–29%, 23–28% and 23–25% of them with 1,000, 3,000 and 10,000 vectors. Averaging 1, 10, 15, 20 or 30 dots shared less in most cases; 5 was chosen on two of the samples and checked on the third. On the UMAP map used before, the best rule shared only about 10% with 10,000 vectors, and the nearest dot alone or UMAP's own `inverse_transform` shared less. Hover texts and the table show cosine similarities, higher is closer. A map of 3,000 vectors takes about 10 to 40 s, and a map of 10,000 vectors 44 s in 2-D and 94 s in 3-D (one probe each on an i7-1265U); it is then kept in memory, so searches on it do not wait for it. openTSNE is imported only when a map is drawn, so a benchmark run never loads it. Only the sampled rows are read from disk, so memory does not grow with the dataset: a run of map and search requests on GloVe-100 (1.18 million vectors, a 473 MB file) peaked at 417 MB. At the upper limits a search on 10,000 vectors took 1.9 s in 2-D and 2.9 s in 3-D (HNSW, `M` 32, `efConstruction` 200) and 2.0 s and 3.8 s (IVF, 256 cells, all scanned, which includes placing the 256 cell centers on the map), one probe each. The first request after the server starts also checks the dataset's SHA-256, which reads the whole file once. `vecbench serve --data-dir DIR` points the playground at another data folder.
 
 ## Exact versus approximate search
 
@@ -332,6 +339,7 @@ Short version: GloVe-100 (all 1,183,514 word vectors, 100-d, pinned by SHA-256, 
 - One laptop CPU under WSL2, with mixed performance and efficiency cores that cannot be pinned; the min–max ranges show the resulting noise.
 - Single-query latency includes the Python call into FAISS, which matters most for the fastest HNSW and IVF settings.
 - Index size is the serialized index, not process memory.
+- The playground's map of a stored dataset keeps only a small share of each vector's nearest neighbors together (11% for GloVe-100 in 2-D); the legend shows the share for each map.
 
 ## Project layout
 
@@ -349,11 +357,11 @@ src/vecbench/
   report.py     the README results block
   charts.py     the SVG charts of a result
   text.py       labels and number formats both of them use
-  playground.py 2-D or 3-D exact versus HNSW or IVF comparison for one query
+  playground.py exact versus HNSW or IVF for one query: 2-D/3-D points, or a stored dataset on a t-SNE map
   api.py        FastAPI app: playground and benchmark endpoints
   cli.py        vecbench bench | report | serve | openapi | data import
 frontend/       React + TypeScript web app (Vite, ECharts, three.js); src/api-schema.gen.ts is generated
-stubs/          type declarations for h5py, boto3 and botocore, which ship none
+stubs/          type declarations for h5py, boto3, botocore and openTSNE, which ship none
 tests/          pytest suite (small synthetic data, fixed seeds, no timing assertions)
 results/        published benchmark results (JSON)
 data/           imported datasets (git-ignored)

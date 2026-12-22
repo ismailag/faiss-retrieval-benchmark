@@ -45,7 +45,8 @@
   margin-bottom: 2px;
 }
 
-.controls fieldset.controls-dataset legend {
+.controls fieldset.controls-dataset legend,
+.controls fieldset.controls-dataset .control-wide {
   grid-column: 1 / -1;
 }
 
@@ -93,6 +94,29 @@
   background: var(--surface-2);
   color: var(--ink);
   font: 12px var(--mono);
+}
+
+.control select {
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
+  padding: 4px 28px 4px 8px;
+  border-radius: var(--radius-small);
+  border: 1px solid var(--line-strong);
+  appearance: none;
+  /* The arrow: two gradients, so it takes a theme color, which an SVG data URI cannot. */
+  background:
+    linear-gradient(45deg, transparent 50%, var(--ink-2) 50%) calc(100% - 15px) 50% / 5px 5px no-repeat,
+    linear-gradient(135deg, var(--ink-2) 50%, transparent 50%) calc(100% - 10px) 50% / 5px 5px no-repeat,
+    var(--surface-2);
+  color: var(--ink);
+  font: 12px var(--mono);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.control select:hover {
+  border-color: var(--ink-3);
 }
 
 .metrics {

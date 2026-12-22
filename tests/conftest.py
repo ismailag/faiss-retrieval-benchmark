@@ -93,4 +93,4 @@ def results_dir(tmp_path: Path) -> Path:
 @pytest.fixture
 def client(results_dir: Path) -> TestClient:
     """The API, serving the published results in ``results_dir``."""
-    return TestClient(create_app(results_dir=results_dir))
+    return TestClient(create_app(results_dir=results_dir, data_dir=results_dir.parent / "data"))

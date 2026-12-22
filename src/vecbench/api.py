@@ -2,7 +2,9 @@
 
 Handlers are plain ``def`` functions, so FastAPI runs the CPU-bound FAISS work in its thread
 pool instead of on the event loop. Each playground request builds its own indexes from a seed;
-no index is shared between requests, so concurrent requests cannot affect each other.
+no index is shared between requests, so concurrent requests cannot affect each other. The
+playground also runs on the stored datasets in the data folder (``vecbench data import``): it
+reads them and never writes them.
 There is no authentication: this is a local, single-user demo, served on 127.0.0.1 by default.
 
 Model names: a whole response body ends in ``Response``, an object inside a body (a list
@@ -16,6 +18,7 @@ from typing import Annotated, Any, Literal, Self
 import faiss
 import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -31,11 +34,13 @@ from vecbench.playground import (
     MIN_POINTS_PER_CELL,
     TIMING_REPEATS,
     Bounds,
+    Comparison,
     HnswSearch,
     IvfSearch,
     PlaygroundDataset,
     PlaygroundDefaults,
     PlaygroundLimits,
+    StoredPlayground,
 )
 from vecbench.results import (
     PUBLICATIONS,
@@ -46,6 +51,7 @@ from vecbench.results import (
     load_published,
 )
 from vecbench.search import HnswParams, IvfParams, Metric
+from vecbench.store import MANIFEST_FILE, NAME_PATTERN, StoredDatasetError, read_manifest
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +120,29 @@ class IvfSettings(BaseModel):
     nprobe: int = _bounded(LIMITS.nprobe)
 
 
+def _approx_search(
+    k: int, hnsw: HnswSettings | None, ivf: IvfSettings | None, n_points: int
+) -> HnswSearch | IvfSearch:
+    """The approximate index of a search request, after the rules FAISS needs."""
+    if hnsw is not None and ivf is None:
+        if hnsw.ef_search < k:
+            raise ValueError("hnsw.ef_search must be >= k (FAISS returns missing ids otherwise)")
+        return HnswSearch(
+            params=HnswParams(m=hnsw.m, ef_construction=hnsw.ef_construction),
+            ef_search=hnsw.ef_search,
+        )
+    if ivf is not None and hnsw is None:
+        if ivf.nprobe > ivf.nlist:
+            raise ValueError("ivf.nprobe must not exceed ivf.nlist")
+        if ivf.nlist * MIN_POINTS_PER_CELL > n_points:
+            raise ValueError(
+                f"ivf.nlist must leave at least {MIN_POINTS_PER_CELL} points per cell "
+                "(FAISS k-means asks for that many training points)"
+            )
+        return IvfSearch(params=IvfParams(nlist=ivf.nlist), nprobe=ivf.nprobe)
+    raise ValueError("set exactly one of hnsw and ivf")
+
+
 class SearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -131,28 +160,54 @@ class SearchRequest(BaseModel):
 
     @model_validator(mode="after")
     def _one_valid_index(self) -> Self:
-        if (self.hnsw is None) == (self.ivf is None):
-            raise ValueError("set exactly one of hnsw and ivf")
         if len(self.query) != self.dataset.dim:
             raise ValueError(f"query must have {self.dataset.dim} coordinates (dataset.dim)")
-        if self.hnsw is not None:
-            if self.hnsw.ef_search < self.k:
-                raise ValueError(
-                    "hnsw.ef_search must be >= k (FAISS returns missing ids otherwise)"
-                )
-            self._approx = HnswSearch(
-                params=HnswParams(m=self.hnsw.m, ef_construction=self.hnsw.ef_construction),
-                ef_search=self.hnsw.ef_search,
-            )
-        if self.ivf is not None:
-            if self.ivf.nprobe > self.ivf.nlist:
-                raise ValueError("ivf.nprobe must not exceed ivf.nlist")
-            if self.ivf.nlist * MIN_POINTS_PER_CELL > self.dataset.n_points:
-                raise ValueError(
-                    f"ivf.nlist must leave at least {MIN_POINTS_PER_CELL} points per cell "
-                    "(FAISS k-means asks for that many training points)"
-                )
-            self._approx = IvfSearch(params=IvfParams(nlist=self.ivf.nlist), nprobe=self.ivf.nprobe)
+        self._approx = _approx_search(self.k, self.hnsw, self.ivf, self.dataset.n_points)
+        return self
+
+    def approx(self) -> HnswSearch | IvfSearch:
+        """The approximate index to compare with exact search, built by the validator."""
+        return self._approx
+
+
+class StoredViewParams(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dim: int = Field(
+        default=2,
+        ge=min(DIMENSIONS),
+        le=max(DIMENSIONS),
+        description="Dimensions of the t-SNE map; the search uses every dimension of the vectors.",
+    )
+    seed: int = Field(ge=0, le=2**32 - 1, description="Seed of the base and query sample.")
+    n_points: int = Field(
+        ge=LIMITS.n_points.min,
+        le=LIMITS.n_points.max,
+        description="Base vectors to sample; capped at the dataset's size.",
+    )
+
+
+class StoredSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dataset: StoredViewParams
+    query: list[FiniteFloat] = Field(
+        min_length=min(DIMENSIONS),
+        max_length=max(DIMENSIONS),
+        description="The clicked spot: one coordinate per dimension of the map. The server "
+        "builds the query's full vector from the sampled vectors drawn nearest to it.",
+    )
+    k: int = _bounded(LIMITS.k)
+    hnsw: HnswSettings | None = None
+    ivf: IvfSettings | None = None
+
+    _approx: HnswSearch | IvfSearch = PrivateAttr()
+
+    @model_validator(mode="after")
+    def _one_valid_index(self) -> Self:
+        if len(self.query) != self.dataset.dim:
+            raise ValueError(f"query must have {self.dataset.dim} coordinates (dataset.dim)")
+        self._approx = _approx_search(self.k, self.hnsw, self.ivf, self.dataset.n_points)
         return self
 
     def approx(self) -> HnswSearch | IvfSearch:
@@ -162,12 +217,16 @@ class SearchRequest(BaseModel):
 
 class NeighborsOut(BaseModel):
     ids: list[int]
-    distances: list[float] = Field(description="Euclidean distances, nearest first.")
+    scores: list[float] = Field(
+        description="Nearest first: Euclidean distances (metric l2) or cosine similarities "
+        "(metric cosine)."
+    )
 
 
 class IvfCellsOut(BaseModel):
     centroids: list[list[float]] = Field(
-        description="Cell centers, by cell id, with one coordinate per dimension."
+        description="Cell centers, by cell id, with one coordinate per dimension of the view "
+        "(map coordinates for a stored dataset)."
     )
     cell_of_point: list[int] = Field(description="The cell that holds each point.")
     searched_cells: list[int] = Field(
@@ -195,9 +254,15 @@ class SearchTimingOut(BaseModel):
 
 
 class SearchResponse(BaseModel):
-    metric: Literal[Metric.L2]
+    metric: Metric = Field(
+        description="l2 for synthetic data; cosine, in the vectors' full dimension, for a "
+        "stored dataset."
+    )
     k: int
-    query: list[float]
+    query: list[float] = Field(
+        description="The query on the view: itself for synthetic data, the clicked spot on the "
+        "map for a stored dataset."
+    )
     approx_index: ApproxKind
     exact: NeighborsOut
     approx: NeighborsOut = Field(
@@ -221,6 +286,26 @@ class SearchResponse(BaseModel):
 class PointsResponse(BaseModel):
     points: list[list[float]] = Field(description="One coordinate per dimension per point.")
     cluster_ids: list[int]
+
+
+class StoredDatasetOut(BaseModel):
+    name: str
+    dim: int = Field(description="Dimension of the vectors.")
+    n_base: int
+    n_queries: int
+
+
+class StoredPointsResponse(BaseModel):
+    metric: Literal[Metric.COSINE]
+    points: list[list[float]] = Field(
+        description="The sampled base vectors on the t-SNE map; search result ids index this list."
+    )
+    neighbors_kept: float = Field(
+        description="The share of a sampled vector's 10 nearest neighbors (cosine, full "
+        "dimension) that are also among its 10 nearest dots on the map, over up to 500 vectors: "
+        "how far nearness on the map can be trusted."
+    )
+    dataset_dim: int = Field(description="Dimension of the vectors, in which the search runs.")
 
 
 class ConfigResponse(BaseModel):
@@ -273,6 +358,21 @@ def _results_dir(request: Request) -> Path:
 
 ResultsDir = Annotated[Path, Depends(_results_dir)]
 
+
+def _data_dir(request: Request) -> Path:
+    data_dir: Path = request.app.state.data_dir
+    return data_dir
+
+
+DataDir = Annotated[Path, Depends(_data_dir)]
+DatasetName = Annotated[
+    str, PathParam(pattern=f"^{NAME_PATTERN.pattern}$", description="A stored dataset's name.")
+]
+STORED_ERRORS: dict[int | str, dict[str, Any]] = {
+    404: {"model": ErrorResponse, "description": "No stored dataset has this name."},
+    500: {"model": ErrorResponse, "description": "The dataset's files changed after the import."},
+}
+
 router = APIRouter()
 
 
@@ -317,23 +417,103 @@ def points(params: Annotated[DatasetParams, Query()]) -> PointsResponse:
 @router.post("/api/playground/search")
 def search(request: SearchRequest) -> SearchResponse:
     _use_request_faiss_threads()
-    approx = request.approx()
     try:
         result = playground.compare(
-            request.dataset.dataset(), request.query, k=request.k, approx=approx
+            request.dataset.dataset(), request.query, k=request.k, approx=request.approx()
         )
     except ValueError as error:
         # The request model checks these rules first, with field-level messages; a rule it
         # misses still reaches the client as an invalid request, not as a server error.
         raise HTTPException(422, str(error)) from error
+    return _search_response(result, k=request.k, approx=request.approx())
+
+
+@router.get("/api/playground/datasets")
+def datasets(data_dir: DataDir) -> list[StoredDatasetOut]:
+    """Stored datasets, by name. Never their origin: a private source names a host or bucket."""
+    found: list[StoredDatasetOut] = []
+    if not data_dir.is_dir():
+        return found
+    for folder in sorted(data_dir.iterdir()):
+        if not (NAME_PATTERN.fullmatch(folder.name) and (folder / MANIFEST_FILE).is_file()):
+            continue
+        try:
+            manifest = read_manifest(data_dir, folder.name)
+        except StoredDatasetError as error:
+            logger.error("skipping stored dataset %s: %s", folder.name, error)
+            continue
+        found.append(
+            StoredDatasetOut(
+                name=manifest.name,
+                dim=manifest.dim,
+                n_base=manifest.n_base,
+                n_queries=manifest.n_queries,
+            )
+        )
+    return found
+
+
+def _stored(data_dir: Path, name: str, params: StoredViewParams) -> StoredPlayground:
+    return StoredPlayground(
+        root=data_dir, name=name, seed=params.seed, n_points=params.n_points, dim=params.dim
+    )
+
+
+def _stored_error(error: Exception) -> HTTPException:
+    """404 for a missing dataset, 500 for changed files, 422 for any other invalid input."""
+    if isinstance(error, FileNotFoundError):
+        return HTTPException(404, str(error))
+    if isinstance(error, StoredDatasetError):
+        logger.error("stored dataset cannot be used: %s", error)
+        return HTTPException(500, str(error))
+    return HTTPException(422, str(error))
+
+
+@router.get("/api/playground/stored/{name}/points", responses=STORED_ERRORS)
+def stored_points(
+    name: DatasetName, params: Annotated[StoredViewParams, Query()], data_dir: DataDir
+) -> StoredPointsResponse:
+    _use_request_faiss_threads()
+    try:
+        view = playground.stored_view(_stored(data_dir, name, params))
+    except (FileNotFoundError, ValueError) as error:
+        raise _stored_error(error) from error
+    return StoredPointsResponse(
+        metric=Metric.COSINE,
+        points=view.points.tolist(),
+        neighbors_kept=view.neighbors_kept,
+        dataset_dim=view.dataset_dim,
+    )
+
+
+@router.post("/api/playground/stored/{name}/search", responses=STORED_ERRORS)
+def stored_search(
+    name: DatasetName, request: StoredSearchRequest, data_dir: DataDir
+) -> SearchResponse:
+    _use_request_faiss_threads()
+    try:
+        result = playground.compare_stored(
+            _stored(data_dir, name, request.dataset),
+            request.query,
+            k=request.k,
+            approx=request.approx(),
+        )
+    except (FileNotFoundError, ValueError) as error:
+        raise _stored_error(error) from error
+    return _search_response(result, k=request.k, approx=request.approx())
+
+
+def _search_response(
+    result: Comparison, *, k: int, approx: HnswSearch | IvfSearch
+) -> SearchResponse:
     cells = result.cells
     return SearchResponse(
-        metric=Metric.L2,
-        k=request.k,
-        query=request.query,
+        metric=result.metric,
+        k=k,
+        query=list(result.query),
         approx_index="ivf" if isinstance(approx, IvfSearch) else "hnsw",
-        exact=NeighborsOut(ids=result.exact.ids, distances=result.exact.distances),
-        approx=NeighborsOut(ids=result.approx.ids, distances=result.approx.distances),
+        exact=NeighborsOut(ids=result.exact.ids, scores=result.exact.scores),
+        approx=NeighborsOut(ids=result.approx.ids, scores=result.approx.scores),
         matched_ids=result.matched_ids,
         missed_ids=result.missed_ids,
         incorrect_ids=result.incorrect_ids,
@@ -399,11 +579,13 @@ def benchmark(name: str, results_dir: ResultsDir) -> BenchmarkResult:
         ) from error
 
 
-def create_app(*, results_dir: Path, web_dir: Path | None = None) -> FastAPI:
+def create_app(*, results_dir: Path, data_dir: Path, web_dir: Path | None = None) -> FastAPI:
     """Build the API. Every request that runs FAISS uses ``REQUEST_FAISS_THREADS`` OpenMP threads.
 
     Only the published results (``vecbench.results.PUBLICATIONS``) in ``results_dir`` are
-    served; a request names one by its preset and never names a file.
+    served; a request names one by its preset and never names a file. The playground reads the
+    stored datasets in ``data_dir``; a request names one by its dataset name, which cannot
+    name a path.
 
     When ``web_dir`` holds a built frontend (``index.html``), it is served at ``/`` after the
     API routes, so ``/api/...`` always reaches the API.
@@ -413,11 +595,12 @@ def create_app(*, results_dir: Path, web_dir: Path | None = None) -> FastAPI:
         version="0.1.0",
         description=(
             "Exact versus approximate vector search (HNSW and IVF): a 2-D and 3-D playground "
-            "and benchmark results."
+            "on synthetic data or on stored datasets, and benchmark results."
         ),
         exception_handlers={RequestValidationError: _validation_error},
     )
     app.state.results_dir = results_dir
+    app.state.data_dir = data_dir
     app.include_router(router)
     if web_dir is not None and (web_dir / "index.html").is_file():
         app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")

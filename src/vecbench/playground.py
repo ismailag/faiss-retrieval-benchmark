@@ -7,11 +7,26 @@ circle. HNSW finds neighbors far more easily in 2-D and 3-D than in 100-D, so mi
 only with small ``M`` and ``efConstruction``; the defaults are chosen so that some misses are
 visible. IVF misses a true neighbor whenever it lies in a cell that the search does not scan:
 the defaults scan one of 32 cells.
+
+A stored dataset (``vecbench data import``) works the other way round: the search runs on a
+seeded sample of its real vectors, in their full dimension and with cosine similarity, like the
+benchmark. Only the picture is 2-D or 3-D: a t-SNE map (openTSNE) of the normalized vectors,
+which places vectors that are near in their full dimension near each other where it can.
+Vectors of 64 or 100 dimensions do not fit into 2 or 3 without loss, so the map keeps only part
+of each vector's nearest neighbors among its nearest dots, and reports that share: near on the
+map is a hint, not the search. The user clicks any spot on the map; the query is a full vector
+built from the dots around that spot (``query_vector_at``), so it is a guess at what lies there,
+and the search from it is exact.
 """
 
+import dataclasses
+import functools
+import threading
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import faiss
 import numpy as np
@@ -30,11 +45,37 @@ from vecbench.search import (
     make_searcher,
     prepare,
 )
+from vecbench.store import StoredSample, sample_dataset
+
+if TYPE_CHECKING:
+    from openTSNE import TSNEEmbedding
 
 TIMING_REPEATS = 25
 DIMENSIONS = (2, 3)
 MIN_POINTS_PER_CELL = 39
 """FAISS k-means asks for at least this many training points per IVF cell."""
+TSNE_PERPLEXITY = 30
+"""t-SNE's neighborhood size (openTSNE's default). t-SNE weighs about three times as many
+neighbors of each vector, so a map needs more vectors than ``3 * TSNE_PERPLEXITY``."""
+TSNE_THREADS = 4
+"""Threads openTSNE fits a map with. Probe (2026-12-21, GloVe-100, 3,000 vectors, 2-D and 3-D):
+1 and 4 threads each gave the same map twice for the same seed. On 10,000 vectors in 3-D, 4
+threads took about 80 s and 1 thread 154 s."""
+QUERY_DOTS = 5
+"""A clicked spot's query vector averages the vectors of the ``QUERY_DOTS`` dots nearest to it.
+Probe (2026-12-21, GloVe-100, the playground's own t-SNE maps, 200 held-out queries placed on
+the map with openTSNE's ``transform``, 2-D and 3-D): the share of the real query's 10 nearest
+neighbors that the built vector also finds. On the samples with seeds 7 and 11, 5 dots found
+more than 1, 10, 15, 20 or 30 in 11 of 12 cases, and more than 15 in all 12; on seed 23, which
+only checked the choice, 5 found the most in 4 of 6 cases (one a tie). 5 dots found 0.26-0.29,
+0.23-0.28 and 0.23-0.25 with 1,000, 3,000 and 10,000 vectors; 30 dots 0.25-0.28, 0.20-0.26 and
+0.20-0.23. On the UMAP maps used before, the best rule found about 0.10 with 10,000 vectors."""
+NEIGHBORS_KEPT_K = 10
+NEIGHBORS_KEPT_PROBES = 500
+"""A map's quality: the share of each probe's ``NEIGHBORS_KEPT_K`` nearest vectors that are also
+among its nearest dots, over the first ``NEIGHBORS_KEPT_PROBES`` sampled vectors."""
+MAP_CACHE_SIZE = 4
+"""t-SNE maps kept in memory, so that each search does not refit the map it is drawn on."""
 
 
 @dataclass(frozen=True)
@@ -128,6 +169,23 @@ class PlaygroundDataset:
 
 
 @dataclass(frozen=True)
+class StoredPlayground:
+    """A seeded sample of a stored dataset, drawn on a ``dim``-D (2 or 3) t-SNE map."""
+
+    root: Path
+    name: str
+    seed: int
+    n_points: int
+    """Base vectors to sample; capped at the dataset's size."""
+    dim: int = 2
+    """2 or 3: the dimensions of the map, not of the vectors."""
+
+    def __post_init__(self) -> None:
+        if self.dim not in DIMENSIONS:
+            raise ValueError(f"dim must be 2 or 3, got {self.dim}")
+
+
+@dataclass(frozen=True)
 class HnswSearch:
     params: HnswParams
     ef_search: int
@@ -148,8 +206,8 @@ class IvfSearch:
 @dataclass(frozen=True)
 class Neighbors:
     ids: list[int]
-    distances: list[float]
-    """Euclidean distances, nearest first."""
+    scores: list[float]
+    """Nearest first: Euclidean distances (L2) or cosine similarities (cosine)."""
 
 
 @dataclass(frozen=True)
@@ -157,7 +215,8 @@ class IvfCells:
     """The k-means cells of an IVF index, as FAISS stores and scans them."""
 
     centroids: list[tuple[float, ...]]
-    """Cell centers, indexed by cell id, with one coordinate per dimension."""
+    """Cell centers, indexed by cell id, with one coordinate per dimension of the view (map
+    coordinates for a stored dataset)."""
     cell_of_point: list[int]
     """The cell (inverted list) that holds each point."""
     searched_cells: list[int]
@@ -169,6 +228,10 @@ class IvfCells:
 
 @dataclass(frozen=True)
 class Comparison:
+    metric: Metric
+    query: tuple[float, ...]
+    """The query on the view: itself for synthetic data, the clicked spot on the map for a stored
+    dataset."""
     exact: Neighbors
     approx: Neighbors
     """Only the filled result slots: IVF returns fewer than k when the scanned cells hold
@@ -187,6 +250,166 @@ class Comparison:
     exact_us: Summary
     approx_us: Summary
     repeats: int
+
+
+@dataclass(frozen=True)
+class StoredView:
+    points: NDArray[np.float64]
+    """The sampled base vectors on the map: shape (n, dim of the view)."""
+    neighbors_kept: float
+    """The share of a vector's 10 nearest neighbors (cosine, full dimension) that are also among
+    its 10 nearest dots on the map: how far nearness on the map can be trusted."""
+    dataset_dim: int
+    """The dimension of the vectors, in which the search runs."""
+
+
+@dataclass(frozen=True)
+class _StoredMap:
+    sample: StoredSample
+    base: Vectors
+    """The sampled base vectors, normalized: what the searches run on."""
+    view: StoredView
+    embedding: "TSNEEmbedding"
+    """The fitted map, which places IVF cell centers on it."""
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    """Held while ``embedding`` places points: concurrent requests share a cached map."""
+
+
+def _sample(spec: StoredPlayground) -> StoredSample:
+    return sample_dataset(spec.root, spec.name, n_base=spec.n_points, n_queries=0, seed=spec.seed)
+
+
+def _stored_map(spec: StoredPlayground) -> _StoredMap:
+    """The t-SNE map of a stored-dataset sample.
+
+    The sample is read on every call, which checks the files against the manifest's SHA-256
+    (see ``sample_dataset``); only the t-SNE fit is cached, keyed by that SHA-256.
+    """
+    return _tsne_map(spec, _sample(spec).manifest.sha256)
+
+
+@functools.lru_cache(maxsize=MAP_CACHE_SIZE)
+def _tsne_map(spec: StoredPlayground, sha256: str) -> _StoredMap:
+    """Fit t-SNE (openTSNE) on one sample. ``sha256``, the dataset's version, only keys the cache.
+
+    openTSNE starts from the vectors' PCA and runs with cosine distance, the sample's seed and
+    ``TSNE_THREADS`` threads, so the same sample always gives the same map. It uses Barnes-Hut,
+    which handles 3-D too (FFT stops at 2-D). Probe (2026-12-21, GloVe-100, 2-D, seeds 7 and 11):
+    Barnes-Hut took 2-3 s for 1,000 vectors, 9 s for 3,000 and 29 s for 9,000, FFT 15-24, 25 and
+    32-33 s; the neighbors kept differed by at most 0.013, either way.
+    """
+    # Imported here: openTSNE loads only when a map is drawn, never in a benchmark run.
+    from openTSNE import TSNE
+
+    sample = _sample(spec)
+    base = prepare(sample.base, Metric.COSINE)
+    if len(base) <= 3 * TSNE_PERPLEXITY:
+        raise ValueError(
+            f"a t-SNE map needs more than {3 * TSNE_PERPLEXITY} vectors; the sample has {len(base)}"
+        )
+    embedding = TSNE(
+        n_components=spec.dim,
+        perplexity=TSNE_PERPLEXITY,
+        metric="cosine",
+        initialization="pca",
+        negative_gradient_method="bh",
+        random_state=spec.seed,
+        n_jobs=TSNE_THREADS,
+    ).fit(base)
+    points = np.asarray(embedding, dtype=np.float64)
+    view = StoredView(
+        points=points,
+        neighbors_kept=_neighbors_kept(base, points),
+        dataset_dim=sample.manifest.dim,
+    )
+    return _StoredMap(sample=sample, base=base, view=view, embedding=embedding)
+
+
+def _neighbors_kept(base: Vectors, points: NDArray[np.float64]) -> float:
+    """``StoredView.neighbors_kept``, over the first ``NEIGHBORS_KEPT_PROBES`` sampled vectors.
+
+    The sample is a seeded random draw of the dataset's rows, so these probes are a random
+    subset of it.
+    """
+    probes = min(NEIGHBORS_KEPT_PROBES, len(base))
+    on_map = np.ascontiguousarray(points, dtype=np.float32)
+    true = _nearest_others(faiss.IndexFlatIP(base.shape[1]), base, probes)
+    drawn = _nearest_others(faiss.IndexFlatL2(on_map.shape[1]), on_map, probes)
+    return float(np.mean([len(t & d) / NEIGHBORS_KEPT_K for t, d in zip(true, drawn, strict=True)]))
+
+
+def _nearest_others(index: faiss.Index, x: NDArray[np.float32], probes: int) -> list[set[int]]:
+    """The ``NEIGHBORS_KEPT_K`` nearest rows of each of the first ``probes`` rows, itself left
+    out."""
+    index.add(x)
+    _, ids = index.search(x[:probes], NEIGHBORS_KEPT_K + 1)
+    return [
+        {int(i) for i in row if i != probe}
+        if probe in row
+        else {int(i) for i in row[:NEIGHBORS_KEPT_K]}
+        for probe, row in enumerate(ids)
+    ]
+
+
+def stored_view(spec: StoredPlayground) -> StoredView:
+    """The t-SNE map of a stored-dataset sample: its vectors as dots."""
+    return _stored_map(spec).view
+
+
+def query_vector_at(
+    points: NDArray[np.float64], vectors: NDArray[np.float32], at: Sequence[float]
+) -> Vectors:
+    """The full vector for spot ``at`` of a map: one normalized row.
+
+    A spot on a lossy map has no exact vector, so this is a guess: the average of the vectors of
+    the ``QUERY_DOTS`` dots nearest to the spot, each weighted by
+    ``exp(-2 d^2 / d_k^2)``, where ``d`` is its distance to the spot and ``d_k`` the distance of
+    the farthest of them. Nearer dots count more; the farthest still counts ``exp(-2)``, about
+    0.14 of a dot on the spot. ``points[i]`` is where ``vectors[i]`` is drawn.
+    """
+    count = min(len(points), QUERY_DOTS)
+    squared = np.sum((np.asarray(points, dtype=np.float64) - np.asarray(at)) ** 2, axis=1)
+    near = np.argpartition(squared, count - 1)[:count]
+    # Dots stacked on the spot have a farthest distance of 0: then every one counts 1.
+    widest = max(float(squared[near].max()), np.finfo(np.float64).tiny)
+    weights = np.exp(-2.0 * squared[near] / widest)
+    return prepare((weights @ np.asarray(vectors, dtype=np.float64)[near])[None, :], Metric.COSINE)
+
+
+def compare_stored(
+    spec: StoredPlayground,
+    query: Sequence[float],
+    *,
+    k: int,
+    approx: HnswSearch | IvfSearch,
+) -> Comparison:
+    """Search from a clicked spot on a stored dataset's map over the sampled base vectors.
+
+    The query vector is built for ``query``, the spot on the map (``query_vector_at``). Exact
+    and approximate search run in the vectors' full dimension with cosine similarity. The query
+    is returned as clicked, and the IVF cell centers at their places on the map.
+    """
+    if len(query) != spec.dim:
+        raise ValueError(f"the query has {len(query)} coordinates; the map has {spec.dim}")
+    stored = _stored_map(spec)
+    base = stored.base
+    if isinstance(approx, IvfSearch) and approx.params.nlist * MIN_POINTS_PER_CELL > len(base):
+        raise ValueError(
+            f"nlist {approx.params.nlist} needs at least {MIN_POINTS_PER_CELL} points per cell; "
+            f"the sample has {len(base)} points"
+        )
+    point = query_vector_at(stored.view.points, base, query)
+    result = _compare(base, point, Metric.COSINE, k=k, approx=approx, on_view=query)
+    if result.cells is None:
+        return result
+    with stored.lock:
+        centroids = np.asarray(
+            stored.embedding.transform(np.array(result.cells.centroids, dtype=np.float32))
+        )
+    cells = dataclasses.replace(
+        result.cells, centroids=[tuple(float(v) for v in c) for c in centroids]
+    )
+    return dataclasses.replace(result, cells=cells)
 
 
 def generate(spec: PlaygroundDataset) -> SyntheticVectors:
@@ -219,8 +442,24 @@ def compare(
         )
     base = prepare(generate(spec).base, Metric.L2)
     point = prepare(np.array([query], dtype=np.float64), Metric.L2)
-    exact_search = make_searcher(build_index(base, Metric.L2).index, k=k)
-    index = build_index(base, Metric.L2, approx.params).index
+    return _compare(base, point, Metric.L2, k=k, approx=approx, on_view=tuple(query))
+
+
+def _compare(
+    base: Vectors,
+    point: Vectors,
+    metric: Metric,
+    *,
+    k: int,
+    approx: HnswSearch | IvfSearch,
+    on_view: Sequence[float],
+) -> Comparison:
+    """Search ``point`` with an exact index and the approximate index on ``base``.
+
+    ``on_view`` is where the view draws the query.
+    """
+    exact_search = make_searcher(build_index(base, metric).index, k=k)
+    index = build_index(base, metric, approx.params).index
     approx_search = approx.searcher(index, k)
     exact_us, approx_us = _time_alternating(exact_search, approx_search, point)
 
@@ -234,8 +473,10 @@ def compare(
     approx_ids = [int(i) for i in found.ids[0][filled]]
     matched, missed, incorrect = _diff_ids(exact_ids, approx_ids)
     return Comparison(
-        exact=Neighbors(ids=exact_ids, distances=_euclidean(exact.distances[0])),
-        approx=Neighbors(ids=approx_ids, distances=_euclidean(found.distances[0][filled])),
+        metric=metric,
+        query=tuple(float(v) for v in on_view),
+        exact=Neighbors(ids=exact_ids, scores=_scores(exact.distances[0], metric)),
+        approx=Neighbors(ids=approx_ids, scores=_scores(found.distances[0][filled], metric)),
         matched_ids=matched,
         missed_ids=missed,
         incorrect_ids=incorrect,
@@ -277,9 +518,12 @@ def _diff_ids(exact_ids: list[int], approx_ids: list[int]) -> tuple[list[int], .
     )
 
 
-def _euclidean(squared: NDArray[np.float32]) -> list[float]:
-    """Euclidean distances from FAISS's squared L2 distances (clipped at 0 for rounding)."""
-    return [float(d) for d in np.sqrt(np.maximum(squared, 0.0))]
+def _scores(faiss_scores: NDArray[np.float32], metric: Metric) -> list[float]:
+    """Cosine similarities as FAISS returns them; Euclidean distances from FAISS's squared L2
+    distances (clipped at 0 for rounding)."""
+    if metric is Metric.COSINE:
+        return [float(d) for d in faiss_scores]
+    return [float(d) for d in np.sqrt(np.maximum(faiss_scores, 0.0))]
 
 
 def _ivf_cells(index: faiss.Index, base: Vectors, point: Vectors, nprobe: int) -> IvfCells:

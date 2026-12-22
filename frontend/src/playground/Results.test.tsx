@@ -10,8 +10,8 @@ const HNSW: SearchResponse = {
   k: 3,
   query: [0.1, 0.2],
   approx_index: "hnsw",
-  exact: { ids: [5, 7, 9], distances: [0.1, 0.2, 0.3] },
-  approx: { ids: [5, 9, 11], distances: [0.1, 0.3, 0.4] },
+  exact: { ids: [5, 7, 9], scores: [0.1, 0.2, 0.3] },
+  approx: { ids: [5, 9, 11], scores: [0.1, 0.3, 0.4] },
   matched_ids: [5, 9],
   missed_ids: [7],
   incorrect_ids: [11],
@@ -24,7 +24,7 @@ const HNSW: SearchResponse = {
 const IVF: SearchResponse = {
   ...HNSW,
   approx_index: "ivf",
-  approx: { ids: [5], distances: [0.1] },
+  approx: { ids: [5], scores: [0.1] },
   matched_ids: [5],
   missed_ids: [7, 9],
   incorrect_ids: [],
@@ -78,5 +78,24 @@ describe("NeighborTable", () => {
     expect(rows[1]).toContain("missed");
     expect(rows[1]).toContain("empty");
     expect(text(renderToStaticMarkup(<NeighborTable result={HNSW} />))).toContain("approx-only");
+  });
+});
+
+describe("cosine results on a stored dataset", () => {
+  const COSINE: SearchResponse = { ...HNSW, metric: "cosine" };
+
+  it("labels similarities, not distances, and names the inner-product index", () => {
+    const table = renderToStaticMarkup(<NeighborTable result={COSINE} />);
+    expect(table).toContain("cosine similarity, higher is closer");
+    expect(table).toContain("Exact similarity");
+    expect(table).not.toContain("Euclidean");
+    const bar = renderToStaticMarkup(<MetricsBar result={COSINE} loading={false} />);
+    expect(bar).toContain("IndexFlatIP");
+    expect(bar).not.toContain("2-D and 3-D searches");
+  });
+
+  it("keeps Euclidean labels for synthetic data", () => {
+    expect(renderToStaticMarkup(<NeighborTable result={HNSW} />)).toContain("Euclidean distance");
+    expect(renderToStaticMarkup(<MetricsBar result={HNSW} loading={false} />)).toContain("IndexFlatL2");
   });
 });
