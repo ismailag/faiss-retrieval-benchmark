@@ -29,6 +29,10 @@ qdrant = [
 umap = [
     "umap-learn>=0.6.1",
 ]
+rag = [
+    "onnxruntime>=1.32.0",
+    "tokenizers>=0.21,<1",
+]
 
 [dependency-groups]
 dev = [
@@ -40,6 +44,8 @@ dev = [
     "boto3>=1.45.1",
     "qdrant-client>=1.20.1",
     "umap-learn>=0.6.1",
+    "onnxruntime>=1.32.0",
+    "tokenizers>=0.21,<1",
 ]
 
 [build-system]
