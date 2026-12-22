@@ -126,6 +126,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/playground/stored/{name}/neighborhood": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stored Neighborhood */
+        get: operations["stored_neighborhood_api_playground_stored__name__neighborhood_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/playground/stored/{name}/points": {
         parameters: {
             query?: never;
@@ -514,6 +531,17 @@ export interface components {
          * @enum {string}
          */
         Metric: "cosine" | "l2";
+        /** NeighborhoodResponse */
+        NeighborhoodResponse: {
+            /** @description Its k_max nearest dots (Euclidean, on the map), nearest first; other_ranks are their ranks among the vectors. At k, an id among the first k is a false neighbor if its other rank is above k. */
+            dots: components["schemas"]["RankedNeighborsOut"];
+            /** K Max */
+            k_max: number;
+            /** Row */
+            row: number;
+            /** @description The vector's k_max nearest neighbors (cosine, full dimension), nearest first; other_ranks are their ranks on the map. At k, an id among the first k is preserved if its other rank is at most k, and displaced otherwise. */
+            vectors: components["schemas"]["RankedNeighborsOut"];
+        };
         /** NeighborsOut */
         NeighborsOut: {
             /** Ids */
@@ -603,6 +631,21 @@ export interface components {
             nearest_dots: string;
             /** Smoothing Dots */
             smoothing_dots: number;
+        };
+        /** RankedNeighborsOut */
+        RankedNeighborsOut: {
+            /** Ids */
+            ids: number[];
+            /**
+             * Other Ranks
+             * @description Each id's rank in the other space among all other sampled vectors, nearest first from 1.
+             */
+            other_ranks: number[];
+            /**
+             * Similarities
+             * @description Cosine similarity, in full dimension.
+             */
+            similarities: number[];
         };
         /** RunStep */
         RunStep: {
@@ -1040,6 +1083,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stored_neighborhood_api_playground_stored__name__neighborhood_get: {
+        parameters: {
+            query: {
+                /** @description Dimensions of the t-SNE map; the search uses every dimension of the vectors. */
+                dim?: number;
+                /** @description Seed of the base and query sample. */
+                seed: number;
+                /** @description Base vectors to sample; capped at the dataset's size. */
+                n_points: number;
+                /** @description The sampled vector: an index into the map's points. */
+                row: number;
+            };
+            header?: never;
+            path: {
+                /** @description A stored dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeighborhoodResponse"];
+                };
+            };
+            /** @description No stored dataset has this name. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The dataset's files changed after the import. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

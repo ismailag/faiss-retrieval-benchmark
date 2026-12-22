@@ -188,6 +188,10 @@ class StoredViewParams(BaseModel):
     )
 
 
+class NeighborhoodParams(StoredViewParams):
+    row: int = Field(ge=0, description="The sampled vector: an index into the map's points.")
+
+
 class StoredSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -358,6 +362,30 @@ class PreservationResponse(BaseModel):
     nearest_dots: str = Field(
         description="Base64 of n_points x smoothing_dots little-endian unsigned 16-bit ids, one "
         "row per dot: the dots nearest to it on the map, nearest first, without itself."
+    )
+
+
+class RankedNeighborsOut(BaseModel):
+    ids: list[int]
+    other_ranks: list[int] = Field(
+        description="Each id's rank in the other space among all other sampled vectors, nearest "
+        "first from 1."
+    )
+    similarities: list[float] = Field(description="Cosine similarity, in full dimension.")
+
+
+class NeighborhoodResponse(BaseModel):
+    row: int
+    k_max: int
+    vectors: RankedNeighborsOut = Field(
+        description="The vector's k_max nearest neighbors (cosine, full dimension), nearest "
+        "first; other_ranks are their ranks on the map. At k, an id among the first k is preserved "
+        "if its other rank is at most k, and displaced otherwise."
+    )
+    dots: RankedNeighborsOut = Field(
+        description="Its k_max nearest dots (Euclidean, on the map), nearest first; other_ranks "
+        "are their ranks among the vectors. At k, an id among the first k is a false neighbor if "
+        "its other rank is above k."
     )
 
 
@@ -566,6 +594,31 @@ def stored_preservation(
         kept=base64.b64encode(result.kept.tobytes()).decode("ascii"),
         smoothing_dots=dots.shape[1],
         nearest_dots=base64.b64encode(dots.astype("<u2").tobytes()).decode("ascii"),
+    )
+
+
+@router.get("/api/playground/stored/{name}/neighborhood", responses=STORED_ERRORS)
+def stored_neighborhood(
+    name: DatasetName, params: Annotated[NeighborhoodParams, Query()], data_dir: DataDir
+) -> NeighborhoodResponse:
+    _use_request_faiss_threads()
+    try:
+        near = playground.stored_neighbourhood(_stored(data_dir, name, params), params.row)
+    except (FileNotFoundError, ValueError) as error:
+        raise _stored_error(error) from error
+    return NeighborhoodResponse(
+        row=params.row,
+        k_max=len(near.space_ids),
+        vectors=RankedNeighborsOut(
+            ids=near.space_ids.tolist(),
+            other_ranks=near.space_map_ranks.tolist(),
+            similarities=near.space_similarities.tolist(),
+        ),
+        dots=RankedNeighborsOut(
+            ids=near.map_ids.tolist(),
+            other_ranks=near.map_space_ranks.tolist(),
+            similarities=near.map_similarities.tolist(),
+        ),
     )
 
 

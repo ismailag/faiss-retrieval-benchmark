@@ -35,10 +35,12 @@ from vecbench.datasets import SyntheticVectors, make_dataset
 from vecbench.metrics import Summary, summarize
 from vecbench.projection import FittedMap, TsneProjection
 from vecbench.projection_quality import (
+    Neighbourhood,
     Preservation,
     ProjectionQuality,
     evaluate,
     map_recall,
+    neighbourhood,
     preservation,
 )
 from vecbench.search import (
@@ -333,6 +335,13 @@ def stored_view(spec: StoredPlayground) -> StoredView:
 def stored_preservation(spec: StoredPlayground) -> Preservation:
     """How much of every sampled vector's neighbourhood the t-SNE map keeps, at every ``k``."""
     return _map_preservation(spec, _sample(spec).manifest.sha256)
+
+
+def stored_neighbourhood(spec: StoredPlayground, row: int) -> Neighbourhood:
+    """The nearest vectors and the nearest dots of sampled vector ``row``."""
+    sha256 = _sample(spec).manifest.sha256
+    stored = _tsne_map(spec, sha256)
+    return neighbourhood(stored.base, stored.view.points, _map_preservation(spec, sha256), row)
 
 
 @functools.lru_cache(maxsize=MAP_CACHE_SIZE)

@@ -178,6 +178,44 @@ def test_preservation_of_a_small_sample_stops_below_half_of_it(stored_client: Te
     assert (body["n_points"], body["k_max"], len(body["mean_recall"])) == (100, 49, 49)
 
 
+def test_neighborhood_splits_into_the_counts_of_the_preservation(
+    stored_client: TestClient,
+) -> None:
+    kept = stored_client.get("/api/playground/stored/mine/preservation", params=VIEW).json()["kept"]
+    counts = np.frombuffer(base64.b64decode(kept), dtype=np.uint8).reshape(1_200, 200)
+
+    for row in (0, 600, 1_199):
+        response = stored_client.get(
+            "/api/playground/stored/mine/neighborhood", params={**VIEW, "row": row}
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["row"], body["k_max"]) == (row, 200)
+        vectors, dots = body["vectors"], body["dots"]
+        assert row not in vectors["ids"] + dots["ids"]
+        assert vectors["similarities"] == sorted(vectors["similarities"], reverse=True)
+        for k in (1, 10, 200):
+            preserved = [
+                i
+                for i, r in zip(vectors["ids"][:k], vectors["other_ranks"][:k], strict=True)
+                if r <= k
+            ]
+            assert len(preserved) == counts[row, k - 1]
+            assert set(preserved) == set(vectors["ids"][:k]) & set(dots["ids"][:k])
+
+
+@pytest.mark.parametrize("row", [-1, 1_200, "x", None])
+def test_neighborhood_rejects_a_row_outside_the_sample(
+    stored_client: TestClient, row: object
+) -> None:
+    params = {**VIEW, "row": row} if row is not None else VIEW
+
+    response = stored_client.get("/api/playground/stored/mine/neighborhood", params=params)
+
+    assert response.status_code == 422
+
+
 def test_every_dot_id_fits_the_16_bits_it_is_sent_in() -> None:
     assert LIMITS.n_points.max <= 2**16
 
@@ -185,6 +223,7 @@ def test_every_dot_id_fits_the_16_bits_it_is_sent_in() -> None:
 def test_unknown_dataset_is_404(stored_client: TestClient) -> None:
     for response in (
         stored_client.get("/api/playground/stored/absent/preservation", params=VIEW),
+        stored_client.get("/api/playground/stored/absent/neighborhood", params={**VIEW, "row": 0}),
         stored_client.get("/api/playground/stored/absent/points", params=VIEW),
         stored_client.post("/api/playground/stored/absent/search", json=SEARCH),
     ):
@@ -238,9 +277,12 @@ def test_changed_files_are_a_server_error(tmp_path: Path) -> None:
     np.save(tmp_path / "data" / "edited" / "queries.npy", vectors.queries[::-1].copy())
     client = TestClient(create_app(results_dir=tmp_path / "r", data_dir=tmp_path / "data"))
 
-    for route in ("points", "preservation"):
-        response = client.get(
-            f"/api/playground/stored/edited/{route}", params={**VIEW, "n_points": 100}
-        )
+    params = {**VIEW, "n_points": 100}
+    for route, query in (
+        ("points", params),
+        ("preservation", params),
+        ("neighborhood", {**params, "row": 0}),
+    ):
+        response = client.get(f"/api/playground/stored/edited/{route}", params=query)
         assert response.status_code == 500
         assert "import it again" in response.json()["detail"]
