@@ -241,6 +241,98 @@
   cursor: default;
 }
 
-.ask .note {
+.ask p {
   margin: 0;
+}
+
+.ask a {
+  color: var(--accent);
+}
+
+/* --- the texts behind a search ----------------------------------------------------------- */
+
+.miss-sentence {
+  margin: 4px 0 14px;
+  font-size: 16px;
+}
+
+.miss-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 16px 32px;
+}
+
+.miss-lists h4 {
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.texts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.texts li {
+  border-top: 1px solid var(--line);
+  border-left: 2px solid transparent;
+}
+
+.texts li[data-kind="lost"] {
+  border-left-color: var(--missed);
+  background: color-mix(in srgb, var(--missed) 7%, transparent);
+}
+
+.texts li[data-kind="approx-only"] {
+  border-left-color: var(--approx-only);
+  background: color-mix(in srgb, var(--approx-only) 6%, transparent);
+}
+
+.texts summary {
+  display: grid;
+  grid-template-columns: 22px 92px 36px minmax(0, 1fr);
+  gap: 0 8px;
+  align-items: baseline;
+  padding: 7px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.texts-rank,
+.texts-score {
+  font: 11.5px var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink-2);
+}
+
+.texts-body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.texts details[open] .texts-body {
+  display: block;
+  white-space: pre-wrap;
+}
+
+.miss-cost > .note {
+  margin: 12px 0 0;
+}
+
+@media (max-width: 760px) {
+  .texts summary {
+    grid-template-columns: 22px 92px 1fr;
+  }
+
+  .texts-body {
+    grid-column: 1 / -1;
+  }
 }

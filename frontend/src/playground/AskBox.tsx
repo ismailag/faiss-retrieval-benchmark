@@ -14,11 +14,14 @@ const STATUS: Record<AskState, string> = {
 export function AskBox({
   asked,
   state,
+  outcome,
   onAsk,
 }: {
   /** The question on screen; null while the query is a spot on the map. */
   asked: string | null;
   state: AskState;
+  /** What the approximate search lost for this question, in one line. */
+  outcome?: string;
   onAsk: (question: string) => void;
 }) {
   const [draft, setDraft] = useState(asked ?? "");
@@ -45,9 +48,14 @@ export function AskBox({
           Ask
         </button>
       </div>
-      <p className="note" role="status">
-        {STATUS[state]}
-      </p>
+      <div role="status">
+        {state === "answered" && outcome && (
+          <p>
+            {outcome} <a href="#texts">Read the texts</a>
+          </p>
+        )}
+        <p className="note">{STATUS[state]}</p>
+      </div>
     </form>
   );
 }

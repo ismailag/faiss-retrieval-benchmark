@@ -12,6 +12,7 @@ import {
 import { useRequest } from "../useRequest";
 import { AskBox, type AskState } from "./AskBox";
 import { Controls, type Dimension, type Params, consistent, paramsFrom } from "./Controls";
+import { MissCost, missSentence } from "./MissCost";
 import { MetricsBar, NeighborTable } from "./Results";
 import { NoProjection, ProjectionMode, type ProjectionSettings, START_SETTINGS } from "./projection/ProjectionMode";
 import { Legend } from "./space/Legend";
@@ -242,7 +243,13 @@ export function Playground({ config }: { config: ConfigResponse }) {
         />
       )}
       {!projecting && stored?.can_ask && (
-        <AskBox key={stored.name} asked={asked} state={askState} onAsk={(question) => setStart({ question })} />
+        <AskBox
+          key={stored.name}
+          asked={asked}
+          state={askState}
+          outcome={result && missSentence(result)}
+          onAsk={(question) => setStart({ question })}
+        />
       )}
       {!projecting && !shown && !error && <SpaceSkeleton message={loadingMessage(stored?.name)} />}
       {!projecting && shown && (
@@ -300,6 +307,13 @@ export function Playground({ config }: { config: ConfigResponse }) {
         projection={projecting}
       />
       {!projecting && result && <MetricsBar result={result} loading={search.loading || points.loading} />}
+      {!projecting && result && stored && (
+        <MissCost
+          result={result}
+          loading={search.loading || points.loading}
+          embedFrom={stored.can_ask ? undefined : stored.name}
+        />
+      )}
       {!projecting && result && <NeighborTable result={result} />}
     </div>
   );

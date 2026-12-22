@@ -2,7 +2,7 @@ import type { SearchResponse } from "../api";
 
 const micro = (v: number) => (v < 100 ? v.toFixed(1) : v.toFixed(0));
 
-const INDEX = {
+export const INDEX = {
   hnsw: { name: "HNSW", faiss: "IndexHNSWFlat" },
   ivf: { name: "IVF", faiss: "IndexIVFFlat" },
 } as const;

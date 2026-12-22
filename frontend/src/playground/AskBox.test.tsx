@@ -22,6 +22,17 @@ describe("AskBox", () => {
     expect(box(null, "idle")).not.toContain("about where your question lies");
   });
 
+  it("gives the outcome of an answered question, with a link to the texts", () => {
+    const answered = renderToStaticMarkup(
+      <AskBox asked="Who?" state="answered" outcome="HNSW lost 1 of 3 texts." onAsk={() => {}} />,
+    );
+    expect(answered).toContain('HNSW lost 1 of 3 texts. <a href="#texts">Read the texts</a>');
+    const searching = renderToStaticMarkup(
+      <AskBox asked="Who?" state="searching" outcome="HNSW lost 1 of 3 texts." onAsk={() => {}} />,
+    );
+    expect(searching).not.toContain("HNSW lost");
+  });
+
   it("says why the first question is slow", () => {
     expect(box("Who?", "searching")).toContain("loads the model");
   });
