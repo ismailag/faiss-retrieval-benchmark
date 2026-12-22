@@ -318,3 +318,130 @@
   position: absolute;
   transform: translateX(-50%);
 }
+
+.timeline-own {
+  stroke: var(--query);
+  opacity: 0.8;
+}
+
+.timeline-key i.timeline-key-own {
+  border-top-color: var(--query);
+}
+
+/* --- the inspector ------------------------------------------------------------------------- */
+
+.inspector {
+  position: absolute;
+  top: 52px;
+  right: 14px;
+  z-index: 2;
+  width: 268px;
+  max-height: calc(100% - 68px);
+  overflow-y: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  backdrop-filter: blur(6px);
+  scrollbar-width: thin;
+}
+
+.inspector header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.inspector h3 {
+  margin: 0;
+  font: 13px var(--mono);
+}
+
+.inspector header button {
+  border: none;
+  background: none;
+  color: var(--ink-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.inspector-recall {
+  display: grid;
+  grid-template-columns: 10px 1fr;
+  align-items: center;
+  column-gap: 10px;
+  margin: 6px 0 4px;
+  font-size: 24px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.inspector-recall i {
+  grid-row: 1 / span 2;
+  width: 10px;
+  height: 36px;
+  border-radius: 3px;
+  background-size: 100000% 100%;
+}
+
+.inspector-recall small {
+  grid-column: 2;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.inspector section {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.inspector section > small {
+  display: block;
+  padding-left: 30px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.inspector-group {
+  padding: 2px 6px 2px 4px;
+}
+
+.inspector table {
+  width: 100%;
+  margin-top: 4px;
+  border-collapse: collapse;
+  font: 11px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.inspector th {
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+.inspector th,
+.inspector td {
+  padding: 1px 4px;
+  text-align: right;
+}
+
+.inspector td button {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  .inspector {
+    position: relative;
+    inset: auto;
+    width: auto;
+    max-height: 320px;
+    margin: 10px;
+  }
+}

@@ -1,8 +1,8 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { SpacePoints } from "../space/encoding";
-import { Axes, ResetIcon } from "../space/parts";
+import { Axes, FocusIcon, ResetIcon } from "../space/parts";
 import type { KeptCamera, ViewElements } from "../space/stage";
-import { ProjectionEngine } from "./engine";
+import { ProjectionEngine, type Selection } from "./engine";
 
 /**
  * One full-width view of a map, colored by score. Loaded with three.js the first time the
@@ -19,6 +19,12 @@ export interface ProjectionSpaceProps {
   scores: Float32Array | null;
   /** The tooltip of a dot. */
   describe: (row: number) => string[];
+  /** The dot to mark, with its neighbors. */
+  selection: Selection | null;
+  /** The reader clicked a dot, or (null) empty space or Escape. */
+  onSelect: (row: number | null) => void;
+  /** Over the view, on the right: the selected vector. */
+  inspector: ReactNode;
   /** Over the view: the numbers of the whole map. */
   headline: ReactNode;
   footer: ReactNode;
@@ -33,6 +39,9 @@ export default function ProjectionSpace({
   camera,
   scores,
   describe,
+  selection,
+  onSelect,
+  inspector,
   headline,
   footer,
   redrawing,
@@ -40,8 +49,8 @@ export default function ProjectionSpace({
   const stage = useRef<HTMLDivElement | null>(null);
   const parts = useRef<Partial<ViewElements>>({});
   const engine = useRef<ProjectionEngine | null>(null);
-  const latest = useRef({ map, describe });
-  latest.current = { map, describe };
+  const latest = useRef({ map, describe, onSelect });
+  latest.current = { map, describe, onSelect };
   const [failure, setFailure] = useState<"webgl" | "lost" | null>(null);
 
   useEffect(() => {
@@ -57,6 +66,7 @@ export default function ProjectionSpace({
           dim,
           camera: kept?.map === latest.current.map ? kept.camera : undefined,
           describe: (row) => latest.current.describe(row),
+          onSelect: (row) => latest.current.onSelect(row),
           onLost: () => setFailure("lost"),
         },
       );
@@ -76,6 +86,7 @@ export default function ProjectionSpace({
 
   useEffect(() => engine.current?.setPoints(points), [points]);
   useEffect(() => engine.current?.setScores(scores), [points, scores]);
+  useEffect(() => engine.current?.setSelection(selection), [points, selection]);
 
   if (failure) {
     return (
@@ -103,7 +114,7 @@ export default function ProjectionSpace({
           tabIndex={0}
           role="application"
           aria-roledescription={`${dim}-D scatter plot`}
-          aria-label={`Map colored by neighborhood recall. ${dim === 3 ? "Drag to rotate" : "Drag to pan"}, scroll to zoom. R resets the view.`}
+          aria-label={`Map colored by neighborhood recall. ${dim === 3 ? "Drag to rotate" : "Drag to pan"}, scroll to zoom, click a dot to inspect it. F focuses on it, Escape clears it, R resets the view.`}
         >
           {/* The map's axes have no units, so their labels stay hidden (space.css). */}
           <div
@@ -128,11 +139,18 @@ export default function ProjectionSpace({
         </div>
         <div className="projection-headline">{headline}</div>
         <div className="space-tools projection-tools">
+          {selection && (
+            <button type="button" onClick={() => engine.current?.focus()} title="Center on the selected vector (F)">
+              <FocusIcon />
+              Focus vector
+            </button>
+          )}
           <button type="button" onClick={() => engine.current?.reset()} title="Back to the starting view (R)">
             <ResetIcon />
             Reset view
           </button>
         </div>
+        {inspector}
       </div>
       <footer className="space-foot">{footer}</footer>
     </section>

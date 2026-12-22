@@ -33,13 +33,17 @@ export function rgb(hex: string): Rgb {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
-const SHAPE: Record<Shape | "hover", number> = {
+/** Every shape a mark can have: a result's shapes, the hover ring and a hollow diamond. */
+export type MarkShape = Shape | "hover" | "diamondOutline";
+
+const SHAPE: Record<MarkShape, number> = {
   disc: 0,
   ring: 1,
   diamond: 2,
   square: 3,
   squareOutline: 4,
   hover: 5,
+  diamondOutline: 6,
 };
 
 function material(
@@ -205,7 +209,7 @@ export class AuroraCloud {
 export interface MarkItem {
   position: Vec3;
   color: string;
-  shape: Shape | "hover";
+  shape: MarkShape;
   alpha: number;
   /** Sprite size in CSS pixels. */
   size: number;

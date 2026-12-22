@@ -1,0 +1,129 @@
+import type { ReactNode } from "react";
+import { auroraGradient, palette } from "../../theme";
+import { percent } from "./ScaleLegend";
+import type { Group, Neighbor } from "./scores";
+
+/**
+ * One vector: how much of its neighborhood the map keeps at k, and which neighbors it keeps, draws
+ * too far away, or wrongly draws near. The icons are the marks the view draws.
+ */
+
+const GROUPS: { group: Group; name: string; about: (dim: number) => string; icon: ReactNode }[] = [
+  {
+    group: "preserved",
+    name: "Preserved",
+    about: (dim) => `near in ${dim}-D and on the map`,
+    icon: <circle cx={8} cy={8} r={4.8} fill="none" stroke={palette.ink} strokeWidth={1} />,
+  },
+  {
+    group: "displaced",
+    name: "Displaced",
+    about: (dim) => `near in ${dim}-D, drawn farther away`,
+    icon: <circle cx={8} cy={8} r={4.2} fill="none" stroke={palette.missed} strokeWidth={2} />,
+  },
+  {
+    group: "false",
+    name: "False",
+    about: (dim) => `near on the map, farther in ${dim}-D`,
+    icon: (
+      <rect x={4.4} y={4.4} width={7.2} height={7.2} transform="rotate(45 8 8)" fill="none" stroke={palette.approxOnly} strokeWidth={1.5} />
+    ),
+  },
+];
+
+const count = (n: number) => n.toLocaleString("en-US");
+
+export function Inspector({
+  row,
+  k,
+  recall,
+  datasetDim,
+  neighbors,
+  error,
+  hidden,
+  onToggle,
+  onSelect,
+}: {
+  row: number;
+  k: number;
+  /** The vector's own recall@k, never smoothed. */
+  recall: number;
+  datasetDim: number;
+  /** Missing until the server has answered. */
+  neighbors: readonly Neighbor[] | undefined;
+  error: string | undefined;
+  hidden: ReadonlySet<Group>;
+  onToggle: (group: Group) => void;
+  /** Inspect another vector, or none. */
+  onSelect: (row: number | null) => void;
+}) {
+  return (
+    <aside className="inspector" aria-label={`Vector ${row}`}>
+      <header>
+        <h3>id {row}</h3>
+        <button type="button" onClick={() => onSelect(null)} aria-label="Close" title="Close (Escape)">
+          ×
+        </button>
+      </header>
+      <p className="inspector-recall">
+        {/* A slice of the scale, so the chip has exactly the color of the vector's raw score. */}
+        <i style={{ backgroundImage: auroraGradient, backgroundPosition: `${recall * 100}% 0` }} />
+        {percent(recall)}
+        <small>
+          recall@{k} · keeps {Math.round(recall * k)} of {k}
+        </small>
+      </p>
+      {error && !neighbors && <p className="note">The neighbors could not be loaded: {error}</p>}
+      {!error && !neighbors && <p className="note">Loading the neighbors…</p>}
+      {neighbors &&
+        GROUPS.map(({ group, name, about, icon }) => {
+          const members = neighbors.filter((n) => n.group === group);
+          const shown = !hidden.has(group);
+          return (
+            <section key={group}>
+              <button
+                type="button"
+                className="legend-item inspector-group"
+                aria-pressed={shown}
+                title={`${shown ? "Hide" : "Show"} on the map`}
+                onClick={() => onToggle(group)}
+              >
+                <svg className="legend-icon" viewBox="0 0 16 16" aria-hidden="true">
+                  {icon}
+                </svg>
+                <span>{name}</span>
+                <span className="legend-count">{members.length}</span>
+              </button>
+              <small>{about(datasetDim)}</small>
+              {shown && members.length > 0 && (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>id</th>
+                      <th title={`Rank among the vectors, in ${datasetDim}-D`}>true rank</th>
+                      <th title="Rank among the dots">map rank</th>
+                      <th title={`Cosine similarity in ${datasetDim}-D`}>cosine</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {members.map((n) => (
+                      <tr key={n.id}>
+                        <td>
+                          <button type="button" onClick={() => onSelect(n.id)} title="Inspect this vector">
+                            {n.id}
+                          </button>
+                        </td>
+                        <td>{count(n.spaceRank)}</td>
+                        <td>{count(n.mapRank)}</td>
+                        <td>{n.similarity.toFixed(2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          );
+        })}
+    </aside>
+  );
+}

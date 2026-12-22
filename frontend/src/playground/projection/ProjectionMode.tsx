@@ -3,9 +3,10 @@ import { type StoredDataset, type StoredPointsResponse, type StoredViewParams, a
 import { useRequest } from "../../useRequest";
 import { SpaceSkeleton } from "../space/SpaceSkeleton";
 import type { KeptCamera } from "../space/stage";
+import { Inspector } from "./Inspector";
 import { KTimeline, PLAY_STEP_MS } from "./KTimeline";
 import { ScaleLegend, percent } from "./ScaleLegend";
-import { type Scores, chance, decodeScores, distribution, kStops, recallAt, smooth, stopIndex } from "./scores";
+import { type Group, type Scores, chance, decodeScores, distribution, kStops, neighborsAt, recallAt, smooth, stopIndex } from "./scores";
 
 const ProjectionSpace = lazy(() => import("./ProjectionSpace"));
 
@@ -16,9 +17,16 @@ export interface ProjectionSettings {
   k: number;
   /** Smooth the colors over nearby dots; the numbers stay raw. */
   smoothed: boolean;
+  /** The inspected vector of the map with this key; on any other map the row means nothing. */
+  selected: { map: string; row: number } | null;
 }
 
-export const START_SETTINGS: ProjectionSettings = { k: 10, smoothed: false };
+export const START_SETTINGS: ProjectionSettings = { k: 10, smoothed: false, selected: null };
+
+/** The inspected row on the map with this key, or null. */
+export function selectedRow(settings: ProjectionSettings, map: string): number | null {
+  return settings.selected?.map === map ? settings.selected.row : null;
+}
 
 const count = (n: number) => n.toLocaleString("en-US");
 
@@ -124,6 +132,24 @@ export function ProjectionMode({
     () => (scores && raw && settings.smoothed ? smooth(scores, raw) : raw),
     [scores, raw, settings.smoothed],
   );
+  const row = selectedRow(settings, mapKey);
+  const nearKey = `${mapKey}#${row}`;
+  const near = useRequest(
+    scores && !redrawing && row !== null ? nearKey : null,
+    (signal) => api.storedNeighborhood(dataset, view, row ?? 0, signal),
+    0,
+  );
+  const neighborhood = row !== null && near.dataKey === nearKey ? near.data : undefined;
+  const neighbors = useMemo(() => (neighborhood ? neighborsAt(neighborhood, k) : undefined), [neighborhood, k]);
+  const [hidden, setHidden] = useState<ReadonlySet<Group>>(() => new Set());
+  const selection = useMemo(
+    () => (row === null ? null : { row, k, neighbors: (neighbors ?? []).filter((n) => !hidden.has(n.group)) }),
+    [row, k, neighbors, hidden],
+  );
+  const select = (chosen: number | null) => {
+    if (redrawing) return;
+    onSettings({ ...settings, selected: chosen === null ? null : { map: mapKey, row: chosen } });
+  };
   const spread = useMemo(() => (scores ? distribution(scores, k) : undefined), [scores, k]);
 
   // Playing moves k one stop at a time and ends on the last one.
@@ -164,6 +190,28 @@ export function ProjectionMode({
           camera={camera}
           scores={colors}
           describe={describe}
+          selection={selection}
+          onSelect={select}
+          inspector={
+            row !== null &&
+            raw && (
+              <Inspector
+                row={row}
+                k={k}
+                recall={raw[row] ?? Number.NaN}
+                datasetDim={map.dataset_dim}
+                neighbors={neighbors}
+                error={near.error}
+                hidden={hidden}
+                onToggle={(group) => {
+                  const next = new Set(hidden);
+                  if (!next.delete(group)) next.add(group);
+                  setHidden(next);
+                }}
+                onSelect={select}
+              />
+            )
+          }
           redrawing={redrawing ? `Drawing the new t-SNE map of ${dataset}…` : undefined}
           headline={
             scores ? (
@@ -187,6 +235,7 @@ export function ProjectionMode({
                       setPlaying(false);
                       onSettings({ ...settings, k: chosen });
                     }}
+                    selected={row ?? undefined}
                     playing={playing}
                     onPlay={play}
                   />
@@ -208,7 +257,7 @@ export function ProjectionMode({
               </p>
               <p className="space-hint">
                 {dim === 3 ? "Drag to rotate · scroll to zoom · right-drag to pan" : "Drag to pan · scroll to zoom"} ·
-                hover a dot for its recall · R resets the view
+                click a dot to inspect it · Escape clears it · R resets the view
               </p>
             </>
           }

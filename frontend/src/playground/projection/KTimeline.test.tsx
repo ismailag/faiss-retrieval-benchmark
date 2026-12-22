@@ -43,6 +43,25 @@ describe("k timeline", () => {
     expect(html).toMatch(/type="range"[^>]*max="3"[^>]*value="3"/);
   });
 
+  it("draws the selected vector's own recall next to the mean", () => {
+    const kept = new Uint8Array(101 * 4);
+    kept.set([1, 2, 2, 3], 7 * 4);
+    const html = renderToStaticMarkup(
+      <KTimeline
+        scores={{ ...SCORES, kept }}
+        stops={kStops(4)}
+        stop={3}
+        onK={() => {}}
+        selected={7}
+        playing={false}
+        onPlay={() => {}}
+      />,
+    );
+    expect(html).toContain('class="timeline-own"');
+    expect(html.replace(/<[^>]+>/g, "")).toContain("id 7 75.0%");
+    expect(timeline(3)).not.toContain("timeline-own");
+  });
+
   it("offers pause while it plays, and play otherwise", () => {
     expect(timeline(0, true)).toContain('aria-label="Pause"');
     expect(timeline(0, false)).toContain('aria-label="Play through k"');

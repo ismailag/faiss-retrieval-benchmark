@@ -108,7 +108,7 @@ void main() {
 
 /**
  * Result marks, one sprite each: 0 disc, 1 ring, 2 diamond, 3 square, 4 square outline,
- * 5 hover ring. Each shape gets a thin dark outline, so it reads over a bright cluster, and a
+ * 5 hover ring, 6 diamond outline. Each shape gets a thin dark outline, so it reads over a bright cluster, and a
  * faint glow in its own color.
  */
 export const markVertex = /* glsl */ `
@@ -144,14 +144,15 @@ float shapeDistance(vec2 p, float shape) {
   if (shape < 2.5) return (abs(p.x) + abs(p.y) - 0.42) * 0.7071;
   if (shape < 3.5) return max(abs(p.x), abs(p.y)) - 0.22;
   if (shape < 4.5) return abs(max(abs(p.x), abs(p.y)) - 0.22) - 0.05;
-  return abs(length(p) - 0.56) - 0.035;
+  if (shape < 5.5) return abs(length(p) - 0.56) - 0.035;
+  return abs((abs(p.x) + abs(p.y) - 0.52) * 0.7071) - 0.05;
 }
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   float aa = 2.0 / vSize;
   float d = shapeDistance(p, vShape);
   float body = 1.0 - smoothstep(-aa, aa, d);
-  float hover = step(4.5, vShape);
+  float hover = step(4.5, vShape) * (1.0 - step(5.5, vShape));
   float edge = 1.0 - smoothstep(-aa, aa, d - 0.09 * (1.0 - hover));
   float outline = max(edge - body, 0.0);
   float glow = (1.0 - smoothstep(0.0, 0.42, d)) * 0.16 * (1.0 - edge) * (1.0 - hover);

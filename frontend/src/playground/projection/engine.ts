@@ -1,28 +1,64 @@
 import type { BufferAttribute } from "three";
 import { palette } from "../../theme";
 import { type SpacePoints, type Vec3, vec3 } from "../space/encoding";
-import { AuroraCloud, MarkLayer, type ViewScale } from "../space/layers";
-import { Blend } from "../space/motion";
+import { AuroraCloud, LineLayer, type MarkItem, MarkLayer, QueryLayer, type ViewScale } from "../space/layers";
+import { Blend, Fader } from "../space/motion";
 import { nearestIndex } from "../space/picking";
 import { Stage, type StageOptions, type StageView, type ViewElements, createRig } from "../space/stage";
 
+import type { Group, Neighbor } from "./scores";
+
 /**
- * The projection view: one stage (`space/stage.ts`) with every dot of a map colored by its score.
- * New scores move the colors, never the dots.
+ * The projection view: one stage (`space/stage.ts`) with every dot of a map colored by its score,
+ * and one selected dot with lines to its neighbors. New scores move the colors, never the dots.
  */
 
 const PICK_RADIUS_PX = 10;
 /** How long the colors take to reach new scores. */
 const RECOLOR_MS = 420;
+/** Neighbors come and go faster than one step of playing k (KTimeline). */
+const NEIGHBOR_MS = 200;
+const DRAG_TOLERANCE_PX = 4;
+
+/** Outlines, so the dot's own color stays visible inside; each group has its own shape. */
+export const GROUP_STYLE: Record<Group, { color: string; shape: MarkItem["shape"]; size: number }> = {
+  preserved: { color: palette.ink, shape: "hover", size: 17 },
+  displaced: { color: palette.missed, shape: "ring", size: 28 },
+  false: { color: palette.approxOnly, shape: "diamondOutline", size: 24 },
+};
+
+/** How strongly k neighbors are drawn: many lines fade, so they never cover the colors. */
+export function neighborAlpha(k: number): { mark: number; line: number } {
+  const share = Math.min(1, 10 / Math.max(1, k));
+  return { mark: 0.95 * share ** 0.25, line: 0.5 * share ** 0.5 };
+}
+
+export interface Selection {
+  row: number;
+  /** Empty until the server has answered. */
+  neighbors: readonly Neighbor[];
+  k: number;
+}
 
 export interface ProjectionEngineOptions extends StageOptions {
   /** The tooltip of a dot. */
   describe: (row: number) => string[];
+  /** The reader clicked a dot, or (null) empty space or Escape. */
+  onSelect: (row: number | null) => void;
+}
+
+interface NeighborEntry {
+  key: string;
+  to: Vec3;
+  group: Group;
 }
 
 interface View extends StageView {
   cloud: AuroraCloud | null;
   hover: MarkLayer;
+  marks: MarkLayer;
+  links: LineLayer;
+  halo: QueryLayer;
 }
 
 export class ProjectionEngine extends Stage<View> {
@@ -30,6 +66,10 @@ export class ProjectionEngine extends Stage<View> {
   /** The colors moved on the last frame: draw their end state once more. */
   private recoloring = false;
   private hovered = -1;
+  private pressed: { x: number; y: number } | null = null;
+  private selection: Selection | null = null;
+  private neighbors = new Fader<NeighborEntry>(NEIGHBOR_MS);
+  private neighborsDirty = false;
 
   constructor(
     stage: HTMLElement,
@@ -41,8 +81,21 @@ export class ProjectionEngine extends Stage<View> {
   }
 
   private createView(els: ViewElements, rig: (typeof this.rigs)[number]): View {
-    const view: View = { ...this.createStageView(els, rig), cloud: null, hover: new MarkLayer(7) };
-    view.scene.add(view.hover.object);
+    const view: View = {
+      ...this.createStageView(els, rig),
+      cloud: null,
+      hover: new MarkLayer(7),
+      marks: new MarkLayer(5),
+      links: new LineLayer(4),
+      halo: new QueryLayer("halo"),
+    };
+    view.scene.add(view.halo.object, view.links.object, view.marks.object, view.hover.object);
+    this.listen(els.root, "pointerdown", (event) => {
+      this.active = view;
+      this.finishGlide(view.rig);
+      this.pressed = event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
+    });
+    this.listen(els.root, "pointerup", (event) => this.onUp(view, event));
     this.listen(els.root, "pointermove", (event) => {
       const [x, y] = this.local(view, event);
       // No hover while a button is down: the view is rotating or panning.
@@ -78,10 +131,55 @@ export class ProjectionEngine extends Stage<View> {
     this.dirty = true;
   }
 
+  /** Draw a selected dot and its neighbors at k; null for none. */
+  setSelection(selection: Selection | null): void {
+    const now = performance.now();
+    const moved = selection?.row !== this.selection?.row;
+    this.selection = selection;
+    const entries = (selection?.neighbors ?? []).map((n) => ({
+      key: `${n.group}:${n.id}`,
+      to: vec3(this.points?.points[n.id]),
+      group: n.group,
+    }));
+    // The lines start at the selected dot, so another selection replaces them at once.
+    this.neighbors.set(entries, now, this.reduced || moved);
+    this.neighborsDirty = true;
+    this.dirty = true;
+  }
+
+  private get selectedAt(): Vec3 | null {
+    const point = this.selection && this.points?.points[this.selection.row];
+    return point ? vec3(point) : null;
+  }
+
+  /** Center on the selected dot and frame its k nearest dots. */
+  focus(): void {
+    const at = this.selectedAt;
+    if (!at) return;
+    let radius = 0;
+    for (const n of this.selection?.neighbors ?? []) {
+      if (n.group === "displaced") continue;
+      const p = vec3(this.points?.points[n.id]);
+      radius = Math.max(radius, Math.hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]));
+    }
+    this.focusOn(at, radius);
+  }
+
   // --- input --------------------------------------------------------------------------------
 
   private onKey(event: KeyboardEvent): void {
     if (event.key === "r" || event.key === "R") this.reset();
+    if (event.key === "f" || event.key === "F") this.focus();
+    if (event.key === "Escape") this.options.onSelect(null);
+  }
+
+  private onUp(view: View, event: PointerEvent): void {
+    const pressed = this.pressed;
+    this.pressed = null;
+    // A drag rotates or pans the view; only a click without movement selects.
+    if (!pressed || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > DRAG_TOLERANCE_PX) return;
+    const row = this.dotAt(view, ...this.local(view, event));
+    this.options.onSelect(row >= 0 ? row : null);
   }
 
   /** The dot under the pointer, or -1. */
@@ -96,7 +194,37 @@ export class ProjectionEngine extends Stage<View> {
     const busy = this.blend.busy(now);
     const redraw = busy || this.recoloring;
     this.recoloring = busy;
-    return redraw;
+    return this.drawNeighbors(now) || redraw;
+  }
+
+  /** Rewrite the neighbors' marks and lines while they change; true if it did. */
+  private drawNeighbors(now: number): boolean {
+    if (!this.neighborsDirty) return false;
+    // After the last step of a transition, its end state is still drawn once.
+    this.neighborsDirty = this.neighbors.busy(now);
+    const from = this.selectedAt;
+    const shown = from ? this.neighbors.frame(now) : [];
+    const strength = neighborAlpha(this.selection?.k ?? 1);
+    for (const view of this.views) {
+      const marks: MarkItem[] = shown.map(({ item, alpha }) => ({
+        ...GROUP_STYLE[item.group],
+        position: item.to,
+        alpha: alpha * strength.mark,
+      }));
+      if (from) marks.push({ position: from, color: palette.query, shape: "hover", alpha: 1, size: 28 });
+      view.marks.set(marks);
+      view.links.set(
+        from
+          ? shown.map(({ item, alpha }) => ({
+              from,
+              to: item.to,
+              color: GROUP_STYLE[item.group].color,
+              alpha: [alpha * strength.line * 0.4, alpha * strength.line] as [number, number],
+            }))
+          : [],
+      );
+    }
+    return true;
   }
 
   protected updateHover(): void {
@@ -118,11 +246,14 @@ export class ProjectionEngine extends Stage<View> {
 
   protected prepare(view: View, scale: ViewScale, now: number): void {
     view.cloud?.setTime(now);
-    view.hover.setScale(scale);
+    for (const layer of [view.hover, view.marks, view.halo]) layer.setScale(scale);
+    view.halo.set(this.selectedAt, 0, 0);
   }
 
   override dispose(): void {
-    for (const view of this.views) view.hover.dispose();
+    for (const view of this.views) {
+      for (const layer of [view.hover, view.marks, view.links, view.halo]) layer.dispose();
+    }
     super.dispose();
   }
 }
