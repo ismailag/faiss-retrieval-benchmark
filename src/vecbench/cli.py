@@ -209,6 +209,10 @@ def _print_import_summary(manifest: Manifest) -> int:
         f"imported {manifest.name}: {manifest.n_base:,} base vectors, {manifest.n_queries:,} "
         f"queries, {manifest.dim}-d ({split}); SHA-256 {manifest.sha256}"
     )
+    if manifest.text is not None:
+        missing = manifest.text.missing
+        without = f"{missing:,} {'vector has' if missing == 1 else 'vectors have'} none"
+        print(f"text kept from the field {manifest.text.field!r} ({without})")
     return 0
 
 
@@ -250,6 +254,7 @@ def _import_qdrant(args: argparse.Namespace) -> int:
             url=args.url,
             collection=args.collection,
             vector_name=args.vector_name,
+            text_field=args.text_field,
             root=args.data_dir,
             name=args.name,
             n_queries=args.n_queries,
@@ -546,6 +551,11 @@ def _add_data_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPars
     qdrant.add_argument("--url", default="http://localhost:6333", help="Qdrant server URL")
     qdrant.add_argument(
         "--vector-name", help="the named vector to read, if the collection has several"
+    )
+    qdrant.add_argument(
+        "--text-field",
+        help="payload field that holds each point's text: also keep that text and the point id "
+        "in the stored dataset (default: no payload is read)",
     )
     _add_stored_dataset_args(qdrant, npy_only=False)
     qdrant.set_defaults(handler=_import_qdrant)

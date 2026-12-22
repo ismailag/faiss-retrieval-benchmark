@@ -13,7 +13,7 @@ from qdrant_client.http.exceptions import UnexpectedResponse
 
 from vecbench.databases import import_qdrant, import_s3vectors
 from vecbench.sources import SourceError, held_out_split
-from vecbench.store import Source, load_dataset
+from vecbench.store import Source, load_dataset, read_passages
 
 
 def _rows(n: int, dim: int = 4) -> np.ndarray:
@@ -170,7 +170,13 @@ def test_s3vectors_notes_an_index_that_is_not_cosine(tmp_path: Path) -> None:
 QDRANT_URL = "http://qdrant.example:6333"
 
 
-def _qdrant(rows: np.ndarray, ids: list[int | str], *, named: dict[str, int] | None = None) -> Any:
+def _qdrant(
+    rows: np.ndarray,
+    ids: list[int | str],
+    *,
+    named: dict[str, int] | None = None,
+    payloads: list[dict[str, Any]] | None = None,
+) -> Any:
     """An in-memory Qdrant client with collection "docs". DOT distance stores the vectors as
     given; COSINE would store them normalized."""
     client = QdrantClient(":memory:")
@@ -188,7 +194,10 @@ def _qdrant(rows: np.ndarray, ids: list[int | str], *, named: dict[str, int] | N
     client.create_collection("docs", vectors_config=config)
     client.upsert(
         "docs",
-        points=[models.PointStruct(id=i, vector=v) for i, v in zip(ids, vectors, strict=True)],
+        points=[
+            models.PointStruct(id=i, vector=v, payload=p)
+            for i, v, p in zip(ids, vectors, payloads or [{} for _ in ids], strict=True)
+        ],
     )
     return client
 
@@ -282,6 +291,53 @@ def test_qdrant_rejects_a_wrong_vector_name(
 
     with pytest.raises(SourceError, match=message):
         _import_q(client, tmp_path, vector_name=vector_name)
+
+
+def test_qdrant_text_follows_its_vector_through_the_sort_and_the_split(tmp_path: Path) -> None:
+    rows = _rows(30)
+    shuffled = [int(i) for i in np.random.default_rng(0).permutation(30)]
+    payloads = [{} if i == 3 else {"body": f"text {i}", "secret": "s3cret"} for i in shuffled]
+    client = _qdrant(rows[shuffled], list(shuffled), payloads=payloads)
+
+    manifest = _import_q(client, tmp_path, text_field="body")
+
+    assert (manifest.text.field, manifest.text.missing) == ("body", 1)
+    stored = load_dataset(tmp_path, "q")
+    passages = read_passages(tmp_path, "q", range(30))
+    assert passages is not None
+    for vector, passage in zip([*stored.base, *stored.queries], passages, strict=True):
+        assert np.array_equal(vector, rows[int(passage.id)])
+        assert passage.text == (None if passage.id == 3 else f"text {passage.id}")
+    # Only the chosen field is kept.
+    assert "s3cret" not in (tmp_path / "q" / "text.jsonl").read_text()
+
+
+def test_qdrant_reads_no_payload_without_a_text_field(tmp_path: Path) -> None:
+    client = _qdrant(_rows(10), list(range(10)), payloads=[{"body": "private"}] * 10)
+
+    manifest = _import_q(client, tmp_path)
+
+    assert manifest.text is None
+    assert not (tmp_path / "q" / "text.jsonl").exists()
+
+
+def test_qdrant_text_field_that_no_point_has_names_the_fields_there_are(tmp_path: Path) -> None:
+    client = _qdrant(_rows(10), list(range(10)), payloads=[{"title": "a", "body": "b"}] * 10)
+
+    with pytest.raises(SourceError, match=r"no point .* 'text'.*the first point has: body, title"):
+        _import_q(client, tmp_path, text_field="text")
+
+    assert not (tmp_path / "q").exists()
+
+
+def test_qdrant_text_field_must_hold_text(tmp_path: Path) -> None:
+    payloads: list[dict[str, Any]] = [{"body": "ok"}] * 9 + [{"body": ["s3cret"]}]
+    client = _qdrant(_rows(10), list(range(10)), payloads=payloads)
+
+    with pytest.raises(SourceError, match=r"point 9: .*'body' holds a list, not text") as error:
+        _import_q(client, tmp_path, text_field="body")
+
+    assert "s3cret" not in str(error.value)
 
 
 @pytest.mark.parametrize("vectors", [None, {}], ids=["none", "empty"])

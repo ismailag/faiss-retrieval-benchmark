@@ -9,7 +9,7 @@ vector databases (Amazon S3 Vectors, Qdrant) are in ``vecbench.databases``.
 import hashlib
 import os
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,7 +21,7 @@ from numpy.typing import NDArray
 from vecbench.files import CHUNK_BYTES, sha256_of
 from vecbench.metrics import recall_at_k
 from vecbench.search import Metric, build_index, make_searcher, prepare
-from vecbench.store import Manifest, Source, write_dataset
+from vecbench.store import Manifest, Passage, Source, SourceText, write_dataset
 
 DOWNLOAD_TIMEOUT_S = 60
 """Per read: a stalled connection fails instead of hanging."""
@@ -166,6 +166,18 @@ def _ground_truth_agreement(data: AnnBenchmarksData) -> float:
     return agreement
 
 
+def _held_out_rows(n: int, n_queries: int, *, seed: int) -> NDArray[np.bool_]:
+    """Which of ``n`` rows are held out: ``n_queries`` of them, drawn at random with ``seed``."""
+    if not 1 <= n_queries < n:
+        raise ValueError(
+            f"n_queries must be between 1 and {n - 1} (the source holds {n} vectors), "
+            f"got {n_queries}"
+        )
+    held_out = np.zeros(n, dtype=bool)
+    held_out[np.random.default_rng(seed).choice(n, size=n_queries, replace=False)] = True
+    return held_out
+
+
 def held_out_split(
     vectors: NDArray[Any], n_queries: int, *, seed: int
 ) -> tuple[NDArray[Any], NDArray[Any]]:
@@ -176,24 +188,44 @@ def held_out_split(
     """
     if vectors.ndim != 2:
         raise ValueError(f"vectors must be a 2-D array, got {vectors.ndim}-D")
-    n = len(vectors)
-    if not 1 <= n_queries < n:
-        raise ValueError(
-            f"n_queries must be between 1 and {n - 1} (the source holds {n} vectors), "
-            f"got {n_queries}"
-        )
-    held_out = np.zeros(n, dtype=bool)
-    held_out[np.random.default_rng(seed).choice(n, size=n_queries, replace=False)] = True
+    held_out = _held_out_rows(len(vectors), n_queries, seed=seed)
     return vectors[~held_out], vectors[held_out]
 
 
 def write_held_out(
-    vectors: NDArray[Any], *, root: Path, name: str, n_queries: int, seed: int, source: Source
+    vectors: NDArray[Any],
+    *,
+    root: Path,
+    name: str,
+    n_queries: int,
+    seed: int,
+    source: Source,
+    text_field: str | None = None,
+    passages: Sequence[Passage] = (),
 ) -> Manifest:
-    """Hold out ``n_queries`` of ``vectors`` as queries and write the stored dataset."""
+    """Hold out ``n_queries`` of ``vectors`` as queries and write the stored dataset.
+
+    With ``text_field``, ``passages[i]`` is the text behind ``vectors[i]`` and stays with it.
+    """
     base, queries = held_out_split(vectors, n_queries, seed=seed)
+    text = None
+    if text_field is not None:
+        held_out = _held_out_rows(len(vectors), n_queries, seed=seed)
+        rows = list(zip(passages, held_out, strict=True))
+        text = SourceText(
+            field=text_field,
+            base=[passage for passage, held in rows if not held],
+            queries=[passage for passage, held in rows if held],
+        )
     return write_dataset(
-        root, name, base, queries, source=source, query_split="held_out", split_seed=seed
+        root,
+        name,
+        base,
+        queries,
+        source=source,
+        query_split="held_out",
+        split_seed=seed,
+        text=text,
     )
 
 

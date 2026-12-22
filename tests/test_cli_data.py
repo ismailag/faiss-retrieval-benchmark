@@ -13,7 +13,7 @@ from vecbench.cli import main
 from vecbench.databases import import_qdrant, import_s3vectors
 from vecbench.datasets import make_dataset
 from vecbench.sources import ANN_BENCHMARKS, AnnBenchmarksFile
-from vecbench.store import load_dataset
+from vecbench.store import load_dataset, read_passages
 
 AnnFileWriter = Callable[..., AnnBenchmarksFile]
 """The ``ann_file`` fixture (tests/conftest.py)."""
@@ -216,6 +216,43 @@ def test_data_import_qdrant_through_the_cli(
     assert "uses Dot distance" in captured.err
     origin = load_dataset(tmp_path, "from-qdrant").manifest.source.origin
     assert origin == "http://localhost:6333/collections/docs"
+
+
+def test_data_import_qdrant_keeps_the_text_field(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = QdrantClient(":memory:")
+    client.create_collection(
+        "docs", vectors_config=models.VectorParams(size=3, distance=models.Distance.COSINE)
+    )
+    rows = np.random.default_rng(2).standard_normal((20, 3))
+    client.upsert(
+        "docs",
+        points=[
+            models.PointStruct(
+                id=i, vector=list(map(float, r)), payload={"body": f"text {i}"} if i else {}
+            )
+            for i, r in enumerate(rows)
+        ],
+    )
+    monkeypatch.setattr(
+        "vecbench.cli.import_qdrant", lambda **kwargs: import_qdrant(**kwargs, client=client)
+    )
+
+    code = main(
+        [
+            *("data", "import", "qdrant", "--collection", "docs", "--name", "with-text"),
+            *("--text-field", "body", "--n-queries", "4", "--data-dir", str(tmp_path)),
+        ]
+    )
+
+    assert code == 0
+    assert "text kept from the field 'body' (1 vector has none)" in capsys.readouterr().out
+    passages = read_passages(tmp_path, "with-text", range(20))
+    assert passages is not None
+    assert sorted(p.text or "" for p in passages) == sorted(
+        ["", *(f"text {i}" for i in range(1, 20))]
+    )
 
 
 def test_data_import_qdrant_takes_no_api_key_on_the_command_line(
