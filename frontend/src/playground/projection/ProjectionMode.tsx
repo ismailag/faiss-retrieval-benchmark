@@ -200,6 +200,7 @@ export function ProjectionMode({
                 k={k}
                 recall={raw[row] ?? Number.NaN}
                 datasetDim={map.dataset_dim}
+                passage={neighborhood?.passage}
                 neighbors={neighbors}
                 error={near.error}
                 hidden={hidden}

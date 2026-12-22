@@ -1,11 +1,13 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
+import type { Passage } from "../../api";
 import { auroraGradient, palette } from "../../theme";
 import { percent } from "./ScaleLegend";
 import type { Group, Neighbor } from "./scores";
 
 /**
  * One vector: how much of its neighborhood the map keeps at k, and which neighbors it keeps, draws
- * too far away, or wrongly draws near. The icons are the marks the view draws.
+ * too far away, or wrongly draws near. The icons are the marks the view draws. A dataset stored
+ * with text also shows what each vector is about.
  */
 
 const GROUPS: { group: Group; name: string; about: (dim: number) => string; icon: ReactNode }[] = [
@@ -38,6 +40,7 @@ export function Inspector({
   k,
   recall,
   datasetDim,
+  passage,
   neighbors,
   error,
   hidden,
@@ -49,6 +52,8 @@ export function Inspector({
   /** The vector's own recall@k, never smoothed. */
   recall: number;
   datasetDim: number;
+  /** The text behind the vector; null for a dataset stored without text. */
+  passage: Passage | null | undefined;
   /** Missing until the server has answered. */
   neighbors: readonly Neighbor[] | undefined;
   error: string | undefined;
@@ -73,6 +78,19 @@ export function Inspector({
           recall@{k} · keeps {Math.round(recall * k)} of {k}
         </small>
       </p>
+      {passage && (
+        <section>
+          <small>source id {passage.id}</small>
+          {passage.text ? (
+            // Scrollable with the keyboard too: a long text does not push the neighbors away.
+            <p className="inspector-text" tabIndex={0}>
+              {passage.text}
+            </p>
+          ) : (
+            <p className="note">This vector has no text in the source.</p>
+          )}
+        </section>
+      )}
       {error && !neighbors && <p className="note">The neighbors could not be loaded: {error}</p>}
       {!error && !neighbors && <p className="note">Loading the neighbors…</p>}
       {neighbors &&
@@ -107,16 +125,25 @@ export function Inspector({
                   </thead>
                   <tbody>
                     {members.map((n) => (
-                      <tr key={n.id}>
-                        <td>
-                          <button type="button" onClick={() => onSelect(n.id)} title="Inspect this vector">
-                            {n.id}
-                          </button>
-                        </td>
-                        <td>{count(n.spaceRank)}</td>
-                        <td>{count(n.mapRank)}</td>
-                        <td>{n.similarity.toFixed(2)}</td>
-                      </tr>
+                      <Fragment key={n.id}>
+                        <tr>
+                          <td>
+                            <button type="button" onClick={() => onSelect(n.id)} title="Inspect this vector">
+                              {n.id}
+                            </button>
+                          </td>
+                          <td>{count(n.spaceRank)}</td>
+                          <td>{count(n.mapRank)}</td>
+                          <td>{n.similarity.toFixed(2)}</td>
+                        </tr>
+                        {n.excerpt && (
+                          <tr className="inspector-excerpt">
+                            <td colSpan={4} title={n.excerpt}>
+                              {n.excerpt}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>

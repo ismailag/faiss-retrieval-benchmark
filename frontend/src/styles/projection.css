@@ -398,15 +398,29 @@
   border-top: 1px solid var(--line);
 }
 
+.inspector-text {
+  max-height: 132px;
+  margin: 4px 0 0;
+  overflow-y: auto;
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+
 .inspector section > small {
   display: block;
-  padding-left: 30px;
   font-size: 11px;
   color: var(--ink-3);
 }
 
 .inspector-group {
   padding: 2px 6px 2px 4px;
+}
+
+.inspector-group + small {
+  padding-left: 30px;
 }
 
 .inspector table {
@@ -426,6 +440,18 @@
 .inspector td {
   padding: 1px 4px;
   text-align: right;
+}
+
+/* One line under the neighbor's numbers; max-width 0 lets the cell cut it instead of growing. */
+.inspector-excerpt td {
+  max-width: 0;
+  padding-bottom: 5px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font);
+  color: var(--ink-2);
 }
 
 .inspector td button {

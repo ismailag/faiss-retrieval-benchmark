@@ -108,8 +108,9 @@ describe("one vector's neighbors", () => {
   const near: NeighborhoodResponse = {
     row: 0,
     k_max: 4,
-    vectors: { ids: [5, 6, 7, 8], other_ranks: [2, 90, 1, 4], similarities: [0.9, 0.8, 0.7, 0.6] },
-    dots: { ids: [7, 5, 9, 8], other_ranks: [3, 1, 40, 4], similarities: [0.7, 0.9, 0.1, 0.6] },
+    passage: null,
+    vectors: { ids: [5, 6, 7, 8], other_ranks: [2, 90, 1, 4], similarities: [0.9, 0.8, 0.7, 0.6], excerpts: null },
+    dots: { ids: [7, 5, 9, 8], other_ranks: [3, 1, 40, 4], similarities: [0.7, 0.9, 0.1, 0.6], excerpts: null },
   };
   const groups = (k: number) => neighborsAt(near, k).map((n) => `${n.group} ${n.id}`);
 
@@ -123,6 +124,13 @@ describe("one vector's neighbors", () => {
     const at4 = neighborsAt(near, 4);
     expect(at4[1]).toEqual({ id: 6, group: "displaced", spaceRank: 2, mapRank: 90, similarity: 0.8 });
     expect(at4[4]).toEqual({ id: 9, group: "false", spaceRank: 40, mapRank: 3, similarity: 0.1 });
+  });
+
+  it("gives each neighbor the excerpt of its own id", () => {
+    const vectors = { ...near.vectors, excerpts: near.vectors.ids.map((id) => `text ${id}`) };
+    const dots = { ...near.dots, excerpts: near.dots.ids.map((id) => (id === 9 ? null : `text ${id}`)) };
+    const found = neighborsAt({ ...near, vectors, dots }, 4);
+    expect(found.map((n) => n.excerpt)).toEqual(found.map((n) => (n.id === 9 ? null : `text ${n.id}`)));
   });
 
   it("has as many false neighbors as displaced ones", () => {

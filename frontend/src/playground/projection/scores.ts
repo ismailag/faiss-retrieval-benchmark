@@ -134,6 +134,8 @@ export interface Neighbor {
   /** Rank among the dots, on the map. */
   mapRank: number;
   similarity: number;
+  /** The start of its text; missing or null without one. */
+  excerpt?: string | null | undefined;
 }
 
 /**
@@ -152,6 +154,7 @@ export function neighborsAt(near: NeighborhoodResponse, k: number): Neighbor[] {
       spaceRank: i + 1,
       mapRank,
       similarity: vectors.similarities[i] ?? Number.NaN,
+      excerpt: vectors.excerpts?.[i],
     });
   }
   for (let i = 0; i < Math.min(k, near.k_max); i++) {
@@ -163,6 +166,7 @@ export function neighborsAt(near: NeighborhoodResponse, k: number): Neighbor[] {
       spaceRank,
       mapRank: i + 1,
       similarity: dots.similarities[i] ?? Number.NaN,
+      excerpt: dots.excerpts?.[i],
     });
   }
   return found;

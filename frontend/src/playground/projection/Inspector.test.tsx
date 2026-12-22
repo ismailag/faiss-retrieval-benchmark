@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Inspector } from "./Inspector";
 import { START_SETTINGS, selectedRow } from "./ProjectionMode";
 import { neighborStrength } from "./engine";
+import type { Passage } from "../../api";
 import type { Group, Neighbor } from "./scores";
 
 const NEIGHBORS: Neighbor[] = [
@@ -11,13 +12,19 @@ const NEIGHBORS: Neighbor[] = [
   { id: 9, group: "false", spaceRank: 2_311, mapRank: 1, similarity: 0.12 },
 ];
 
-function inspector(neighbors: Neighbor[] | undefined, hidden: Group[] = [], error?: string): string {
+function inspector(
+  neighbors: Neighbor[] | undefined,
+  hidden: Group[] = [],
+  error?: string,
+  passage: Passage | null = null,
+): string {
   const html = renderToStaticMarkup(
     <Inspector
       row={17}
       k={2}
       recall={0.5}
       datasetDim={100}
+      passage={passage}
       neighbors={neighbors}
       error={error}
       hidden={new Set(hidden)}
@@ -49,6 +56,30 @@ describe("inspector", () => {
     const shown = text(inspector(NEIGHBORS, ["displaced"]));
     expect(shown).toContain("Displaced 1");
     expect(shown).not.toContain("1,204");
+  });
+
+  it("shows the vector's source id and whole text, as text and not as markup", () => {
+    const html = inspector(NEIGHBORS, [], undefined, { id: "a-7", text: "Line <b>one</b>\nline two" });
+    expect(html).toContain("source id a-7");
+    expect(html).toContain("Line &lt;b&gt;one&lt;/b&gt;\nline two");
+  });
+
+  it("says when the source had no text for the vector", () => {
+    expect(inspector(NEIGHBORS, [], undefined, { id: 7, text: null })).toContain("no text in the source");
+    expect(inspector(NEIGHBORS, [], undefined, { id: 7, text: "" })).toContain("no text in the source");
+  });
+
+  it("shows no text block for a dataset stored without text", () => {
+    expect(inspector(NEIGHBORS)).not.toContain("source id");
+    expect(inspector(NEIGHBORS)).not.toContain("inspector-excerpt");
+  });
+
+  it("puts each neighbor's excerpt under its row and skips the empty ones", () => {
+    const [first, second, third] = NEIGHBORS;
+    if (!first || !second || !third) throw new Error("missing neighbor");
+    const html = inspector([{ ...first, excerpt: "about cats" }, { ...second, excerpt: null }, third]);
+    expect(text(html)).toContain("5 1 2 0.91 about cats");
+    expect(html.match(/inspector-excerpt/g)).toHaveLength(1);
   });
 
   it("says that the neighbors are loading, or why they are missing", () => {
