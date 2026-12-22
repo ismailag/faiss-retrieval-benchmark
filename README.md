@@ -254,6 +254,15 @@ uv run vecbench data embed --from mine --name mine-bge          # downloads the 
 
 The new dataset holds one 1,024-d vector per text and keeps the texts, their source ids and the same held-out queries; `mine` does not change. The model is the int8 ONNX version from [Xenova/bge-m3](https://huggingface.co/Xenova/bge-m3) (MIT), pinned to one commit by size and SHA-256 and kept in `data/.models/`. Only the model is quantized; the vectors are float32. A text longer than 512 tokens is cut, and the command says how many were. Vectors without text are left out. Each text is embedded on its own, never in a padded batch, so its vector does not depend on the other texts. The texts stay on this machine: ONNX Runtime would send usage data to Microsoft by default, and vecbench turns that off before it loads.
 
+### Which index for your data?
+
+```bash
+uv run vecbench advise --dataset mine                                   # measures, then advises
+uv run vecbench advise --result results/glove-100.json --target-recall 0.9   # reads a result, runs nothing
+```
+
+`advise` runs the benchmark protocol on all vectors of a stored dataset, with HNSW and IVF settings sized to their number, and gives two answers with the measured numbers behind them. The **best fast index** is the HNSW or IVF setting with the lowest median p50 latency among those that reach the recall target (default 0.95). Settings whose latency ranges overlap with it count as equally fast; among them the smallest index wins, then the shortest build. The **best index overall** is exact search while its p50 latency is at most 10 ms, because it misses nothing; above that it is the best fast index, if one reaches the target and is measurably faster. For the GloVe-100 result above and recall 0.95 it names the setting the results name, HNSW `M` 32, `efConstruction` 200, `efSearch` 512; for recall 0.9 it names IVF with 4,096 cells and `nprobe` 128, because its latency range overlaps with that of the fastest HNSW setting and its index is smaller. A run takes about a minute for a few thousand vectors and hours for a million. The result stays in `data/.advice/`, where the playground reads it. The advice holds for the machine it ran on and for the dataset's own queries: typed questions can reach another recall. See [the rules](docs/methodology.md#index-advice).
+
 ## Architecture
 
 ```mermaid
@@ -269,6 +278,7 @@ flowchart LR
         bench["bench.py<br/>presets, benchmark runner"]
         results["results.py<br/>result file format,<br/>published results"]
         report["report.py, charts.py, text.py<br/>README block, SVG charts"]
+        advice["advice.py<br/>best index at a recall target"]
         playground["playground.py<br/>exact vs HNSW or IVF,<br/>2-D/3-D or t-SNE map"]
         projection["projection.py, projection_quality.py,<br/>projection_bench.py<br/>t-SNE, UMAP, PCA maps, map quality"]
         api["api.py<br/>FastAPI"]
@@ -277,12 +287,14 @@ flowchart LR
         sources --> store --> bench
         sources --> databases --> store
         sources --> embed <--> store
+        embed --> playground
         search & metrics --> sources & results & bench & playground
-        results --> bench & report & api
+        results --> bench & report & api & advice
+        advice --> report & api
         store --> playground & projection
         projection --> playground
         playground --> api
-        cli --> bench & report & sources & databases & embed & api & projection
+        cli --> bench & report & advice & sources & databases & embed & api & projection
     end
     data[("data/<br/>stored datasets, git-ignored")]
     result[("results/*.json")]
@@ -296,7 +308,7 @@ flowchart LR
     api -- "/api + built web app" --> web
 ```
 
-The benchmarks run only from the command line, in their own process, and are the only writers of the result files; the API and the report only read them. It never reads the network: a public dataset is downloaded and checked once by `vecbench data import`, and every run checks the stored files against their SHA-256. The API is stateless: each playground request builds its own indexes from a seed, so requests share nothing. It keeps two things between requests: the SHA-256 of each stored dataset's files, recomputed when a file's device, inode, modification time or size changes, and up to 4 fitted t-SNE maps with the neighborhoods measured on them, each keyed by its dataset's SHA-256, sample and map dimension. It reads stored datasets and never writes them. The frontend's request and response types are generated from the API's OpenAPI schema, and CI fails if they drift apart.
+The benchmarks run only from the command line, in their own process, and are the only writers of the result files; the API and the report only read them. `vecbench advise` runs the same benchmark and keeps its result next to the data, in `data/.advice/`. A benchmark never reads the network: a public dataset is downloaded and checked once by `vecbench data import`, and every run checks the stored files against their SHA-256. The API is stateless: each playground request builds its own indexes from a seed, so requests share nothing. It keeps three things between requests: the embedding model, loaded with the first question, the SHA-256 of each stored dataset's files, recomputed when a file's device, inode, modification time or size changes, and up to 4 fitted t-SNE maps with the neighborhoods measured on them, each keyed by its dataset's SHA-256, sample and map dimension. It reads stored datasets and never writes them. The frontend's request and response types are generated from the API's OpenAPI schema, and CI fails if they drift apart.
 
 ## API
 
@@ -313,6 +325,7 @@ The benchmarks run only from the command line, in their own process, and are the
 | `GET /api/playground/stored/{name}/preservation` | For the same map (same parameters): how many of every vector's k nearest neighbors are also among its k nearest dots, for every k up to 200 (less than half of a smaller sample), the mean recall at each k, and each dot's 15 nearest dots; the two tables are base64 bytes |
 | `GET /api/playground/stored/{name}/neighborhood` | One sampled vector (`row`) on the same map: its nearest vectors and its nearest dots, each with its rank in the other space and its cosine similarity |
 | `POST /api/playground/stored/{name}/search` | From a spot picked on the map (`query`, map coordinates; the server builds its full vector from the dots nearest to it) or from a typed `question` (the server embeds it with BGE-M3; `embed_ms` is the time it took), exactly one of them. It searches over the sample in the vectors' full dimension with cosine similarity: exact (`IndexFlatIP`) and HNSW or IVF, same response as `POST /api/playground/search`, scores are cosine similarities, IVF cell centers are on the map; `map_recall` is the share of the exact top k that are among the k dots nearest the spot; `passages` holds the text of every result when the dataset has text |
+| `GET /api/playground/stored/{name}/advice` | The last `vecbench advise` run on this dataset: the best fast index at `target_recall` (default 0.95) and the best index overall, with their reasons; 404 before the first run |
 | `GET /api/benchmarks` | The published results (GloVe-100, synthetic) and whether each is available |
 | `GET /api/benchmarks/{name}` | One published result, validated; only published names are served |
 
@@ -323,6 +336,8 @@ The playground works in **2-D or 3-D with Euclidean distance**, so that "near on
 **Ask the map.** A dataset made with `vecbench data embed` gets a question field above the map. The server embeds the question with the model that made the dataset's vectors and searches with that vector, so it is not a guess like a spot's. The question also lands on the map, about where its vector lies: openTSNE places it among the fitted dots, and the search does not use that place. The question stays when you change the sample, the index or the dimension; a click or a drag on the map goes back to searching from a spot. The first question takes a few seconds, because the server checks and loads the model; in one probe on the reference laptop, on about 3,000 vectors, later questions took 0.5 to 0.8 s, of which 45 to 77 ms made the vector, and the server used 1.3 GB of memory. The question goes only to your own server, which does not store or log it.
 
 **Cost of a miss.** Recall says how many results an approximate search lost, not what they were. For a dataset with text, a panel under the numbers starts with one sentence (how many texts were lost, and the rank of the best one), lists the texts exact search found with the lost ones marked, and lists the texts that took their places. It works for a question and for a spot. A weak HNSW graph can lose the best text for a question while it still returns ten texts, and nothing in its answer says so; raise `M`, `efConstruction` or `efSearch` and the text comes back.
+
+**Index advice.** After `vecbench advise --dataset NAME`, a card names the best index overall and the best fast index for a recall of 0.90, 0.95 or 0.99, and one button sets the playground to the fast one. The button is off when the setting is outside the playground's limits or needs more sampled vectors.
 
 **Projection mode.** The switch above the playground changes from Retrieval to Projection: one full-width view of a stored dataset's t-SNE map that shows where the map can be trusted. Each dot's color is its vector's neighborhood recall@K, the share of its K nearest neighbors in full dimension (cosine) that are also among its K nearest dots. Both searches are exact, run over the same sampled vectors and leave the vector itself out. The scale is always 0 to 100%, from violet (poor) through blue and cyan to mint (excellent), for every K and every map, so colors can be compared; most of a GloVe-100 map is violet and blue because the map loses most neighbors. Above the scale, a histogram shows how many vectors have each recall. The K slider goes from 1 to 200, along the map's mean recall and the recall of a random map, K / (N − 1), which grows with K; play visits each step in turn. The dots never move: only the colors change. "Smooth colors" averages each color over the dot and its 15 nearest dots to show regions; every number stays raw. Click a dot to inspect it: preserved neighbors (near in both spaces, thin white rings), displaced neighbors (true neighbors drawn farther away, coral rings) and false neighbors (near on the map only, amber diamonds), each with its true rank, map rank and similarity. Vectors are named by their row in the sample. For a Qdrant collection imported with `--text-field`, the inspector also shows the vector's text and point id, and the start of each neighbor's text; the stored GloVe-100 file holds no words. The mode uses the map the Retrieval mode already drew; measuring it adds about 0.4 s for 3,000 vectors and 3.5 s for 10,000 (one probe each, i7-1265U). See [the definitions and limits](docs/methodology.md#neighborhood-recall-per-vector-the-projection-mode).
 
@@ -382,15 +397,16 @@ src/vecbench/
   bench.py      benchmark presets and runner
   environment.py the machine, software and git state a run records
   results.py    result file format and the published results
+  advice.py     the best index and parameters for a recall target, from a result
   report.py     the README results block
   charts.py     the SVG charts of a result
-  text.py       labels and number formats both of them use
+  text.py       labels and number formats all three use
   playground.py exact versus HNSW or IVF for one query: 2-D/3-D points, or a stored dataset on a t-SNE map
   projection.py t-SNE, UMAP and PCA maps behind one interface
   projection_quality.py neighborhood recall, trustworthiness and continuity of a map, and the recall of each vector
   projection_bench.py the projection benchmark: presets, runner, result file
   api.py        FastAPI app: playground and benchmark endpoints
-  cli.py        vecbench bench | report | serve | openapi | data import | data embed | projection bench | projection report
+  cli.py        vecbench bench | advise | report | serve | openapi | data import | data embed | projection bench | projection report
 frontend/       React + TypeScript web app (Vite, ECharts, three.js); src/api-schema.gen.ts is generated
 stubs/          type declarations for h5py, boto3, botocore, onnxruntime, openTSNE and umap-learn, whose own are missing or incomplete
 tests/          pytest suite (small synthetic data, fixed seeds, no timing assertions)
