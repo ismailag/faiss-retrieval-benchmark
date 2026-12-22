@@ -2,7 +2,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { SearchResponse } from "../../api";
 import { palette } from "../../theme";
 import { type Mode, type SpacePoints, TITLES, type Toggle } from "./encoding";
-import { Engine, type ViewElements } from "./engine";
+import { Engine } from "./engine";
+import type { ViewElements } from "./stage";
 
 /**
  * Exact and approximate search side by side in one vector space. Loaded with three.js the
