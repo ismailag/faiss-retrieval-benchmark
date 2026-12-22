@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 
 from vecbench.bench import PRESETS, run_benchmark
 from vecbench.cli import main
@@ -214,6 +215,20 @@ def test_serve_listens_on_localhost_by_default(monkeypatch: pytest.MonkeyPatch) 
 
     assert main(["serve"]) == 0
     assert calls == [{"host": "127.0.0.1", "port": 8000}]
+
+
+def test_serve_gives_the_playground_the_data_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    vectors = make_dataset(n_base=200, n_queries=5, dim=4, n_clusters=2, spread=0.5, seed=0)
+    source = Source(kind="file", origin="unit test", public=False)
+    write_dataset(tmp_path, "served", vectors.base, vectors.queries, source=source)
+    apps: list[Any] = []
+    monkeypatch.setattr("vecbench.cli.uvicorn.run", lambda app, **kwargs: apps.append(app))
+
+    assert main(["serve", "--data-dir", str(tmp_path)]) == 0
+    listed = TestClient(apps[0]).get("/api/playground/datasets").json()
+    assert [d["name"] for d in listed] == ["served"]
 
 
 @pytest.mark.parametrize(

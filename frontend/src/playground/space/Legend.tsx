@@ -77,11 +77,94 @@ export interface LegendProps {
   onToggle: (toggle: Toggle) => void;
   /** How the approximate index searches, in one sentence. */
   method: string;
+  /** Set for a stored dataset: the view is a t-SNE map, not the vectors themselves. */
+  map?: MapInfo;
 }
 
-export function Legend({ dim, result, approx, hidden, onToggle, method }: LegendProps) {
+/** A stored dataset's map: what it draws and how much of each neighborhood it keeps. */
+export interface MapInfo {
+  datasetDim: number;
+  /** Vectors drawn: the seeded sample the search runs on. */
+  nPoints: number;
+  datasetNBase: number;
+  /** Sampled vectors the quality is measured over. */
+  qualityQueries: number;
+  quality: readonly { k: number; recall: number; trustworthiness: number; continuity: number }[];
+}
+
+const count = (n: number) => n.toLocaleString("en-US");
+
+/** One number of a stored dataset's map, with what it means in its hint. */
+export interface MapStat {
+  label: string;
+  value: string;
+  hint: string;
+}
+
+/**
+ * The numbers shown under the legend for a stored dataset: how much of the dataset the map draws,
+ * how much of each neighborhood it keeps (at k 10), and with `clicked`, how many of this query's
+ * true neighbors lie near the spot.
+ */
+export function mapStats(map: MapInfo, clicked?: { k: number; mapRecall: number }): MapStat[] {
+  const dim = `${map.datasetDim}-D`;
+  const all = map.nPoints >= map.datasetNBase;
+  const share = ((100 * map.nPoints) / map.datasetNBase).toPrecision(2);
+  const stats: MapStat[] = [
+    {
+      label: "Drawn and searched",
+      value: all ? `all ${count(map.nPoints)}` : `${count(map.nPoints)} of ${count(map.datasetNBase)} (${share}%)`,
+      hint: all
+        ? "The map draws every vector of the dataset, and the search runs on all of them."
+        : `A seeded sample of the dataset's vectors; the search runs on these ${count(map.nPoints)} only.`,
+    },
+  ];
+  const at10 = map.quality.find((q) => q.k === 10);
+  if (at10) {
+    stats.push(
+      {
+        label: "Neighbors kept@10",
+        value: `${Math.round(at10.recall * 100)}%`,
+        hint:
+          `Over ${count(map.qualityQueries)} sampled vectors: the share of a vector's 10 nearest ` +
+          `neighbors in ${dim} that are also among its 10 nearest dots.`,
+      },
+      {
+        label: "Trustworthiness@10",
+        value: at10.trustworthiness.toFixed(2),
+        hint: `From 0 to 1. 1 means no dot near on the map is far in ${dim}.`,
+      },
+      {
+        label: "Continuity@10",
+        value: at10.continuity.toFixed(2),
+        hint: `From 0 to 1. 1 means no true neighbor is drawn far away.`,
+      },
+    );
+  }
+  if (clicked) {
+    stats.push({
+      label: "This query",
+      value: `${Math.round(clicked.mapRecall * clicked.k)} of ${clicked.k} near the spot`,
+      hint: `How many of this query's ${clicked.k} true neighbors are among the ${clicked.k} dots nearest the spot.`,
+    });
+  }
+  return stats;
+}
+
+/** Under the numbers for a stored dataset: what the map is, and what the search and query are. */
+export function mapNote(map: MapInfo): string {
+  const dim = map.datasetDim;
+  return (
+    `A t-SNE map of the ${dim}-D vectors: near on the map often means near in ${dim}-D, but not ` +
+    `always, and the axes have no units. The search runs in all ${dim} dimensions with cosine ` +
+    `similarity. The query is the average of the vectors of the 5 dots nearest to it, nearer ` +
+    "dots counting more: a guess at what lies there. The search from it is exact."
+  );
+}
+
+export function Legend({ dim, result, approx, hidden, onToggle, method, map }: LegendProps) {
   const region = dim === 3 ? "sphere" : "circle";
-  const radius = result?.exact.distances[result.exact.distances.length - 1];
+  const radius = result?.exact.scores[result.exact.scores.length - 1];
   const items: Item[] = [
     { icon: ICONS.query, label: "Query" },
     { icon: ICONS.vector, label: "Vector" },
@@ -94,7 +177,7 @@ export function Legend({ dim, result, approx, hidden, onToggle, method }: Legend
       count: result?.incorrect_ids.length,
       toggle: "approxOnly",
     },
-    { icon: ICONS.sphere, label: `Search ${region}`, toggle: "sphere" },
+    ...(map ? [] : [{ icon: ICONS.sphere, label: `Search ${region}`, toggle: "sphere" as const }]),
     ...(approx === "ivf" ? [{ icon: ICONS.cells, label: "Cell center", toggle: "cells" as const }] : []),
   ];
   return (
@@ -123,13 +206,32 @@ export function Legend({ dim, result, approx, hidden, onToggle, method }: Legend
           </li>
         ))}
       </ul>
-      <p className="legend-note">
-        The coordinates are the {dim}-D vectors themselves, not a projection; distances are Euclidean.
-        The {region} reaches the {result ? ordinal(result.k) : "k-th"} true neighbor
-        {radius !== undefined && ` (distance ${radius.toFixed(4)})`}, the same in both views: every
-        true neighbor, correct or missed, lies within it; an approximate-only result lies on or
-        outside it. {method}
-      </p>
+      {map ? (
+        <>
+          <dl className="map-stats" aria-label="How well the map keeps neighborhoods">
+            {mapStats(
+              map,
+              result && result.map_recall !== null ? { k: result.k, mapRecall: result.map_recall } : undefined,
+            ).map((stat) => (
+              <div key={stat.label} className="map-stat" title={stat.hint}>
+                <dt>{stat.label}</dt>
+                <dd>{stat.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="legend-note">
+            {mapNote(map)} {method}
+          </p>
+        </>
+      ) : (
+        <p className="legend-note">
+          The coordinates are the {dim}-D vectors themselves, not a projection; distances are Euclidean.
+          The {region} reaches the {result ? ordinal(result.k) : "k-th"} true neighbor
+          {radius !== undefined && ` (distance ${radius.toFixed(4)})`}, the same in both views: every
+          true neighbor, correct or missed, lies within it; an approximate-only result lies on or
+          outside it. {method}
+        </p>
+      )}
     </div>
   );
 }

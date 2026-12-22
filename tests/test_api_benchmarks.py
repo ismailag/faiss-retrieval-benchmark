@@ -128,7 +128,9 @@ def test_serves_the_built_web_app_next_to_the_api(results_dir: Path, tmp_path: P
     (web / "assets").mkdir(parents=True)
     (web / "index.html").write_text("<!doctype html><title>vecbench test page</title>")
     (web / "assets" / "app.js").write_text("console.log('app')")
-    client = TestClient(create_app(results_dir=results_dir, web_dir=web))
+    client = TestClient(
+        create_app(results_dir=results_dir, data_dir=tmp_path / "data", web_dir=web)
+    )
 
     page = client.get("/")
     asset = client.get("/assets/app.js")

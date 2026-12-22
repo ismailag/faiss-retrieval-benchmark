@@ -275,9 +275,139 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   line-height: 1.55;
 }
 
+/* A stored dataset's map: its numbers, label over value, each with its meaning as a hint. */
+.map-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 10px 0 0;
+}
+
+.map-stat {
+  cursor: help;
+}
+
+.map-stat dt {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--ink-3);
+}
+
+.map-stat dd {
+  margin: 2px 0 0;
+  font: 13px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
 .stack {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
+
+/* --- loading ---------------------------------------------------------------------------- */
+
+/* The skeleton: the views' frame with a faint grid of placeholder dots, fading out at the
+   edges like a point cloud. */
+.skeleton-view {
+  cursor: default;
+}
+
+.skeleton-cloud {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background-image: radial-gradient(circle, rgba(100, 139, 255, 0.28) 1px, transparent 1.6px);
+  background-size: 18px 18px;
+  background-position: center;
+  mask-image: radial-gradient(46% 42% at 50% 55%, #000 35%, transparent 100%);
+}
+
+.skeleton-bar {
+  width: 180px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.skeleton-status {
+  margin: 0;
+}
+
+/* A new map of the same dataset is on its way: the old one dims under a label. */
+.space-redrawing {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.space-redrawing::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.space-stage[data-redrawing] .space-canvas {
+  opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-cloud {
+    animation: skeleton-breathe 2.4s ease-in-out infinite;
+  }
+
+  .skeleton-cloud::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 35%, rgba(169, 188, 255, 0.16) 50%, transparent 65%);
+    background-size: 250% 100%;
+    animation: skeleton-sweep 1.8s var(--ease) infinite;
+  }
+
+  .space-redrawing::before {
+    animation: skeleton-breathe 1.2s ease-in-out infinite;
+  }
+
+  .space-canvas {
+    transition: opacity 240ms var(--ease);
+  }
+}
+
+@keyframes skeleton-sweep {
+  from {
+    background-position: 125% 0;
+  }
+  to {
+    background-position: -25% 0;
+  }
+}
+
+@keyframes skeleton-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}

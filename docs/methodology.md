@@ -102,3 +102,85 @@ Each result stores what it ran on (`dataset`: description, source, size, and for
 - **Tail percentiles.** p99 over 1,000 queries rests on the slowest 10 queries of each run.
 - **Memory.** Size is the serialized index, not process memory (RSS); allocator overhead and Python objects are not included.
 - **Single-threaded search.** Throughput is measured on one thread. Multi-threaded batch search scales differently for the two index types and is not part of the published run.
+
+## Projection benchmark (the playground's map)
+
+`uv run vecbench projection bench --published` measures how much of each vector's neighborhood a 2-D or 3-D map of a stored dataset keeps. The map is only the playground's picture: every search runs on the vectors, in their full dimension, never on the map. The code is in [`projection.py`](../src/vecbench/projection.py), [`projection_quality.py`](../src/vecbench/projection_quality.py) and [`projection_bench.py`](../src/vecbench/projection_bench.py); the result is `results/projection-glove-3k.json`, and `vecbench projection report FILE` prints it as a table. The definitions below are also stored in the result file.
+
+### Population
+
+- One seeded random sample of 3,000 GloVe-100 database vectors (seed 7, the playground's default sample), L2-normalized. The stored dataset's SHA-256 is checked first.
+- Every configuration maps the same 3,000 rows, and every row is a query (Q = N = 3,000).
+- The map shows 3,000 of 1,183,514 vectors (0.25%). The playground searches the same sample, so every search result is a dot on the map.
+
+### Metrics
+
+Ground truth is exact FAISS search, separate from the HNSW and IVF indexes under test: `IndexFlatIP` (cosine) on the normalized vectors, `IndexFlatL2` (Euclidean) on the map. For each query, only its own row is left out of both searches. A rank is a row's place among the N − 1 other rows, nearest first, starting at 1.
+
+- **Neighborhood recall@k** = mean over queries of |N_vectors(q, k) ∩ N_map(q, k)| / k: the share of a vector's k true neighbors that are also among its k nearest dots.
+- **Trustworthiness@k** (Venna and Kaski, 2001) = 1 − 2 / (Q k (2N − 3k − 1)) × the sum, over each query's k nearest dots that are not among its k true neighbors, of (their rank in the vectors' space − k). It is 1 when no dot near on the map is far in truth.
+- **Continuity@k**: the same with the two spaces swapped. It is 1 when no true neighbor is drawn far away.
+- k ∈ {5, 10, 20, 50}. The normalization holds for k < N / 2.
+- Ranks are computed for a batch of queries at a time under a 64 MB cap, never as an N × N matrix. A probe on 2,000 GloVe-100 rows with a PCA map matched `sklearn.manifold.trustworthiness` to 5 decimals at every k, for trustworthiness and for continuity (scikit-learn's function with the spaces swapped).
+
+### Configurations
+
+| Method | Settings | Sweep |
+|---|---|---|
+| PCA | eigenvectors of the covariance matrix, signs fixed | none |
+| t-SNE (openTSNE 1.0.4) | cosine, PCA initialization, learning rate auto (N / 12), Barnes-Hut, 4 threads, 250 iterations of early exaggeration, then `n_iter` | perplexity ∈ {5, 10, 15, 30, 50} with `n_iter` 750 (1,000 iterations in all), plus the playground's setting before this benchmark: perplexity 30, `n_iter` 500 |
+| UMAP (umap-learn 0.6.1) | cosine, `compatibility_layout=True` (the classic 0.5.x pipeline; 0.6 warns that its default will change), other settings default, 1 thread (a seed makes umap-learn single-threaded) | `n_neighbors` ∈ {5, 10, 15, 30, 50} × `min_dist` ∈ {0.0, 0.1, 0.3} |
+
+Every configuration runs in 2-D and in 3-D, each fitted on its own.
+
+### Protocol
+
+1. Sample and normalize once; write the sample to a temporary file.
+2. Run 5 rounds, one per projection seed (7, 11, 23, 31, 47). Each round runs every configuration once, always in the same order, so the configurations alternate.
+3. Each run is a fresh process. `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS` and `NUMBA_NUM_THREADS` are set to the projection's thread count. The process loads the sample, fits an untimed warm-up map on its first 200 rows (imports, numba compilation), then:
+   - **Fit time:** wall time of the fit on all 3,000 rows.
+   - **Peak memory:** the process's peak RSS during the fit minus its RSS just before the fit. The peak mark is reset (`/proc/self/clear_refs`) after the warm-up, so imports, numba compilation and the warm-up fit are not counted.
+   - **Quality:** measured after the fit, and timed separately.
+4. A failed run is recorded with its error, and the command exits non-zero. A failed run has no measurements.
+
+Each value is reported as the median over the 5 runs and its min–max range. For t-SNE and UMAP the range shows both seed-to-seed variation and timing noise. PCA has no randomness, so its quality has no range.
+
+### Results
+
+`vecbench projection bench --published` on commit `2f1bd0c` (clean tree), 21 December 2026: 44 configurations × 5 runs, 0 failed, 58 minutes on the reference laptop (Intel i7-1265U, WSL2; Python 3.12.3, FAISS 1.16.1, NumPy 2.5.5, openTSNE 1.0.4, umap-learn 0.6.1). The rows below are copied from `vecbench projection report results/projection-glove-3k.json`, which prints all 44; median (min to max) over 5 runs.
+
+| Configuration | recall@10 | recall@50 | trust@10 | cont@10 | fit s | threads | peak MiB |
+|---|---|---|---|---|---|---|---|
+| pca 2-D | 0.019 (0.019 to 0.019) | 0.061 (0.061 to 0.061) | 0.626 (0.626 to 0.626) | 0.668 (0.668 to 0.668) | 0.01 (0.01 to 0.01) | 1 | 5 (5 to 5) |
+| pca 3-D | 0.026 (0.026 to 0.026) | 0.077 (0.077 to 0.077) | 0.667 (0.667 to 0.667) | 0.727 (0.727 to 0.727) | 0.01 (0.01 to 0.01) | 1 | 5 (5 to 5) |
+| tsne 2-D (perplexity 30, n_iter 500) | 0.259 (0.259 to 0.260) | 0.200 (0.198 to 0.201) | 0.839 (0.836 to 0.843) | 0.814 (0.805 to 0.815) | 9.27 (8.58 to 10.64) | 4 | 22 (22 to 23) |
+| tsne 3-D (perplexity 30, n_iter 500) | 0.282 (0.281 to 0.283) | 0.220 (0.217 to 0.221) | 0.867 (0.862 to 0.868) | 0.837 (0.835 to 0.840) | 20.79 (19.33 to 22.02) | 4 | 24 (23 to 24) |
+| tsne 2-D (perplexity 5, n_iter 750) | 0.242 (0.241 to 0.244) | 0.166 (0.164 to 0.170) | 0.820 (0.817 to 0.822) | 0.797 (0.788 to 0.799) | 10.24 (9.84 to 16.00) | 4 | 10 (10 to 10) |
+| tsne 2-D (perplexity 30, n_iter 750) | 0.259 (0.259 to 0.261) | 0.200 (0.198 to 0.201) | 0.839 (0.836 to 0.843) | 0.814 (0.805 to 0.815) | 13.19 (10.74 to 15.14) | 4 | 22 (22 to 22) |
+| tsne 2-D (perplexity 50, n_iter 750) | 0.259 (0.254 to 0.260) | 0.206 (0.206 to 0.207) | 0.848 (0.838 to 0.850) | 0.820 (0.814 to 0.824) | 12.59 (12.21 to 15.88) | 4 | 31 (31 to 33) |
+| umap 2-D (n_neighbors 5, min_dist 0.0) | 0.204 (0.201 to 0.205) | 0.177 (0.174 to 0.179) | 0.793 (0.786 to 0.796) | 0.811 (0.803 to 0.811) | 4.37 (3.16 to 4.68) | 1 | 44 (44 to 44) |
+| umap 3-D (n_neighbors 5, min_dist 0.0) | 0.238 (0.236 to 0.239) | 0.188 (0.187 to 0.189) | 0.823 (0.823 to 0.825) | 0.822 (0.820 to 0.823) | 4.03 (3.41 to 4.57) | 1 | 44 (44 to 45) |
+| umap 2-D (n_neighbors 15, min_dist 0.1) | 0.150 (0.149 to 0.150) | 0.184 (0.184 to 0.186) | 0.770 (0.768 to 0.772) | 0.836 (0.832 to 0.836) | 5.36 (4.73 to 5.86) | 1 | 47 (47 to 47) |
+| umap 2-D (n_neighbors 30, min_dist 0.3) | 0.102 (0.100 to 0.103) | 0.171 (0.168 to 0.172) | 0.744 (0.739 to 0.748) | 0.838 (0.838 to 0.839) | 6.79 (6.35 to 7.55) | 1 | 51 (51 to 51) |
+| umap 3-D (n_neighbors 30, min_dist 0.3) | 0.160 (0.159 to 0.161) | 0.207 (0.205 to 0.208) | 0.796 (0.795 to 0.798) | 0.858 (0.857 to 0.859) | 7.07 (6.40 to 8.07) | 1 | 51 (51 to 51) |
+
+What the full table shows:
+
+- **t-SNE keeps the most neighbors.** At every k (5, 10, 20, 50) and in both dimensions, some t-SNE setting has a higher recall than every UMAP setting, by more than the ranges. Its trustworthiness@10 (0.82 to 0.87) is also above every UMAP setting (0.73 to 0.83).
+- **UMAP has the higher continuity.** Its continuity@10 reaches 0.838 in 2-D and 0.858 in 3-D, against 0.820 and 0.844 for the best t-SNE setting. A large `min_dist` raises UMAP's continuity and lowers its recall: it draws fewer true neighbors very far away, but fewer of them among the nearest dots.
+- **Perplexity matters little from 15 to 50.** In 2-D, recall@10 is 0.258, 0.259 and 0.259 for perplexity 15, 30 and 50, inside each other's ranges; 5 and 10 are lower. Perplexity 50 trades recall@5 (0.318 against 0.326) for recall@50 (0.206 against 0.200); its trustworthiness and continuity ranges overlap those of perplexity 30.
+- **More iterations change nothing.** With perplexity 30, 750 iterations instead of 500 give the same quality within the ranges, and a longer fit (13.2 s against 9.3 s in 2-D).
+- **3-D keeps more than 2-D** for every method: t-SNE recall@10 0.282 against 0.259.
+- **UMAP fits faster.** 3 to 8 s on 1 thread, against 9 to 27 s for t-SNE on 4 threads. Three cases had one slow run each (up to 18.6 s against a 6.3 s median); quality is not timed and did not change.
+- **PCA keeps almost nothing:** 2 to 3% at k = 10. A linear map cannot hold these neighborhoods.
+
+**The playground keeps t-SNE with perplexity 30 and 500 iterations** (after 250 of early exaggeration). It has the highest or tied-highest recall@10 and trustworthiness@10 in 2-D and in 3-D, and the map exists to show a query's nearest results. Perplexity 50 has no measurable gain at k = 10, loses at k = 5 and needs more memory (31 against 22 MiB); 750 iterations gain nothing and fit longer. UMAP would fit faster and would draw fewer true neighbors far away, but its best setting keeps fewer of the 10 nearest: 0.204 against 0.259 in 2-D, 0.238 against 0.282 in 3-D.
+
+**Limiter.** The loss comes from the dimension, not from the optimizer: more iterations, a perplexity from 15 to 50, and exact instead of approximate kNN inside openTSNE (a probe: 0.2592 against 0.2586) all move recall@10 by less than 0.01. The sample is also sparse: 3,000 random words of 1.18 million are rarely close to each other.
+
+### Limitations
+
+- One sample (3,000 vectors, seed 7) of one dataset. A sample this sparse holds few close words, so its 10 nearest neighbors are farther apart than in the full dataset. The playground draws exactly this kind of sample.
+- t-SNE runs on 4 threads and UMAP on 1, each as the playground or a seeded fit would run it. Fit times compare those settings, not the algorithms at equal threads.
+- Peak memory is the growth of the process during the fit: the fit's working memory, not the size of the map. It needs Linux (`/proc`); elsewhere it is not recorded.
+- Only 3,000 vectors. The playground draws up to 10,000. A 10,000-vector run was not needed to choose (t-SNE led at every k by more than the ranges); whether the ranking holds there is not measured by this benchmark.
