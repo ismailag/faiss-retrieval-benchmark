@@ -126,6 +126,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/playground/stored/{name}/advice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stored Advice
+         * @description Read only: the advice comes from the last `vecbench advise` run on this dataset.
+         */
+        get: operations["stored_advice_api_playground_stored__name__advice_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/playground/stored/{name}/neighborhood": {
         parameters: {
             query?: never;
@@ -198,6 +218,38 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Advice
+         * @description The best fast index at a recall target, and whether exact search is the better choice.
+         */
+        Advice: {
+            /**
+             * Best
+             * @description The best index overall.
+             * @enum {string}
+             */
+            best: "exact" | "fast";
+            /** Best Reason */
+            best_reason: string;
+            /** Dim */
+            dim: number;
+            exact: components["schemas"]["Setting"];
+            /** @description The best HNSW or IVF setting; null when none reached the target. */
+            fast: components["schemas"]["Setting"] | null;
+            /** Fast Reason */
+            fast_reason: string;
+            /** K */
+            k: number;
+            /** N Base */
+            n_base: number;
+            /**
+             * N Queries
+             * @description Queries behind every recall and latency.
+             */
+            n_queries: number;
+            /** Target Recall */
+            target_recall: number;
+        };
         /** BenchConfig */
         BenchConfig: {
             /** Build Threads */
@@ -789,6 +841,35 @@ export interface components {
             /** Repeats */
             repeats: number;
         };
+        /**
+         * Setting
+         * @description One measured index with its search parameter.
+         */
+        Setting: {
+            /** Build Seconds */
+            build_seconds: number;
+            /** Ef Search */
+            ef_search: number | null;
+            hnsw: components["schemas"]["HnswParams"] | null;
+            ivf: components["schemas"]["IvfParams"] | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "flat" | "hnsw" | "ivf";
+            /**
+             * Label
+             * @description The index, its build and its search parameter, in words.
+             */
+            label: string;
+            /** Nprobe */
+            nprobe: number | null;
+            /** @description Median latency of one query on one thread. */
+            p50_us: components["schemas"]["Measured"];
+            recall_at_k: components["schemas"]["Measured"];
+            /** Size Bytes */
+            size_bytes: number;
+        };
         /** StoredDataset */
         StoredDataset: {
             /**
@@ -1141,6 +1222,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stored_advice_api_playground_stored__name__advice_get: {
+        parameters: {
+            query?: {
+                /** @description The recall@k a fast index must reach. */
+                target_recall?: number;
+            };
+            header?: never;
+            path: {
+                /** @description A stored dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Advice"];
+                };
+            };
+            /** @description No stored dataset has this name, or `vecbench advise` has not run on it yet. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The dataset's vectors are not the ones the advice was measured on. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The dataset or its advice is unusable. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

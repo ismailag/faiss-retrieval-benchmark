@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from vecbench import playground
+from vecbench.advice import DEFAULT_TARGET_RECALL, Advice, advice_path, advise
 from vecbench.embed import EmbeddingError
 from vecbench.metrics import Summary
 from vecbench.playground import (
@@ -50,6 +51,7 @@ from vecbench.results import (
     InvalidResultError,
     Publication,
     load_published,
+    load_result,
 )
 from vecbench.search import MIN_POINTS_PER_CELL, HnswParams, IvfParams, Metric
 from vecbench.store import (
@@ -725,6 +727,49 @@ def stored_search(
     except (FileNotFoundError, ValueError) as error:
         raise _stored_error(error) from error
     return _search_response(result, k=request.k, approx=request.approx())
+
+
+@router.get(
+    "/api/playground/stored/{name}/advice",
+    responses={
+        404: {
+            "model": ErrorResponse,
+            "description": "No stored dataset has this name, or `vecbench advise` has not run on "
+            "it yet.",
+        },
+        409: {
+            "model": ErrorResponse,
+            "description": "The dataset's vectors are not the ones the advice was measured on.",
+        },
+        500: {"model": ErrorResponse, "description": "The dataset or its advice is unusable."},
+    },
+)
+def stored_advice(
+    name: DatasetName,
+    data_dir: DataDir,
+    target_recall: Annotated[
+        float,
+        Query(gt=0, le=1, description="The recall@k a fast index must reach."),
+    ] = DEFAULT_TARGET_RECALL,
+) -> Advice:
+    """Read only: the advice comes from the last `vecbench advise` run on this dataset."""
+    try:
+        manifest = read_manifest(data_dir, name)
+    except (FileNotFoundError, ValueError) as error:
+        raise _stored_error(error) from error
+    command = f"run `vecbench advise --dataset {name}`"
+    try:
+        result = load_result(advice_path(data_dir, name))
+    except FileNotFoundError as error:
+        raise HTTPException(404, f"no advice for {name!r} yet: {command}") from error
+    except InvalidResultError as error:
+        logger.error("unusable advice for %s: %s", name, error)
+        raise HTTPException(500, f"the advice for {name!r} is unusable: {command}") from error
+    if result.dataset.sha256 != manifest.sha256:
+        raise HTTPException(
+            409, f"the vectors of {name!r} changed after the advice was measured: {command} again"
+        )
+    return advise(result, target_recall)
 
 
 def _search_response(
