@@ -68,6 +68,15 @@ describe("MetricsBar", () => {
   });
 });
 
+describe("the time to embed a question", () => {
+  it("is shown next to the search times, and only for a question", () => {
+    const asked = text(renderToStaticMarkup(<MetricsBar result={{ ...HNSW, embed_ms: 45.67 }} loading={false} />));
+    expect(asked).toContain("Question to vector (BGE-M3) 45.7 ms");
+    const clicked = text(renderToStaticMarkup(<MetricsBar result={HNSW} loading={false} />));
+    expect(clicked).not.toContain("Question to vector");
+  });
+});
+
 describe("NeighborTable", () => {
   it("marks each exact neighbor as found or missed and each result as correct, approx-only or empty", () => {
     const rows = renderToStaticMarkup(<NeighborTable result={IVF} />)

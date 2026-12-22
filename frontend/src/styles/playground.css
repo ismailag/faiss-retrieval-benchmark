@@ -195,3 +195,52 @@
 .controls[data-projection] {
   grid-template-columns: minmax(150px, 0.4fr) minmax(0, 2fr);
 }
+
+/* --- the question field ---------------------------------------------------------------- */
+
+.ask label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ask-row {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.ask input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 14px var(--font);
+}
+
+.ask input::placeholder {
+  color: var(--ink-3);
+}
+
+.ask button {
+  padding: 0 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.ask button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.ask button:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.ask .note {
+  margin: 0;
+}

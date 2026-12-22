@@ -10,6 +10,7 @@ import {
   api,
 } from "../api";
 import { useRequest } from "../useRequest";
+import { AskBox, type AskState } from "./AskBox";
 import { Controls, type Dimension, type Params, consistent, paramsFrom } from "./Controls";
 import { MetricsBar, NeighborTable } from "./Results";
 import { NoProjection, ProjectionMode, type ProjectionSettings, START_SETTINGS } from "./projection/ProjectionMode";
@@ -93,6 +94,30 @@ export function mapQuery(picked: MapSpot | null, map: string, dots: readonly (re
   return picked?.map === map ? picked.spot : [...(dots[0] ?? [])];
 }
 
+/** What a stored dataset is searched from: a spot on one map, or a question, which fits every map. */
+export type Start = MapSpot | { question: string };
+
+/** The part of a stored search request that says where to search from: a question or a spot. */
+export function searchFrom(
+  start: Start | null,
+  map: string,
+  dots: readonly (readonly number[])[],
+): { question: string } | { query: number[] } {
+  return start && "question" in start ? start : { query: mapQuery(start, map, dots) };
+}
+
+/**
+ * Where the query is drawn on a stored dataset's map. The server places a question, so until its
+ * answer is here it stays where the last answer on this map was, else on the first dot.
+ */
+export function queryPoint(
+  from: ReturnType<typeof searchFrom>,
+  answered: number[] | undefined,
+  dots: readonly number[][],
+): number[] {
+  return "query" in from ? from.query : (answered ?? dots[0] ?? []);
+}
+
 export function Playground({ config }: { config: ConfigResponse }) {
   const [params, setParams] = useState<Params>(() => paramsFrom(config.defaults));
   // Everything a mode switch must not lose lives here: each mode's view unmounts with it.
@@ -104,11 +129,12 @@ export function Playground({ config }: { config: ConfigResponse }) {
   const [queries, setQueries] = useState(START_QUERY);
 
   // A stored dataset instead of synthetic clusters: searched in full dimension with cosine,
-  // drawn on a t-SNE map, from the spot the user picks on it.
+  // drawn on a t-SNE map, from the spot the user picks on it or from a typed question.
   const datasets = useRequest("datasets", () => api.datasets(), 0);
   const [source, setSource] = useState<string | null>(null);
   const stored = datasets.data?.find((d) => d.name === source);
-  const [picked, setPicked] = useState<MapSpot | null>(null);
+  const [start, setStart] = useState<Start | null>(null);
+  const asked = start && "question" in start ? start.question : null;
 
   const dataset: DatasetParams = {
     dim: params.dim,
@@ -138,12 +164,11 @@ export function Playground({ config }: { config: ConfigResponse }) {
   // search starts: a spot on one map means nothing on another.
   const mapKey = points.dataKey ?? "";
   const redrawing = map !== undefined && mapKey !== pointsKey;
-  const storedQuery = useMemo(() => mapQuery(picked, mapKey, map?.points ?? []), [picked, mapKey, map]);
-  const query = stored ? storedQuery : queries[params.dim];
+  const from = useMemo(() => searchFrom(start, mapKey, map?.points ?? []), [start, mapKey, map]);
 
   const approx = approxRequest(params);
   const syntheticBody: SearchRequest = { dataset, query: queries[params.dim], k: params.k, ...approx };
-  const storedBody: StoredSearchRequest = { dataset: view, query: storedQuery, k: params.k, ...approx };
+  const storedBody: StoredSearchRequest = { dataset: view, ...from, k: params.k, ...approx };
   const body = stored ? storedBody : syntheticBody;
   // The projection mode searches nothing; the last result stays for the way back.
   const searchKey =
@@ -156,12 +181,12 @@ export function Playground({ config }: { config: ConfigResponse }) {
   );
   // Draw a search result only on the points it was computed for (the key includes the
   // dimension), and only for the index the right panel names.
-  const result =
-    points.dataKey !== undefined &&
-    search.dataKey?.startsWith(`${points.dataKey}|`) &&
-    search.data?.approx_index === params.approx
-      ? search.data
-      : undefined;
+  const answer =
+    points.dataKey !== undefined && search.dataKey?.startsWith(`${points.dataKey}|`) ? search.data : undefined;
+  const result = answer?.approx_index === params.approx ? answer : undefined;
+  const query = stored ? queryPoint(from, answer?.query, map?.points ?? []) : queries[params.dim];
+  const pending = search.dataKey !== searchKey;
+  const askState: AskState = asked === null ? "idle" : !pending ? "answered" : search.loading ? "searching" : "idle";
 
   // Result classes the legend hides, and whether both views share one camera: kept across a
   // dimension switch, which mounts a new vector space.
@@ -181,7 +206,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
     (q: number[]) => {
       // A spot on the old map means nothing on the new one, which is drawn from another sample.
       if (map) {
-        if (!redrawing) setPicked({ map: mapKey, spot: q });
+        if (!redrawing) setStart({ map: mapKey, spot: q });
       } else setQueries((all) => (q.length === 3 ? { ...all, 3: q } : { ...all, 2: q }));
     },
     [map, mapKey, redrawing],
@@ -189,7 +214,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
 
   const choose = (name: string | null) => {
     setSource(name);
-    setPicked(null);
+    setStart(null);
     const chosen = datasets.data?.find((d) => d.name === name);
     if (chosen) {
       setParams((p) => consistent({ ...p, n_points: Math.min(p.n_points, chosen.n_base) }, config.min_points_per_cell));
@@ -216,6 +241,9 @@ export function Playground({ config }: { config: ConfigResponse }) {
           camera={camera}
         />
       )}
+      {!projecting && stored?.can_ask && (
+        <AskBox key={stored.name} asked={asked} state={askState} onAsk={(question) => setStart({ question })} />
+      )}
       {!projecting && !shown && !error && <SpaceSkeleton message={loadingMessage(stored?.name)} />}
       {!projecting && shown && (
         <Suspense fallback={<SpaceSkeleton message="Loading the vector space…" />}>
@@ -230,7 +258,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
               redrawing && !points.error && stored ? `Drawing the new t-SNE map of ${stored.name}…` : undefined
             }
             result={result}
-            pending={search.dataKey !== searchKey}
+            pending={pending}
             query={query}
             approx={approxLabel(params)}
             hidden={hidden}
@@ -252,6 +280,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
                     datasetNBase: map.dataset_n_base,
                     qualityQueries: map.quality_queries,
                     quality: map.quality,
+                    asked: asked !== null,
                   }
                 }
               />
