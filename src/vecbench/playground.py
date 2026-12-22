@@ -34,7 +34,15 @@ from numpy.typing import NDArray
 from vecbench.datasets import SyntheticVectors, make_dataset
 from vecbench.metrics import Summary, summarize
 from vecbench.projection import FittedMap, TsneProjection
-from vecbench.projection_quality import ProjectionQuality, evaluate, map_recall
+from vecbench.projection_quality import (
+    Neighbourhood,
+    Preservation,
+    ProjectionQuality,
+    evaluate,
+    map_recall,
+    neighbourhood,
+    preservation,
+)
 from vecbench.search import (
     HnswParams,
     IvfParams,
@@ -76,6 +84,10 @@ vectors. The sample is a seeded random draw, so they are a random subset. Probe 
 GloVe-100, 10,000 vectors): all 10,000 as queries took 12 s, so 1,000 take about 1 s."""
 MAP_CACHE_SIZE = 4
 """t-SNE maps kept in memory, so that each search does not refit the map it is drawn on."""
+PRESERVATION_K_MAX = 200
+"""The largest neighbourhood whose preservation is measured per vector: about twice the 90
+neighbours that t-SNE weighs with ``TSNE_PERPLEXITY`` 30. A smaller sample stops below half its
+size, as ``projection_quality.evaluate`` does."""
 
 
 @dataclass(frozen=True)
@@ -318,6 +330,26 @@ def _tsne_map(spec: StoredPlayground, sha256: str) -> _StoredMap:
 def stored_view(spec: StoredPlayground) -> StoredView:
     """The t-SNE map of a stored-dataset sample: its vectors as dots."""
     return _stored_map(spec).view
+
+
+def stored_preservation(spec: StoredPlayground) -> Preservation:
+    """How much of every sampled vector's neighbourhood the t-SNE map keeps, at every ``k``."""
+    return _map_preservation(spec, _sample(spec).manifest.sha256)
+
+
+def stored_neighbourhood(spec: StoredPlayground, row: int) -> Neighbourhood:
+    """The nearest vectors and the nearest dots of sampled vector ``row``."""
+    sha256 = _sample(spec).manifest.sha256
+    stored = _tsne_map(spec, sha256)
+    return neighbourhood(stored.base, stored.view.points, _map_preservation(spec, sha256), row)
+
+
+@functools.lru_cache(maxsize=MAP_CACHE_SIZE)
+def _map_preservation(spec: StoredPlayground, sha256: str) -> Preservation:
+    """Measure the cached map of ``_tsne_map``, keyed like it; the map is not fitted again."""
+    stored = _tsne_map(spec, sha256)
+    k_max = min(PRESERVATION_K_MAX, (len(stored.base) - 1) // 2)
+    return preservation(stored.base, stored.view.points, k_max=k_max)
 
 
 def query_vector_at(

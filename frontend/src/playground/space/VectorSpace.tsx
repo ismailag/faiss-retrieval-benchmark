@@ -1,8 +1,9 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { SearchResponse } from "../../api";
-import { palette } from "../../theme";
 import { type Mode, type SpacePoints, TITLES, type Toggle } from "./encoding";
-import { Engine, type ViewElements } from "./engine";
+import { Engine } from "./engine";
+import { Axes, FocusIcon, ICON, ResetIcon } from "./parts";
+import type { KeptCamera, ViewElements } from "./stage";
 
 /**
  * Exact and approximate search side by side in one vector space. Loaded with three.js the
@@ -12,6 +13,9 @@ import { Engine, type ViewElements } from "./engine";
 export interface VectorSpaceProps {
   dim: 2 | 3;
   points: SpacePoints;
+  /** Names the points, for `camera`. */
+  map: string;
+  camera: RefObject<KeptCamera | null>;
   /** l2: synthetic points, searched where they are drawn. cosine: a stored dataset, searched in
    * its full dimension and drawn on a t-SNE map; the server builds the query's full vector from
    * the dots around the picked spot. */
@@ -34,53 +38,17 @@ export interface VectorSpaceProps {
   redrawing?: string;
 }
 
-const AXES = [
-  { name: "x", color: palette.axisX },
-  { name: "y", color: palette.axisY },
-  { name: "z", color: palette.axisZ },
-] as const;
-
-function Axes({ refTo }: { refTo: (element: SVGSVGElement | null) => void }) {
-  return (
-    <svg ref={refTo} className="space-axes" viewBox="0 0 56 56" aria-hidden="true">
-      {AXES.map(({ name, color }) => (
-        <g key={name} data-axis={name}>
-          <line x1={28} y1={28} x2={28} y2={28} stroke={color} strokeWidth={1.6} strokeLinecap="round" />
-          <text fill={color} textAnchor="middle">
-            {name.toUpperCase()}
-          </text>
-        </g>
-      ))}
-      <circle cx={28} cy={28} r={1.8} fill={palette.ink2} />
-    </svg>
-  );
-}
-
-const ICON = { width: 15, height: 15, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.4 };
-
 const LinkIcon = () => (
   <svg {...ICON} aria-hidden="true">
     <path d="M6.6 9.4l2.8-2.8M7.2 4.6l1.1-1.1a2.6 2.6 0 013.7 3.7l-1.1 1.1M8.8 11.4l-1.1 1.1a2.6 2.6 0 01-3.7-3.7l1.1-1.1" strokeLinecap="round" />
   </svg>
 );
 
-const FocusIcon = () => (
-  <svg {...ICON} aria-hidden="true">
-    <circle cx={8} cy={8} r={2} />
-    <path d="M8 1.5v2.5M8 12v2.5M1.5 8H4M12 8h2.5" strokeLinecap="round" />
-  </svg>
-);
-
-const ResetIcon = () => (
-  <svg {...ICON} aria-hidden="true">
-    <path d="M3 8a5 5 0 109-3" strokeLinecap="round" />
-    <path d="M12.5 2v3.2H9.3" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
 export default function VectorSpace({
   dim,
   points,
+  map,
+  camera,
   metric,
   result,
   pending,
@@ -98,6 +66,8 @@ export default function VectorSpace({
   const engine = useRef<Engine | null>(null);
   const report = useRef(onQuery);
   report.current = onQuery;
+  const latestMap = useRef(map);
+  latestMap.current = map;
   const [failure, setFailure] = useState<"webgl" | "lost" | null>(null);
 
   useEffect(() => {
@@ -109,10 +79,12 @@ export default function VectorSpace({
       views[mode] = { root, tip, axes, ticks };
     }
     if (!element) return;
+    const kept = camera.current;
     let created: Engine;
     try {
       created = new Engine(element, views, {
         dim,
+        camera: kept?.map === latestMap.current ? kept.camera : undefined,
         onQuery: (q) => report.current(q),
         onLost: () => setFailure("lost"),
       });
@@ -122,11 +94,13 @@ export default function VectorSpace({
     }
     engine.current = created;
     return () => {
+      const state = created.cameraState();
+      if (state) camera.current = { map: latestMap.current, camera: state };
       created.dispose();
       engine.current = null;
     };
     // The playground mounts a new vector space when the dimension changes.
-  }, [dim]);
+  }, [dim, camera]);
 
   useEffect(() => engine.current?.setPoints(points), [points]);
   useEffect(

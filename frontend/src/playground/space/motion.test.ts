@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Fader, Tween } from "./motion";
+import { Blend, Fader, NO_VALUE, Tween } from "./motion";
 
 describe("Tween", () => {
   it("settles exactly on the target and then stops", () => {
@@ -103,5 +103,52 @@ describe("Fader", () => {
     fader.set([{ key: "a", value: 1 }], 0, false);
     fader.set([{ key: "b", value: 2 }], 50, false);
     expect(fader.frame(50)).toEqual([{ item: { key: "b", value: 2 }, alpha: 1, progress: 1 }]);
+  });
+});
+
+describe("Blend", () => {
+  /** What the shader shows: the mix of `from` and `to` at `now`. */
+  const shown = (blend: Blend, now: number) =>
+    [...blend.to].map((to, i) => {
+      const from = blend.from[i] ?? Number.NaN;
+      return from === NO_VALUE ? to : from + (to - from) * blend.progress(now);
+    });
+
+  it("eases every value to its target and then stops", () => {
+    const blend = new Blend(2, 400);
+    blend.set([0, 1], 0, true);
+    blend.set([1, 0], 1000, false);
+    expect(shown(blend, 1000)).toEqual([0, 1]);
+    expect(shown(blend, 1100)[0]).toBeGreaterThan(0);
+    expect(shown(blend, 1100)[0]).toBeLessThan(1);
+    expect(blend.busy(1399)).toBe(true);
+    expect(shown(blend, 1400)).toEqual([1, 0]);
+    expect(blend.busy(1400)).toBe(false);
+  });
+
+  it("goes on from the values on screen when a new target arrives midway", () => {
+    const blend = new Blend(1, 400);
+    blend.set([0], 0, true);
+    blend.set([1], 0, false);
+    const [before] = shown(blend, 100);
+    blend.set([0.2], 100, false);
+    expect(shown(blend, 100)[0]).toBeCloseTo(before ?? Number.NaN);
+    expect(shown(blend, 500)[0]).toBeCloseTo(0.2);
+  });
+
+  it("jumps to the target when asked to snap", () => {
+    const blend = new Blend(1, 400);
+    blend.set([0.75], 0, true);
+    expect(shown(blend, 0)).toEqual([0.75]);
+    expect(blend.busy(0)).toBe(false);
+  });
+
+  it("keeps a missing value apart from a score of 0", () => {
+    const blend = new Blend(1, 400);
+    expect([...blend.to]).toEqual([NO_VALUE]);
+    blend.set([0], 0, false);
+    expect([blend.from[0], blend.to[0]]).toEqual([NO_VALUE, 0]);
+    blend.set([], 1000, false);
+    expect(blend.to[0]).toBe(NO_VALUE);
   });
 });

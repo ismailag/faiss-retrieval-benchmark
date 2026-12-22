@@ -11,6 +11,7 @@ Model names: a whole response body ends in ``Response``, an object inside a body
 item or a nested field) ends in ``Out``, and request bodies and parameters have neither.
 """
 
+import base64
 import logging
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -187,6 +188,10 @@ class StoredViewParams(BaseModel):
     )
 
 
+class NeighborhoodParams(StoredViewParams):
+    row: int = Field(ge=0, description="The sampled vector: an index into the map's points.")
+
+
 class StoredSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -331,6 +336,56 @@ class StoredPointsResponse(BaseModel):
     dataset_n_base: int = Field(
         description="Base vectors in the stored dataset; points holds a seeded sample of them, "
         "and the search runs on that sample only."
+    )
+
+
+SMOOTHING_DOTS = 15
+"""Nearest dots sent per dot, over which the web app can smooth the colors of the map."""
+
+
+class PreservationResponse(BaseModel):
+    n_points: int
+    k_max: int = Field(
+        description="The largest k measured: 200, or less than half of a smaller sample."
+    )
+    mean_recall: list[float] = Field(
+        description="Neighbourhood recall@k averaged over every sampled vector, for k from 1 to "
+        "k_max. The quality of the points response is the same measure over its first "
+        "quality_queries vectors."
+    )
+    kept: str = Field(
+        description="Base64 of n_points x k_max unsigned bytes, one row per vector: byte k - 1 is "
+        "how many of the vector's k nearest neighbors (cosine, full dimension) are also among its "
+        "k nearest dots (Euclidean, on the map). Divided by k, it is the vector's recall@k."
+    )
+    smoothing_dots: int
+    nearest_dots: str = Field(
+        description="Base64 of n_points x smoothing_dots little-endian unsigned 16-bit ids, one "
+        "row per dot: the dots nearest to it on the map, nearest first, without itself."
+    )
+
+
+class RankedNeighborsOut(BaseModel):
+    ids: list[int]
+    other_ranks: list[int] = Field(
+        description="Each id's rank in the other space among all other sampled vectors, nearest "
+        "first from 1."
+    )
+    similarities: list[float] = Field(description="Cosine similarity, in full dimension.")
+
+
+class NeighborhoodResponse(BaseModel):
+    row: int
+    k_max: int
+    vectors: RankedNeighborsOut = Field(
+        description="The vector's k_max nearest neighbors (cosine, full dimension), nearest "
+        "first; other_ranks are their ranks on the map. At k, an id among the first k is preserved "
+        "if its other rank is at most k, and displaced otherwise."
+    )
+    dots: RankedNeighborsOut = Field(
+        description="Its k_max nearest dots (Euclidean, on the map), nearest first; other_ranks "
+        "are their ranks among the vectors. At k, an id among the first k is a false neighbor if "
+        "its other rank is above k."
     )
 
 
@@ -519,6 +574,51 @@ def stored_points(
         quality_queries=view.quality.n_queries,
         dataset_dim=view.dataset_dim,
         dataset_n_base=view.dataset_n_base,
+    )
+
+
+@router.get("/api/playground/stored/{name}/preservation", responses=STORED_ERRORS)
+def stored_preservation(
+    name: DatasetName, params: Annotated[StoredViewParams, Query()], data_dir: DataDir
+) -> PreservationResponse:
+    _use_request_faiss_threads()
+    try:
+        result = playground.stored_preservation(_stored(data_dir, name, params))
+    except (FileNotFoundError, ValueError) as error:
+        raise _stored_error(error) from error
+    dots = result.near_on_map[:, :SMOOTHING_DOTS]
+    return PreservationResponse(
+        n_points=len(result.kept),
+        k_max=result.k_max,
+        mean_recall=result.mean_recall().tolist(),
+        kept=base64.b64encode(result.kept.tobytes()).decode("ascii"),
+        smoothing_dots=dots.shape[1],
+        nearest_dots=base64.b64encode(dots.astype("<u2").tobytes()).decode("ascii"),
+    )
+
+
+@router.get("/api/playground/stored/{name}/neighborhood", responses=STORED_ERRORS)
+def stored_neighborhood(
+    name: DatasetName, params: Annotated[NeighborhoodParams, Query()], data_dir: DataDir
+) -> NeighborhoodResponse:
+    _use_request_faiss_threads()
+    try:
+        near = playground.stored_neighbourhood(_stored(data_dir, name, params), params.row)
+    except (FileNotFoundError, ValueError) as error:
+        raise _stored_error(error) from error
+    return NeighborhoodResponse(
+        row=params.row,
+        k_max=len(near.space_ids),
+        vectors=RankedNeighborsOut(
+            ids=near.space_ids.tolist(),
+            other_ranks=near.space_map_ranks.tolist(),
+            similarities=near.space_similarities.tolist(),
+        ),
+        dots=RankedNeighborsOut(
+            ids=near.map_ids.tolist(),
+            other_ranks=near.map_space_ranks.tolist(),
+            similarities=near.map_similarities.tolist(),
+        ),
     )
 
 

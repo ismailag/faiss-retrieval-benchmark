@@ -40,7 +40,7 @@ const LIMITS: ConfigResponse["limits"] = {
   nprobe: { min: 1, max: 256 },
 };
 
-function controls(source: string | null): string {
+function controls(source: string | null, projection = false): string {
   return renderToStaticMarkup(
     <Controls
       params={paramsFrom(DEFAULTS)}
@@ -51,6 +51,7 @@ function controls(source: string | null): string {
       datasets={[{ name: "glove", dim: 100, n_base: 4_800, n_queries: 200 }]}
       source={source}
       onSource={() => {}}
+      projection={projection}
     />,
   );
 }
@@ -69,5 +70,18 @@ describe("dataset choice", () => {
     expect(html).not.toContain('id="n_clusters"');
     expect(html).not.toContain('id="spread"');
     expect(html).toMatch(/id="n_points"[^>]*max="4800"/);
+  });
+});
+
+describe("controls of the projection mode", () => {
+  it("keep the dataset and the dimension, and drop the index and the search", () => {
+    const html = controls("glove", true);
+    for (const kept of ['id="source"', 'id="n_points"', 'id="seed"', "2-D", "3-D"]) expect(html).toContain(kept);
+    for (const gone of ["HNSW", "IVF", 'id="k"', 'id="ef_search"', 'id="m"']) expect(html).not.toContain(gone);
+  });
+
+  it("are not hidden in the retrieval mode", () => {
+    const html = controls("glove");
+    for (const shown of ["HNSW", 'id="k"', 'id="ef_search"', 'id="m"']) expect(html).toContain(shown);
   });
 });

@@ -3,7 +3,13 @@ from typing import Any
 import numpy as np
 import pytest
 
-from vecbench.projection_quality import KQuality, evaluate, map_recall
+from vecbench.projection_quality import (
+    KQuality,
+    evaluate,
+    map_recall,
+    neighbourhood,
+    preservation,
+)
 from vecbench.search import Metric, Vectors, prepare
 
 Array = np.ndarray[Any, Any]
@@ -144,3 +150,105 @@ def test_map_recall_is_the_share_of_true_neighbours_among_the_dots_nearest_the_s
 def test_map_recall_needs_true_neighbours() -> None:
     with pytest.raises(ValueError, match="at least one"):
         map_recall([], np.zeros((3, 2)), (0.0, 0.0))
+
+
+def sorted_others(x: Vectors, y: Array) -> tuple[Array, Array]:
+    """Every row's other rows, nearest first: by cosine in ``x`` and by distance in ``y``."""
+    sim = np.asarray(x, dtype=np.float64) @ np.asarray(x, dtype=np.float64).T
+    np.fill_diagonal(sim, -np.inf)
+    dist = ((y[:, None, :] - y[None, :, :]) ** 2).sum(axis=-1)
+    np.fill_diagonal(dist, np.inf)
+    return np.argsort(-sim, axis=1)[:, :-1], np.argsort(dist, axis=1)[:, :-1]
+
+
+@pytest.mark.parametrize("dim", [2, 3])
+def test_preservation_counts_each_vectors_kept_neighbours_at_every_k(dim: int) -> None:
+    # More rows than one batch holds.
+    x = unit_rows(300, 8, seed=9)
+    y = lossy_map(x, dim=dim)
+    true, drawn = sorted_others(x, y)
+
+    result = preservation(x, y, k_max=40)
+
+    np.testing.assert_array_equal(result.near_in_space, true[:, :40])
+    np.testing.assert_array_equal(result.near_on_map, drawn[:, :40])
+    expected = [
+        [len(set(true[i, :k]) & set(drawn[i, :k])) for k in range(1, 41)] for i in range(300)
+    ]
+    np.testing.assert_array_equal(result.kept, expected)
+    assert result.k_max == 40
+
+
+def test_the_mean_preservation_is_the_recall_evaluate_reports() -> None:
+    x = unit_rows(300, 8, seed=10)
+    y = lossy_map(x)
+
+    mean = preservation(x, y, k_max=50).mean_recall()
+
+    for q in evaluate(x, y, ks=(1, 5, 10, 20, 50)).by_k:
+        assert mean[q.k - 1] == pytest.approx(q.recall)
+
+
+def test_a_perfect_map_keeps_every_neighbour() -> None:
+    x = unit_rows(150, 3, seed=2)
+
+    result = preservation(x, np.asarray(x, dtype=np.float64), k_max=60)
+
+    np.testing.assert_array_equal(result.kept, np.tile(np.arange(1, 61), (150, 1)))
+
+
+def test_preservation_never_lists_a_repeated_vector_as_its_own_neighbour() -> None:
+    # 30 copies of each of 4 vectors: with k_max 5 a row can miss from its own nearest 6.
+    x = prepare(np.repeat(np.asarray(unit_rows(4, 6, seed=7)), 30, axis=0), Metric.COSINE)
+    y = np.repeat(np.arange(4.0), 30)[:, None] * [1.0, 0.0]
+
+    result = preservation(x, y, k_max=5)
+
+    own = np.arange(120)[:, None]
+    for near in (result.near_in_space, result.near_on_map):
+        assert not (near == own).any()
+        assert {len(set(row)) for row in near.tolist()} == {5}
+        np.testing.assert_array_equal(near // 30, np.broadcast_to(own // 30, near.shape))
+
+
+@pytest.mark.parametrize("k_max", [0, 60, 256])
+def test_preservation_rejects_a_k_limit_without_enough_neighbours(k_max: int) -> None:
+    with pytest.raises(ValueError, match="k_max"):
+        preservation(unit_rows(60, 4, seed=8), np.zeros((60, 2)), k_max=k_max)
+
+
+def test_neighbourhood_ranks_each_neighbour_in_the_other_space() -> None:
+    x = unit_rows(200, 8, seed=11)
+    y = lossy_map(x)
+    true, drawn = sorted_others(x, y)
+    near = preservation(x, y, k_max=30)
+
+    one = neighbourhood(x, y, near, 17)
+
+    assert one.space_ids.tolist() == true[17, :30].tolist()
+    assert one.map_ids.tolist() == drawn[17, :30].tolist()
+    assert one.space_map_ranks.tolist() == [drawn[17].tolist().index(i) + 1 for i in true[17, :30]]
+    assert one.map_space_ranks.tolist() == [true[17].tolist().index(i) + 1 for i in drawn[17, :30]]
+    np.testing.assert_allclose(one.space_similarities, x[true[17, :30]] @ x[17], atol=1e-6)
+    np.testing.assert_allclose(one.map_similarities, x[drawn[17, :30]] @ x[17], atol=1e-6)
+
+
+def test_neighbourhood_agrees_with_the_counts_when_vectors_repeat() -> None:
+    # Ties everywhere: any order is right, but both answers must use the same one.
+    x = prepare(np.repeat(np.asarray(unit_rows(10, 6, seed=12)), 12, axis=0), Metric.COSINE)
+    near = preservation(x, lossy_map(x), k_max=20)
+
+    for row in range(0, 120, 7):
+        one = neighbourhood(x, lossy_map(x), near, row)
+        for k in (1, 5, 20):
+            assert (one.space_map_ranks[:k] <= k).sum() == near.kept[row, k - 1]
+            assert (one.map_space_ranks[:k] <= k).sum() == near.kept[row, k - 1]
+
+
+@pytest.mark.parametrize("row", [-1, 60])
+def test_neighbourhood_rejects_a_row_outside_the_sample(row: int) -> None:
+    x = unit_rows(60, 4, seed=8)
+    y = lossy_map(x)
+
+    with pytest.raises(ValueError, match="row must be"):
+        neighbourhood(x, y, preservation(x, y, k_max=10), row)

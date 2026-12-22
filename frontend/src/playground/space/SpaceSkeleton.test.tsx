@@ -27,6 +27,8 @@ describe("vector space while a new map is drawn", () => {
   const props = {
     dim: 2 as const,
     points: { points: [[0, 0]] },
+    map: "glove:2",
+    camera: { current: null },
     metric: "cosine" as const,
     result: undefined,
     pending: false,

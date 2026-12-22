@@ -51,6 +51,51 @@ export class Tween {
   }
 }
 
+/**
+ * Many values that ease to new ones together, blended on the GPU from `from`, `to` and
+ * `progress`. Unlike a `Tween`, a new target that arrives midway starts from the values on
+ * screen: these transitions only move colors, so a blend never shows a wrong position.
+ */
+export class Blend {
+  readonly from: Float32Array;
+  readonly to: Float32Array;
+  private start = Number.NEGATIVE_INFINITY;
+
+  /** Every value starts as NO_VALUE. */
+  constructor(
+    size: number,
+    private readonly duration: number,
+  ) {
+    this.from = new Float32Array(size).fill(NO_VALUE);
+    this.to = new Float32Array(size).fill(NO_VALUE);
+  }
+
+  /** 0 at the start of the transition, 1 from its end on. */
+  progress(now: number): number {
+    return easeOut(Math.min(1, Math.max(0, (now - this.start) / this.duration)));
+  }
+
+  busy(now: number): boolean {
+    return now - this.start < this.duration;
+  }
+
+  set(target: ArrayLike<number>, now: number, snap: boolean): void {
+    const p = this.progress(now);
+    for (let i = 0; i < this.to.length; i++) {
+      const from = this.from[i] ?? NO_VALUE;
+      const to = this.to[i] ?? NO_VALUE;
+      const next = target[i] ?? NO_VALUE;
+      // A value that was missing has nothing to ease from: it counts as settled.
+      this.from[i] = snap ? next : from === NO_VALUE || to === NO_VALUE ? to : from + (to - from) * p;
+      this.to[i] = next;
+    }
+    this.start = snap ? Number.NEGATIVE_INFINITY : now;
+  }
+}
+
+/** A value that is not known yet, in a `Blend`. */
+export const NO_VALUE = -1;
+
 export interface Shown<T> {
   item: T;
   /** 0 to 1: fades in when the item appears, out when it leaves. */

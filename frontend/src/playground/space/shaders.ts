@@ -50,8 +50,65 @@ void main() {
 `;
 
 /**
+ * The projection view's points: colored by score on the Aurora scale, easing from the old score
+ * (aFrom) to the new one (aTo) along the scale. A negative score is not known yet and gets a
+ * neutral color. STOPS is the scale's length. uGlow 1 draws the soft light around each point, 0 the point itself.
+ */
+export const auroraVertex = /* glsl */ `
+attribute float aFrom;
+attribute float aTo;
+uniform float uMix;
+uniform vec3 uStops[STOPS];
+uniform float uStopAt[STOPS];
+uniform vec3 uNeutral;
+uniform float uWorldSize;
+uniform float uPxPerUnit;
+uniform float uPixelRatio;
+uniform float uOrtho;
+uniform vec2 uSizeRange;
+uniform vec2 uFade;
+uniform float uGlow;
+varying vec3 vColor;
+varying float vAlpha;
+vec3 scale(float score) {
+  vec3 color = uStops[0];
+  for (int i = 1; i < STOPS; i++) {
+    float t = (score - uStopAt[i - 1]) / (uStopAt[i] - uStopAt[i - 1]);
+    color = mix(color, uStops[i], clamp(t, 0.0, 1.0));
+  }
+  return color;
+}
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mv;
+  float dist = max(-mv.z, 1e-6);
+  float px = uWorldSize * uPxPerUnit / (uOrtho > 0.5 ? 1.0 : dist);
+  float size = clamp(px, uSizeRange.x, uSizeRange.y);
+  gl_PointSize = size * uPixelRatio * (uGlow > 0.5 ? 3.4 : 1.0);
+  if (aTo < 0.0) vColor = uNeutral;
+  else if (aFrom < 0.0) vColor = mix(uNeutral, scale(aTo), uMix);
+  else vColor = scale(mix(aFrom, aTo, uMix));
+  float depth = uOrtho > 0.5 ? 0.0 : smoothstep(uFade.x, uFade.y, dist);
+  vAlpha = (uGlow > 0.5 ? 0.1 : 0.95) * (1.0 - 0.5 * depth);
+}
+`;
+
+export const auroraFragment = /* glsl */ `
+uniform float uGlow;
+varying vec3 vColor;
+varying float vAlpha;
+void main() {
+  vec2 c = gl_PointCoord * 2.0 - 1.0;
+  float r2 = dot(c, c);
+  if (r2 > 1.0) discard;
+  float soft = uGlow > 0.5 ? (1.0 - r2) * (1.0 - r2) : 1.0 - smoothstep(0.55, 1.0, r2);
+  gl_FragColor = vec4(vColor, vAlpha * soft);
+}
+`;
+
+/**
  * Result marks, one sprite each: 0 disc, 1 ring, 2 diamond, 3 square, 4 square outline,
- * 5 hover ring. Each shape gets a thin dark outline, so it reads over a bright cluster, and a
+ * 5 hover ring, 6 diamond outline. Each shape gets a thin dark outline, so it reads over a bright cluster, and a
  * faint glow in its own color.
  */
 export const markVertex = /* glsl */ `
@@ -87,14 +144,15 @@ float shapeDistance(vec2 p, float shape) {
   if (shape < 2.5) return (abs(p.x) + abs(p.y) - 0.42) * 0.7071;
   if (shape < 3.5) return max(abs(p.x), abs(p.y)) - 0.22;
   if (shape < 4.5) return abs(max(abs(p.x), abs(p.y)) - 0.22) - 0.05;
-  return abs(length(p) - 0.56) - 0.035;
+  if (shape < 5.5) return abs(length(p) - 0.56) - 0.035;
+  return abs((abs(p.x) + abs(p.y) - 0.52) * 0.7071) - 0.05;
 }
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   float aa = 2.0 / vSize;
   float d = shapeDistance(p, vShape);
   float body = 1.0 - smoothstep(-aa, aa, d);
-  float hover = step(4.5, vShape);
+  float hover = step(4.5, vShape) * (1.0 - step(5.5, vShape));
   float edge = 1.0 - smoothstep(-aa, aa, d - 0.09 * (1.0 - hover));
   float outline = max(edge - body, 0.0);
   float glow = (1.0 - smoothstep(0.0, 0.42, d)) * 0.16 * (1.0 - edge) * (1.0 - hover);

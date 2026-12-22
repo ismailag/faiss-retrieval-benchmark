@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useMemo, useRef, useState } from "react";
 import {
   type ConfigResponse,
   type DatasetParams,
@@ -12,13 +12,38 @@ import {
 import { useRequest } from "../useRequest";
 import { Controls, type Dimension, type Params, consistent, paramsFrom } from "./Controls";
 import { MetricsBar, NeighborTable } from "./Results";
+import { NoProjection, ProjectionMode, type ProjectionSettings, START_SETTINGS } from "./projection/ProjectionMode";
 import { Legend } from "./space/Legend";
 import { SpaceSkeleton } from "./space/SpaceSkeleton";
 import type { Toggle } from "./space/encoding";
+import type { KeptCamera } from "./space/stage";
 
 // three.js loads with the vector space, the first time the playground draws it, so the
 // Benchmarks tab alone does not carry it.
 const VectorSpace = lazy(() => import("./space/VectorSpace"));
+
+/** Retrieval compares exact and approximate search; projection shows what a dataset's map keeps. */
+export type PlaygroundMode = "retrieval" | "projection";
+
+const MODES: { mode: PlaygroundMode; name: string; about: string }[] = [
+  { mode: "retrieval", name: "Retrieval", about: "Exact against approximate search, side by side." },
+  { mode: "projection", name: "Projection", about: "How much of each vector's neighborhood the 2-D or 3-D map keeps." },
+];
+
+export function ModeSwitch({ mode, onMode }: { mode: PlaygroundMode; onMode: (mode: PlaygroundMode) => void }) {
+  return (
+    <div className="mode-switch">
+      <div className="segmented" role="group" aria-label="playground mode">
+        {MODES.map((m) => (
+          <button key={m.mode} type="button" aria-pressed={m.mode === mode} onClick={() => onMode(m.mode)}>
+            {m.name}
+          </button>
+        ))}
+      </div>
+      <span className="note">{MODES.find((m) => m.mode === mode)?.about}</span>
+    </div>
+  );
+}
 
 /** Where the query starts in each dimension, before the first click. */
 const START_QUERY: Record<Dimension, number[]> = { 2: [0.25, -0.1], 3: [0.25, -0.1, 0.1] };
@@ -70,6 +95,11 @@ export function mapQuery(picked: MapSpot | null, map: string, dots: readonly (re
 
 export function Playground({ config }: { config: ConfigResponse }) {
   const [params, setParams] = useState<Params>(() => paramsFrom(config.defaults));
+  // Everything a mode switch must not lose lives here: each mode's view unmounts with it.
+  const [mode, setMode] = useState<PlaygroundMode>("retrieval");
+  const projecting = mode === "projection";
+  const [projection, setProjection] = useState<ProjectionSettings>(START_SETTINGS);
+  const camera = useRef<KeptCamera | null>(null);
   // One query per dimension, so switching back keeps the last query of that view.
   const [queries, setQueries] = useState(START_QUERY);
 
@@ -115,8 +145,9 @@ export function Playground({ config }: { config: ConfigResponse }) {
   const syntheticBody: SearchRequest = { dataset, query: queries[params.dim], k: params.k, ...approx };
   const storedBody: StoredSearchRequest = { dataset: view, query: storedQuery, k: params.k, ...approx };
   const body = stored ? storedBody : syntheticBody;
+  // The projection mode searches nothing; the last result stays for the way back.
   const searchKey =
-    stored && (map === undefined || redrawing) ? null : `${pointsKey}|${JSON.stringify({ ...body, dataset: undefined })}`;
+    projecting || (stored && (map === undefined || redrawing)) ? null : `${pointsKey}|${JSON.stringify({ ...body, dataset: undefined })}`;
   const search = useRequest(
     searchKey,
     (signal) =>
@@ -165,18 +196,35 @@ export function Playground({ config }: { config: ConfigResponse }) {
     }
   };
 
-  const error = points.error ?? search.error ?? datasets.error;
+  const error = points.error ?? (projecting ? undefined : search.error) ?? datasets.error;
 
   return (
     <div className="playground">
       {error && <div className="banner">Request failed: {error}</div>}
-      {!shown && !error && <SpaceSkeleton message={loadingMessage(stored?.name)} />}
-      {shown && (
+      <ModeSwitch mode={mode} onMode={setMode} />
+      {projecting && !stored && datasets.data && <NoProjection datasets={datasets.data} onSource={choose} />}
+      {projecting && stored && (map || !error) && (
+        <ProjectionMode
+          dataset={stored.name}
+          view={view}
+          map={map}
+          mapKey={mapKey}
+          redrawing={redrawing && !points.error}
+          loading={loadingMessage(stored.name)}
+          settings={projection}
+          onSettings={setProjection}
+          camera={camera}
+        />
+      )}
+      {!projecting && !shown && !error && <SpaceSkeleton message={loadingMessage(stored?.name)} />}
+      {!projecting && shown && (
         <Suspense fallback={<SpaceSkeleton message="Loading the vector space…" />}>
           <VectorSpace
             key={`${source ?? ""}:${params.dim}`}
             dim={params.dim}
             points={shown}
+            map={mapKey}
+            camera={camera}
             metric={map ? "cosine" : "l2"}
             redrawing={
               redrawing && !points.error && stored ? `Drawing the new t-SNE map of ${stored.name}…` : undefined
@@ -220,9 +268,10 @@ export function Playground({ config }: { config: ConfigResponse }) {
         datasets={datasets.data ?? []}
         source={stored ? stored.name : null}
         onSource={choose}
+        projection={projecting}
       />
-      {result && <MetricsBar result={result} loading={search.loading || points.loading} />}
-      {result && <NeighborTable result={result} />}
+      {!projecting && result && <MetricsBar result={result} loading={search.loading || points.loading} />}
+      {!projecting && result && <NeighborTable result={result} />}
     </div>
   );
 }

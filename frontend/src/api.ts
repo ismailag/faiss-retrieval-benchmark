@@ -8,7 +8,9 @@ export type DatasetParams = Schemas["DatasetParams"];
 export type HealthResponse = Schemas["HealthResponse"];
 export type IndexResult = Schemas["IndexResult"];
 export type Measured = Schemas["Measured"];
+export type NeighborhoodResponse = Schemas["NeighborhoodResponse"];
 export type PointsResponse = Schemas["PointsResponse"];
+export type PreservationResponse = Schemas["PreservationResponse"];
 export type SearchCase = Schemas["SearchCase"];
 export type SearchRequest = Schemas["SearchRequest"];
 export type SearchResponse = Schemas["SearchResponse"];
@@ -70,6 +72,16 @@ export const api = {
   storedPoints: (name: string, view: StoredViewParams, signal: AbortSignal) =>
     request<StoredPointsResponse>(
       `/api/playground/stored/${encodeURIComponent(name)}/points?${queryString(view)}`,
+      { signal },
+    ),
+  storedPreservation: (name: string, view: StoredViewParams, signal: AbortSignal) =>
+    request<PreservationResponse>(
+      `/api/playground/stored/${encodeURIComponent(name)}/preservation?${queryString(view)}`,
+      { signal },
+    ),
+  storedNeighborhood: (name: string, view: StoredViewParams, row: number, signal: AbortSignal) =>
+    request<NeighborhoodResponse>(
+      `/api/playground/stored/${encodeURIComponent(name)}/neighborhood?${queryString({ ...view, row })}`,
       { signal },
     ),
   storedSearch: (name: string, body: StoredSearchRequest, signal: AbortSignal) =>

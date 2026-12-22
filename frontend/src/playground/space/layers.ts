@@ -6,6 +6,7 @@ import {
   CircleGeometry,
   DoubleSide,
   FrontSide,
+  Group,
   LineSegments,
   Mesh,
   NormalBlending,
@@ -14,13 +15,14 @@ import {
   ShaderMaterial,
   SphereGeometry,
 } from "three";
-import { palette } from "../../theme";
+import { aurora, palette } from "../../theme";
 import type { Shape, Vec3 } from "./encoding";
+import type { Blend } from "./motion";
 import * as glsl from "./shaders";
 
 /**
- * The three.js objects of one view, each one draw call. None writes depth, so transparent
- * layers never sort against each other; the draw order is fixed by `renderOrder`.
+ * The three.js objects of one view, each one draw call. Only the Aurora points write depth, so
+ * transparent layers never sort against each other; the draw order is fixed by `renderOrder`.
  */
 
 type Rgb = [number, number, number];
@@ -31,13 +33,17 @@ export function rgb(hex: string): Rgb {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
-const SHAPE: Record<Shape | "hover", number> = {
+/** Every shape a mark can have: a result's shapes, the hover ring and a hollow diamond. */
+export type MarkShape = Shape | "hover" | "diamondOutline";
+
+const SHAPE: Record<MarkShape, number> = {
   disc: 0,
   ring: 1,
   diamond: 2,
   square: 3,
   squareOutline: 4,
   hover: 5,
+  diamondOutline: 6,
 };
 
 function material(
@@ -123,10 +129,87 @@ export class Cloud {
   }
 }
 
+const auroraUniforms = (worldSize: number) => ({
+  // three.js uploads a vec3 array only from one flat list of numbers.
+  uStops: { value: aurora.flatMap((stop) => rgb(stop.color)) },
+  uStopAt: { value: aurora.map((stop) => stop.at) },
+  uNeutral: { value: rgb(palette.ink3) },
+  uMix: { value: 1 },
+  uWorldSize: { value: worldSize },
+  uPxPerUnit: { value: 1 },
+  uPixelRatio: { value: 1 },
+  uOrtho: { value: 0 },
+  uSizeRange: { value: [2.4, 8] },
+  uFade: { value: [0, 1] },
+});
+
+/**
+ * Points colored by a score. The points cover each other instead of adding their light, so a
+ * point keeps its own color in a dense region; nearer points cover farther ones. Only the faint
+ * glow around them adds up.
+ */
+export class AuroraCloud {
+  readonly object = new Group();
+  private readonly geometry = new BufferGeometry();
+  private readonly materials: ShaderMaterial[] = [];
+  private readonly uniforms: ReturnType<typeof auroraUniforms>;
+  private readonly scores: BufferAttribute[];
+
+  constructor(
+    positions: BufferAttribute,
+    worldSize: number,
+    private readonly blend: Blend,
+  ) {
+    this.uniforms = auroraUniforms(worldSize);
+    this.scores = [new BufferAttribute(blend.from, 1), new BufferAttribute(blend.to, 1)];
+    this.geometry.setAttribute("position", positions);
+    this.geometry.setAttribute("aFrom", this.scores[0] as BufferAttribute);
+    this.geometry.setAttribute("aTo", this.scores[1] as BufferAttribute);
+    for (const glow of [true, false]) {
+      const layer = material(
+        glsl.auroraVertex,
+        glsl.auroraFragment,
+        // The uniform objects are shared, so setting a value updates both layers.
+        { ...this.uniforms, uGlow: { value: glow ? 1 : 0 } },
+        glow ? AdditiveBlending : NormalBlending,
+      );
+      layer.defines = { STOPS: aurora.length };
+      layer.depthTest = layer.depthWrite = !glow;
+      const points = new Points(this.geometry, layer);
+      points.frustumCulled = false;
+      points.renderOrder = glow ? 1 : 2;
+      this.materials.push(layer);
+      this.object.add(points);
+    }
+  }
+
+  /** The blend has new scores. */
+  update(): void {
+    for (const attribute of this.scores) attribute.needsUpdate = true;
+  }
+
+  setTime(now: number): void {
+    this.uniforms.uMix.value = this.blend.progress(now);
+  }
+
+  setScale(scale: ViewScale): void {
+    const u = this.uniforms;
+    u.uPxPerUnit.value = scale.pxPerUnit;
+    u.uPixelRatio.value = scale.pixelRatio;
+    u.uOrtho.value = scale.ortho ? 1 : 0;
+    u.uFade.value = scale.fade;
+  }
+
+  dispose(): void {
+    this.geometry.dispose();
+    for (const layer of this.materials) layer.dispose();
+  }
+}
+
 export interface MarkItem {
   position: Vec3;
   color: string;
-  shape: Shape | "hover";
+  shape: MarkShape;
   alpha: number;
   /** Sprite size in CSS pixels. */
   size: number;
