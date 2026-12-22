@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from vecbench.api import create_app
 from vecbench.bench import PRESETS, configure, run_benchmark
 from vecbench.databases import import_qdrant, import_s3vectors
+from vecbench.embed import BGE_M3, MODELS_FOLDER, embed_dataset, fetch_model, load_embedder
 from vecbench.environment import GitState, read_git_state
 from vecbench.files import write_atomically
 from vecbench.projection_bench import (
@@ -46,7 +47,13 @@ from vecbench.sources import (
     import_ann_benchmarks,
     import_file,
 )
-from vecbench.store import DEFAULT_DATA_ROOT, Manifest, StoredDatasetError, read_manifest
+from vecbench.store import (
+    DEFAULT_DATA_ROOT,
+    Manifest,
+    StoredDatasetError,
+    check_new_dataset,
+    read_manifest,
+)
 
 DEFAULT_README = Path("README.md")
 DEFAULT_WEB = Path("frontend/dist")
@@ -265,6 +272,31 @@ def _import_qdrant(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         return _fail(f"cannot import from Qdrant: {error}")
     return _print_import_summary(manifest)
+
+
+def _data_embed(args: argparse.Namespace) -> int:
+    models = args.data_dir / MODELS_FOLDER
+    try:
+        check_new_dataset(args.data_dir, args.name)  # before a download of hundreds of MB
+        fetch_model(models, BGE_M3, _progress)
+        manifest = embed_dataset(
+            args.data_dir, args.source, args.name, load_embedder(models, BGE_M3), _progress
+        )
+    except (OSError, ValueError) as error:
+        return _fail(f"cannot embed {args.source}: {error}")
+    embedding = manifest.embedding
+    if embedding is None:
+        raise RuntimeError(f"the manifest of {manifest.name} names no embedding model")
+    old = read_manifest(args.data_dir, args.source)
+    left_out = old.n_base + old.n_queries - manifest.n_base - manifest.n_queries
+    print(
+        f"embedded {args.source} as {manifest.name} with {embedding.model}: "
+        f"{manifest.n_base:,} base vectors, {manifest.n_queries:,} queries, {manifest.dim}-d; "
+        f"SHA-256 {manifest.sha256}\n"
+        f"left out without text: {left_out:,}; cut to the model's input length: "
+        f"{embedding.truncated:,}"
+    )
+    return 0
 
 
 def _add_stored_dataset_args(parser: argparse.ArgumentParser, *, npy_only: bool) -> None:
@@ -523,8 +555,8 @@ def _add_serve_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPar
 
 
 def _add_data_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
-    """vecbench data import: one subcommand per source."""
-    data = commands.add_parser("data", help="import vectors as stored datasets")
+    """vecbench data import: one subcommand per source; vecbench data embed."""
+    data = commands.add_parser("data", help="import or embed stored datasets")
     data_commands = data.add_subparsers(dest="data_command", required=True)
     importer = data_commands.add_parser("import", help="import vectors from a source")
     sources = importer.add_subparsers(dest="source", required=True)
@@ -568,6 +600,19 @@ def _add_data_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPars
     )
     _add_stored_dataset_args(qdrant, npy_only=False)
     qdrant.set_defaults(handler=_import_qdrant)
+    embed = data_commands.add_parser(
+        "embed",
+        help="make new vectors from the text of a stored dataset with BGE-M3 (extra: rag; "
+        "downloads the model once, 586 MB)",
+    )
+    embed.add_argument(
+        "--from", dest="source", required=True, help="stored dataset that holds text"
+    )
+    embed.add_argument("--name", required=True, help="name of the new stored dataset")
+    embed.add_argument(
+        "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
+    )
+    embed.set_defaults(handler=_data_embed)
 
 
 def _add_openapi_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:

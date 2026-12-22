@@ -86,6 +86,18 @@ class StoredText(BaseModel):
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class StoredEmbedding(BaseModel):
+    """What the manifest records when vecbench made the vectors from the text itself."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    model: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    """SHA-256 of the model file. A question can be searched only with the same model."""
+    truncated: int = Field(ge=0)
+    """Texts longer than the model reads: their vectors stand for their start only."""
+
+
 class Manifest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -110,6 +122,8 @@ class Manifest(BaseModel):
     """SHA-256 of the bytes of ``base.npy`` followed by the bytes of ``queries.npy``."""
     text: StoredText | None = None
     """Set when the import kept the text behind each vector."""
+    embedding: StoredEmbedding | None = None
+    """Set when ``vecbench data embed`` made the vectors; None when a source provided them."""
     created_at: datetime
 
     @model_validator(mode="after")
@@ -166,6 +180,13 @@ def _check_name(name: str) -> None:
             f"invalid dataset name {name!r}: use 1 to 64 lowercase letters, digits and "
             "hyphens, starting with a letter or digit"
         )
+
+
+def check_new_dataset(root: Path, name: str) -> None:
+    """Raise unless ``name`` is a valid name that no stored dataset in ``root`` has yet."""
+    _check_name(name)
+    if (root / name).exists():
+        raise FileExistsError(f"a stored dataset {name!r} already exists in {root}")
 
 
 def _clean(x: NDArray[Any], what: str) -> tuple[NDArray[np.float32], NDArray[np.bool_]]:
@@ -227,13 +248,14 @@ def write_dataset(
     split_seed: int | None = None,
     ground_truth_agreement: float | None = None,
     text: SourceText | None = None,
+    embedding: StoredEmbedding | None = None,
 ) -> Manifest:
     """Validate the vectors and write them as the stored dataset ``name`` under ``root``.
 
     The folder appears complete or not at all: the files are written to a temporary folder in
     ``root``, which is then renamed. An existing dataset of the same name is never replaced.
     """
-    _check_name(name)
+    check_new_dataset(root, name)
     _check_split(query_split, split_seed)  # before any file is written
     base32, base_kept = _clean(base, "base")
     queries32, queries_kept = _clean(queries, "queries")
@@ -247,9 +269,6 @@ def write_dataset(
         else _kept_passages(text.base, base_kept, "base")
         + _kept_passages(text.queries, queries_kept, "query")
     )
-    target = root / name
-    if target.exists():
-        raise FileExistsError(f"a stored dataset {name!r} already exists in {root}")
 
     root.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix=f".{name}.", suffix=".tmp", dir=root))
@@ -274,10 +293,11 @@ def write_dataset(
                 if text is None or passages is None
                 else _write_text(tmp / TEXT_FILE, text.field, passages)
             ),
+            embedding=embedding,
             created_at=datetime.now(UTC),
         )
         (tmp / MANIFEST_FILE).write_text(manifest.model_dump_json(indent=2) + "\n")
-        os.rename(tmp, target)
+        os.rename(tmp, root / name)
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise

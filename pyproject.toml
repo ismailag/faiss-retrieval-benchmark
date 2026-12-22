@@ -62,7 +62,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PT", "NPY", "N"]
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
-# Types for h5py, boto3, botocore and openTSNE, which ship none
+# Types for h5py, boto3, botocore, onnxruntime and openTSNE, which ship none
 # (see stubs/).
 mypy_path = "stubs"
 
