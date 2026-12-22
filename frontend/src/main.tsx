@@ -4,6 +4,7 @@ import { App } from "./App";
 import "./styles/base.css";
 import "./styles/playground.css";
 import "./styles/space.css";
+import "./styles/projection.css";
 import "./styles/tables.css";
 import "./styles/dashboard.css";
 import { applyTheme } from "./theme";

@@ -2,6 +2,7 @@ import {
   BufferAttribute,
   MOUSE,
   MathUtils,
+  type Object3D,
   OrthographicCamera,
   PerspectiveCamera,
   Quaternion,
@@ -14,7 +15,7 @@ import {
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { type Bounds, computeBounds } from "./bounds";
 import { type SpacePoints, type Vec3, vec3 } from "./encoding";
-import { type Cloud, GridLayer, type ViewScale } from "./layers";
+import { GridLayer, type ViewScale } from "./layers";
 import { Tween, easeInOut } from "./motion";
 import { niceStep, project, ticks } from "./picking";
 
@@ -50,8 +51,19 @@ export interface ViewElements {
   ticks: HTMLElement;
 }
 
+/** Where a camera stands: target x, y, z, distance, polar angle, azimuth, zoom. */
+export type CameraState = readonly number[];
+
+/** Where the camera stood when a view of `map` closed; the next view of that map starts there. */
+export interface KeptCamera {
+  map: string;
+  camera: CameraState;
+}
+
 export interface StageOptions {
   dim: 2 | 3;
+  /** Where the cameras start; the whole dataset in view when missing. */
+  camera?: CameraState;
   /** The GPU context was lost; the view cannot draw any more. */
   onLost: () => void;
 }
@@ -74,7 +86,7 @@ export interface StageView {
   rig: Rig;
   scene: Scene;
   controls: OrbitControls;
-  cloud: Pick<Cloud, "object" | "setScale" | "dispose"> | null;
+  cloud: { object: Object3D; setScale: (scale: ViewScale) => void; dispose: () => void } | null;
   grid: GridLayer;
   rect: { x: number; y: number; width: number; height: number };
   cloudXY: Float32Array;
@@ -272,7 +284,8 @@ export abstract class Stage<V extends StageView> {
     this.fitFrustum();
     if (!this.placed) {
       this.placed = true;
-      this.reset();
+      if (this.stageOptions.camera) for (const rig of this.rigs) this.applyRigState(rig, this.stageOptions.camera);
+      else this.reset();
     }
     return true;
   }
@@ -320,7 +333,7 @@ export abstract class Stage<V extends StageView> {
     return [rig.target.x, rig.target.y, rig.target.z, offset.radius, offset.phi, offset.theta, zoom];
   }
 
-  protected applyRigState(rig: Rig, state: number[]): void {
+  protected applyRigState(rig: Rig, state: CameraState): void {
     const [tx = 0, ty = 0, tz = 0, radius = 1, phi = 0, theta = 0, zoom = 1] = state;
     rig.target.set(tx, ty, tz);
     rig.camera.position.setFromSpherical(new Spherical(radius, phi, theta)).add(rig.target);
@@ -332,8 +345,16 @@ export abstract class Stage<V extends StageView> {
     this.dirty = true;
   }
 
+  /** Where the camera used last stands, to start another stage there; null before any points. */
+  cameraState(): CameraState | null {
+    const rig = this.active?.rig ?? this.rigs[0];
+    if (!rig || !this.placed) return null;
+    this.finishGlide(rig);
+    return this.rigState(rig);
+  }
+
   /** Glide (or, with reduced motion, jump) a rig to a state; then run `then`. */
-  protected glide(rig: Rig, to: number[], then?: () => void): void {
+  protected glide(rig: Rig, to: CameraState, then?: () => void): void {
     // Drop any orbit momentum first, so the glide does not fight it.
     for (const view of this.views) {
       if (view.rig !== rig) continue;

@@ -116,6 +116,7 @@ export function Controls({
   datasets,
   source,
   onSource,
+  projection = false,
 }: {
   params: Params;
   limits: ConfigResponse["limits"];
@@ -128,27 +129,33 @@ export function Controls({
   /** The chosen stored dataset's name; null for synthetic clusters. */
   source: string | null;
   onSource: (name: string | null) => void;
+  /** The projection mode searches nothing: leave out the index and the search. */
+  projection?: boolean;
 }) {
   const shared = { params, limits, minPointsPerCell, onChange };
   const ivf = params.approx === "ivf";
   const stored = datasets.find((d) => d.name === source);
   return (
-    <section className="controls card" aria-label="Playground parameters">
+    <section className="controls card" data-projection={projection || undefined} aria-label="Playground parameters">
       <fieldset className="controls-index">
-        <legend>Approximate index</legend>
-        <div className="segmented" role="group" aria-label="approximate index">
-          {(["hnsw", "ivf"] as const).map((kind) => (
-            <button
-              key={kind}
-              type="button"
-              aria-pressed={params.approx === kind}
-              onClick={() => onChange({ ...params, approx: kind })}
-            >
-              {INDEX_NAMES[kind]}
-            </button>
-          ))}
-        </div>
-        <span className="controls-label">Dimensions</span>
+        <legend>{projection ? "Dimensions" : "Approximate index"}</legend>
+        {!projection && (
+          <>
+            <div className="segmented" role="group" aria-label="approximate index">
+              {(["hnsw", "ivf"] as const).map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  aria-pressed={params.approx === kind}
+                  onClick={() => onChange({ ...params, approx: kind })}
+                >
+                  {INDEX_NAMES[kind]}
+                </button>
+              ))}
+            </div>
+            <span className="controls-label">Dimensions</span>
+          </>
+        )}
         <div className="segmented" role="group" aria-label="dimensions">
           {dimensions.map((dim) => (
             <button
@@ -202,42 +209,46 @@ export function Controls({
           />
         </div>
       </fieldset>
-      <fieldset>
-        <legend>Search</legend>
-        <Slider name="k" label="Top-K" {...shared} />
-        {ivf ? (
-          <Slider name="nprobe" label="nprobe (cells scanned)" max={params.nlist} {...shared} />
-        ) : (
-          <Slider name="ef_search" label="efSearch" min={params.k} {...shared} />
-        )}
-      </fieldset>
-      {ivf ? (
-        <fieldset>
-          <legend>IVF cells · retrained per change</legend>
-          <Slider
-            name="nlist"
-            label="nlist (cells)"
-            max={Math.floor(params.n_points / minPointsPerCell)}
-            {...shared}
-          />
-        </fieldset>
-      ) : (
-        <fieldset>
-          <legend>HNSW graph · rebuilt per change</legend>
-          <Slider name="m" label="M (links per node)" {...shared} />
-          <Slider name="ef_construction" label="efConstruction" {...shared} />
-        </fieldset>
+      {!projection && (
+        <>
+          <fieldset>
+            <legend>Search</legend>
+            <Slider name="k" label="Top-K" {...shared} />
+            {ivf ? (
+              <Slider name="nprobe" label="nprobe (cells scanned)" max={params.nlist} {...shared} />
+            ) : (
+              <Slider name="ef_search" label="efSearch" min={params.k} {...shared} />
+            )}
+          </fieldset>
+          {ivf ? (
+            <fieldset>
+              <legend>IVF cells · retrained per change</legend>
+              <Slider
+                name="nlist"
+                label="nlist (cells)"
+                max={Math.floor(params.n_points / minPointsPerCell)}
+                {...shared}
+              />
+            </fieldset>
+          ) : (
+            <fieldset>
+              <legend>HNSW graph · rebuilt per change</legend>
+              <Slider name="m" label="M (links per node)" {...shared} />
+              <Slider name="ef_construction" label="efConstruction" {...shared} />
+            </fieldset>
+          )}
+          <p className="note controls-note">
+            {stored
+              ? `The search runs on ${params.n_points.toLocaleString("en-US")} sampled vectors of ${stored.name}, in all ${stored.dim} dimensions, with cosine similarity, as in the Benchmarks tab. `
+              : ""}
+            {ivf
+              ? `IVF scans only the nprobe cells nearest to the query, so a true neighbor just across a cell border is missed. Raise nprobe to scan more cells. With small cells and nprobe 1, some result slots stay empty. Each cell needs at least ${minPointsPerCell} points, which caps nlist.`
+              : stored
+                ? "HNSW misses when the graph is weak or the search keeps too few candidates: raise M, efConstruction or efSearch. The map's dimension does not change the search."
+                : "In two and three dimensions HNSW misses only with a weak graph: raise M or efConstruction and the misses vanish. The same settings miss more often in 3-D than in 2-D, and far more often at 100 dimensions; see the Benchmarks tab."}
+          </p>
+        </>
       )}
-      <p className="note controls-note">
-        {stored
-          ? `The search runs on ${params.n_points.toLocaleString("en-US")} sampled vectors of ${stored.name}, in all ${stored.dim} dimensions, with cosine similarity, as in the Benchmarks tab. `
-          : ""}
-        {ivf
-          ? `IVF scans only the nprobe cells nearest to the query, so a true neighbor just across a cell border is missed. Raise nprobe to scan more cells. With small cells and nprobe 1, some result slots stay empty. Each cell needs at least ${minPointsPerCell} points, which caps nlist.`
-          : stored
-            ? "HNSW misses when the graph is weak or the search keeps too few candidates: raise M, efConstruction or efSearch. The map's dimension does not change the search."
-            : "In two and three dimensions HNSW misses only with a weak graph: raise M or efConstruction and the misses vanish. The same settings miss more often in 3-D than in 2-D, and far more often at 100 dimensions; see the Benchmarks tab."}
-      </p>
     </section>
   );
 }

@@ -1,0 +1,140 @@
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import type { SpacePoints } from "../space/encoding";
+import { Axes, ResetIcon } from "../space/parts";
+import type { KeptCamera, ViewElements } from "../space/stage";
+import { ProjectionEngine } from "./engine";
+
+/**
+ * One full-width view of a map, colored by score. Loaded with three.js the first time the
+ * projection mode draws it.
+ */
+
+export interface ProjectionSpaceProps {
+  dim: 2 | 3;
+  points: SpacePoints;
+  /** Names the map, for `camera`. */
+  map: string;
+  camera: RefObject<KeptCamera | null>;
+  /** One score from 0 to 1 per dot, which gives its color; null while they are measured. */
+  scores: Float32Array | null;
+  /** The tooltip of a dot. */
+  describe: (row: number) => string[];
+  /** Over the view: the numbers of the whole map. */
+  headline: ReactNode;
+  footer: ReactNode;
+  /** Set while a new map loads: the old one dims under this message. */
+  redrawing?: string;
+}
+
+export default function ProjectionSpace({
+  dim,
+  points,
+  map,
+  camera,
+  scores,
+  describe,
+  headline,
+  footer,
+  redrawing,
+}: ProjectionSpaceProps) {
+  const stage = useRef<HTMLDivElement | null>(null);
+  const parts = useRef<Partial<ViewElements>>({});
+  const engine = useRef<ProjectionEngine | null>(null);
+  const latest = useRef({ map, describe });
+  latest.current = { map, describe };
+  const [failure, setFailure] = useState<"webgl" | "lost" | null>(null);
+
+  useEffect(() => {
+    const { root, tip, axes, ticks } = parts.current;
+    if (!stage.current || !root || !tip || !axes || !ticks) return;
+    const kept = camera.current;
+    let created: ProjectionEngine;
+    try {
+      created = new ProjectionEngine(
+        stage.current,
+        { root, tip, axes, ticks },
+        {
+          dim,
+          camera: kept?.map === latest.current.map ? kept.camera : undefined,
+          describe: (row) => latest.current.describe(row),
+          onLost: () => setFailure("lost"),
+        },
+      );
+    } catch {
+      setFailure("webgl");
+      return;
+    }
+    engine.current = created;
+    return () => {
+      const state = created.cameraState();
+      if (state) camera.current = { map: latest.current.map, camera: state };
+      created.dispose();
+      engine.current = null;
+    };
+    // The playground mounts a new view when the dimension changes.
+  }, [dim, camera]);
+
+  useEffect(() => engine.current?.setPoints(points), [points]);
+  useEffect(() => engine.current?.setScores(scores), [points, scores]);
+
+  if (failure) {
+    return (
+      <div className="banner">
+        {failure === "webgl"
+          ? "The projection view needs WebGL, which this browser does not provide."
+          : "The projection view stopped: the browser lost its GPU context. Reload the page to draw it again."}
+      </div>
+    );
+  }
+
+  return (
+    <section className="space projection" aria-label="Projection quality">
+      <div className="space-stage" data-views={1} ref={stage} data-redrawing={redrawing ? "" : undefined}>
+        {redrawing && (
+          <p className="space-redrawing" role="status">
+            {redrawing}
+          </p>
+        )}
+        <div
+          className="space-view"
+          ref={(element) => {
+            parts.current.root = element ?? undefined;
+          }}
+          tabIndex={0}
+          role="application"
+          aria-roledescription={`${dim}-D scatter plot`}
+          aria-label={`Map colored by neighborhood recall. ${dim === 3 ? "Drag to rotate" : "Drag to pan"}, scroll to zoom. R resets the view.`}
+        >
+          {/* The map's axes have no units, so their labels stay hidden (space.css). */}
+          <div
+            className="space-ticks"
+            aria-hidden="true"
+            ref={(element) => {
+              parts.current.ticks = element ?? undefined;
+            }}
+          />
+          <div
+            className="space-tip"
+            hidden
+            ref={(element) => {
+              parts.current.tip = element ?? undefined;
+            }}
+          />
+          <Axes
+            refTo={(element) => {
+              parts.current.axes = element ?? undefined;
+            }}
+          />
+        </div>
+        <div className="projection-headline">{headline}</div>
+        <div className="space-tools projection-tools">
+          <button type="button" onClick={() => engine.current?.reset()} title="Back to the starting view (R)">
+            <ResetIcon />
+            Reset view
+          </button>
+        </div>
+      </div>
+      <footer className="space-foot">{footer}</footer>
+    </section>
+  );
+}

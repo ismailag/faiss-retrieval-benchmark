@@ -16,7 +16,7 @@ import {
 import { Cloud, LineLayer, type MarkItem, MarkLayer, QueryLayer, SphereLayer, type ViewScale } from "./layers";
 import { Fader, Tween } from "./motion";
 import { dragTo, pick, project, rayPlane } from "./picking";
-import { type Rig, Stage, type StageView, type ViewElements, createRig } from "./stage";
+import { type Rig, Stage, type StageOptions, type StageView, type ViewElements, createRig } from "./stage";
 
 /**
  * Exact and approximate search side by side: two views of one stage (`stage.ts`), sharing one set
@@ -40,11 +40,8 @@ const HOVER_MS = 150;
 const BREATH_MS = 2800;
 const BREATH_FRAME_MS = 33;
 
-export interface EngineOptions {
-  dim: 2 | 3;
+export interface EngineOptions extends StageOptions {
   onQuery: (query: number[]) => void;
-  /** The GPU context was lost; the view cannot draw any more. */
-  onLost: () => void;
 }
 
 interface MarkEntry extends MarkItem {
