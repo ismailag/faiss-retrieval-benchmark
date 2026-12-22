@@ -11,6 +11,7 @@ Model names: a whole response body ends in ``Response``, an object inside a body
 item or a nested field) ends in ``Out``, and request bodies and parameters have neither.
 """
 
+import base64
 import logging
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
@@ -334,6 +335,32 @@ class StoredPointsResponse(BaseModel):
     )
 
 
+SMOOTHING_DOTS = 15
+"""Nearest dots sent per dot, over which the web app can smooth the colors of the map."""
+
+
+class PreservationResponse(BaseModel):
+    n_points: int
+    k_max: int = Field(
+        description="The largest k measured: 200, or less than half of a smaller sample."
+    )
+    mean_recall: list[float] = Field(
+        description="Neighbourhood recall@k averaged over every sampled vector, for k from 1 to "
+        "k_max. The quality of the points response is the same measure over its first "
+        "quality_queries vectors."
+    )
+    kept: str = Field(
+        description="Base64 of n_points x k_max unsigned bytes, one row per vector: byte k - 1 is "
+        "how many of the vector's k nearest neighbors (cosine, full dimension) are also among its "
+        "k nearest dots (Euclidean, on the map). Divided by k, it is the vector's recall@k."
+    )
+    smoothing_dots: int
+    nearest_dots: str = Field(
+        description="Base64 of n_points x smoothing_dots little-endian unsigned 16-bit ids, one "
+        "row per dot: the dots nearest to it on the map, nearest first, without itself."
+    )
+
+
 class ConfigResponse(BaseModel):
     defaults: PlaygroundDefaults
     limits: PlaygroundLimits
@@ -519,6 +546,26 @@ def stored_points(
         quality_queries=view.quality.n_queries,
         dataset_dim=view.dataset_dim,
         dataset_n_base=view.dataset_n_base,
+    )
+
+
+@router.get("/api/playground/stored/{name}/preservation", responses=STORED_ERRORS)
+def stored_preservation(
+    name: DatasetName, params: Annotated[StoredViewParams, Query()], data_dir: DataDir
+) -> PreservationResponse:
+    _use_request_faiss_threads()
+    try:
+        result = playground.stored_preservation(_stored(data_dir, name, params))
+    except (FileNotFoundError, ValueError) as error:
+        raise _stored_error(error) from error
+    dots = result.near_on_map[:, :SMOOTHING_DOTS]
+    return PreservationResponse(
+        n_points=len(result.kept),
+        k_max=result.k_max,
+        mean_recall=result.mean_recall().tolist(),
+        kept=base64.b64encode(result.kept.tobytes()).decode("ascii"),
+        smoothing_dots=dots.shape[1],
+        nearest_dots=base64.b64encode(dots.astype("<u2").tobytes()).decode("ascii"),
     )
 
 

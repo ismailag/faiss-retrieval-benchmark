@@ -24,6 +24,7 @@ from vecbench.playground import (
     compare_stored,
     generate,
     query_vector_at,
+    stored_preservation,
     stored_view,
 )
 from vecbench.projection_quality import evaluate
@@ -436,6 +437,17 @@ def test_a_stored_view_reports_its_map_quality_over_the_first_sampled_vectors(
     assert [q.k for q in view.quality.by_k] == [5, 10, 20, 50]
     assert 0.0 < view.quality.by_k[1].recall < 1.0
     assert view.dataset_n_base == 3_000
+
+
+def test_stored_preservation_does_not_fit_the_map_again(data_root: Path) -> None:
+    stored_view(stored(data_root))
+    fits = playground._tsne_map.cache_info().misses
+
+    first = stored_preservation(stored(data_root))
+
+    assert first.kept.shape == (2_000, 200)
+    assert stored_preservation(stored(data_root)) is first
+    assert playground._tsne_map.cache_info().misses == fits
 
 
 def test_true_neighbors_sit_closer_to_the_query_on_the_map_than_other_vectors(
