@@ -20,6 +20,10 @@ For each ``k``, over ``Q`` query rows of ``N``:
 The normalization holds for ``k < N / 2``; larger ``k`` are skipped. Ranks are computed for a
 batch of queries at a time, so memory stays near ``batch_bytes`` whatever ``N`` is; no ``N x N``
 matrix is built.
+
+``preservation`` measures recall per vector instead of on average: how many of each vector's true
+neighbours the map keeps, at every ``k`` up to a limit. It ranks only the ``k_max`` nearest rows of
+each space, so it is cheap enough to run over every vector.
 """
 
 from collections.abc import Sequence
@@ -38,6 +42,8 @@ RANK_BATCH_BYTES = 64 * 2**20
 _BYTES_PER_RANKED_ROW = 40
 """Per query and per row, at the peak: FAISS ids (8) and distances (4), the ids without the
 query (8), the two rank arrays (4 each), and the boolean masks."""
+_PRESERVATION_BATCH = 256
+"""Rows searched at a time by ``preservation``: 5 MB of ranks for 10,000 vectors."""
 
 
 @dataclass(frozen=True)
@@ -57,6 +63,41 @@ class ProjectionQuality:
     by_k: tuple[KQuality, ...]
     skipped_ks: tuple[int, ...]
     """Requested ``k`` that are at least ``N / 2``."""
+
+
+@dataclass(frozen=True)
+class Preservation:
+    """Every vector's neighbourhood in both spaces, and how much of it the map keeps."""
+
+    near_in_space: NDArray[np.int32]
+    """Row ``i``: the ``k_max`` nearest other rows of vector ``i``, nearest first."""
+    near_on_map: NDArray[np.int32]
+    """Row ``i``: the ``k_max`` nearest other dots of dot ``i``, nearest first."""
+    kept: NDArray[np.uint8]
+    """``kept[i, k - 1]``: how many of the ``k`` nearest of both lists are the same rows."""
+
+    @property
+    def k_max(self) -> int:
+        return int(self.kept.shape[1])
+
+    def mean_recall(self) -> NDArray[np.float64]:
+        """Neighbourhood recall@k over every vector, for ``k`` from 1 to ``k_max``."""
+        mean: NDArray[np.float64] = self.kept.mean(axis=0) / np.arange(1, self.k_max + 1)
+        return mean
+
+
+@dataclass(frozen=True)
+class Neighbourhood:
+    """One vector's ``k_max`` nearest rows in each space, with their ranks in the other one."""
+
+    space_ids: NDArray[np.int32]
+    space_similarities: NDArray[np.float64]
+    space_map_ranks: NDArray[np.int32]
+    """Where each of ``space_ids`` comes among the dots, nearest first from 1."""
+    map_ids: NDArray[np.int32]
+    map_similarities: NDArray[np.float64]
+    map_space_ranks: NDArray[np.int32]
+    """Where each of ``map_ids`` comes among the vectors, nearest first from 1."""
 
 
 def evaluate(
@@ -114,6 +155,74 @@ def evaluate(
     )
 
 
+def preservation(vectors: Vectors, points: NDArray[Any], *, k_max: int) -> Preservation:
+    """How many of each vector's ``k`` nearest neighbours the map keeps, for every ``k`` up to
+    ``k_max``. Populations, metrics and the left-out row are those of ``evaluate``, so the mean
+    over the vectors is its recall."""
+    n = len(vectors)
+    on_map = _check_points(points, n)
+    if not 1 <= k_max <= min(n - 1, np.iinfo(np.uint8).max):
+        raise ValueError(f"k_max must be between 1 and {min(n - 1, 255)}, got {k_max}")
+    space, plane = faiss.IndexFlatIP(vectors.shape[1]), faiss.IndexFlatL2(on_map.shape[1])
+    space.add(vectors)
+    plane.add(on_map)
+
+    near_in_space = np.empty((n, k_max), dtype=np.int32)
+    near_on_map = np.empty((n, k_max), dtype=np.int32)
+    kept = np.empty((n, k_max), dtype=np.uint8)
+    for start in range(0, n, _PRESERVATION_BATCH):
+        ids = np.arange(start, min(start + _PRESERVATION_BATCH, n))
+        true, drawn = (
+            _nearest(space, vectors[ids], ids, k_max),
+            _nearest(plane, on_map[ids], ids, k_max),
+        )
+        near_in_space[ids], near_on_map[ids] = true, drawn
+        rows = np.arange(len(ids))[:, None]
+        places = np.arange(k_max, dtype=np.int32)
+        place_on_map = np.full((len(ids), n), k_max, dtype=np.int32)
+        place_on_map[rows, drawn] = places
+        # A shared neighbour counts from the k at which both lists have reached it.
+        reached = np.maximum(place_on_map[rows, true], places)
+        shared = reached < k_max
+        added = np.bincount((rows * k_max + reached)[shared], minlength=len(ids) * k_max)
+        kept[ids] = added.reshape(len(ids), k_max).cumsum(axis=1)
+    return Preservation(near_in_space=near_in_space, near_on_map=near_on_map, kept=kept)
+
+
+def neighbourhood(
+    vectors: Vectors, points: NDArray[Any], near: Preservation, row: int
+) -> Neighbourhood:
+    """Vector ``row``'s nearest rows in both spaces, from ``near``, each with its rank in the
+    other space among all rows."""
+    n = len(vectors)
+    on_map = _check_points(points, n)
+    if not 0 <= row < n:
+        raise ValueError(f"row must be between 0 and {n - 1}, got {row}")
+    ids = np.array([row])
+
+    def ranks(data: NDArray[np.float32], index: faiss.Index, listed: NDArray[np.int32]) -> Any:
+        index.add(data)
+        rank = _ranks(index, data[ids], ids, n)[0]
+        # Ties may come in another order in a full search: the lists of ``near`` decide up to
+        # k_max, so the ranks always agree with ``near.kept``.
+        rank = np.maximum(rank, near.k_max + 1)
+        rank[listed] = np.arange(1, near.k_max + 1)
+        return rank
+
+    true, drawn = near.near_in_space[row], near.near_on_map[row]
+    rank_in_space = ranks(vectors, faiss.IndexFlatIP(vectors.shape[1]), true)
+    rank_on_map = ranks(on_map, faiss.IndexFlatL2(on_map.shape[1]), drawn)
+    similarity = np.asarray(vectors, dtype=np.float64) @ np.asarray(vectors[row], dtype=np.float64)
+    return Neighbourhood(
+        space_ids=true,
+        space_similarities=similarity[true],
+        space_map_ranks=rank_on_map[true],
+        map_ids=drawn,
+        map_similarities=similarity[drawn],
+        map_space_ranks=rank_in_space[drawn],
+    )
+
+
 def map_recall(exact_ids: Sequence[int], points: NDArray[Any], spot: Sequence[float]) -> float:
     """One query's recall on the map: the share of its ``k`` true neighbours (``exact_ids``, ids
     into ``points``) that are among the ``k`` dots nearest to ``spot``, where it is drawn.
@@ -136,6 +245,16 @@ def _check_points(points: NDArray[Any], n: int) -> NDArray[np.float32]:
     if not np.isfinite(points).all():
         raise ValueError("points must be finite")
     return np.ascontiguousarray(points, dtype=np.float32)
+
+
+def _nearest(index: faiss.Index, rows: NDArray[np.float32], ids: NDArray[Any], k: int) -> Any:
+    """Each row's ``k`` nearest other rows of ``index``, nearest first."""
+    found = index.search(rows, k + 1)[1]
+    own = found == ids[:, None]
+    # More than k rows equal to this one can push it out of its own results: every result is
+    # then another row, and the last one is one too many.
+    own[~own.any(axis=1), -1] = True
+    return found[~own].reshape(len(ids), k)
 
 
 def _ranks(index: faiss.Index, rows: NDArray[np.float32], ids: NDArray[Any], n: int) -> Any:
