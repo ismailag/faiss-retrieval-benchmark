@@ -713,6 +713,11 @@ export interface components {
              */
             approx_index: "hnsw" | "ivf";
             /**
+             * Embed Ms
+             * @description A question only: the milliseconds the model took to turn it into its vector, measured once; not a benchmark result.
+             */
+            embed_ms: number | null;
+            /**
              * Empty Slots
              * @description Result slots IVF could not fill: its scanned cells held fewer than k points.
              */
@@ -743,7 +748,7 @@ export interface components {
             missed_ids: number[];
             /**
              * Query
-             * @description The query on the view: itself for synthetic data, the clicked spot on the map for a stored dataset.
+             * @description The query on the view: itself for synthetic data; for a stored dataset the clicked spot on the map, or about where the map puts the question.
              */
             query: number[];
             /**
@@ -781,6 +786,11 @@ export interface components {
         };
         /** StoredDatasetOut */
         StoredDatasetOut: {
+            /**
+             * Can Ask
+             * @description Its vectors are from the server's embedding model, so a question can be searched.
+             */
+            can_ask: boolean;
             /**
              * Dim
              * @description Dimension of the vectors.
@@ -835,9 +845,14 @@ export interface components {
             k: number;
             /**
              * Query
-             * @description The clicked spot: one coordinate per dimension of the map. The server builds the query's full vector from the sampled vectors drawn nearest to it.
+             * @description The clicked spot: one coordinate per dimension of the map. The server builds the query's full vector from the sampled vectors drawn nearest to it. Give either query or question.
              */
-            query: number[];
+            query?: number[] | null;
+            /**
+             * Question
+             * @description A question or any other text, for a dataset with can_ask. The server embeds it with the model that made the dataset's vectors.
+             */
+            question?: string | null;
         };
         /** StoredViewParams */
         StoredViewParams: {
@@ -1325,6 +1340,15 @@ export interface operations {
             };
             /** @description The dataset's files changed after the import. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The embedding model for questions is not installed on the server. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

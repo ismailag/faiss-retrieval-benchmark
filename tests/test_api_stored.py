@@ -58,8 +58,8 @@ def test_datasets_lists_stored_datasets_without_their_origin(stored_client: Test
 
     assert response.status_code == 200
     assert response.json() == [
-        {"name": "glove-like", "dim": 12, "n_base": 1_500, "n_queries": 30},
-        {"name": "mine", "dim": 12, "n_base": 1_500, "n_queries": 30},
+        {"name": "glove-like", "dim": 12, "n_base": 1_500, "n_queries": 30, "can_ask": False},
+        {"name": "mine", "dim": 12, "n_base": 1_500, "n_queries": 30, "can_ask": False},
     ]
     assert "private-host" not in response.text
 

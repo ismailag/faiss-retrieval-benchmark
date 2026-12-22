@@ -167,6 +167,7 @@ def test_search_returns_exact_neighbors_and_classification(client: TestClient) -
         "map_recall",
         "empty_slots",
         "ivf",
+        "embed_ms",
         "timing_us",
     }
     base = generate(PlaygroundDataset(**DATASET)).base.astype(np.float64)
@@ -178,7 +179,7 @@ def test_search_returns_exact_neighbors_and_classification(client: TestClient) -
     assert set(body["matched_ids"]) | set(body["missed_ids"]) == set(body["exact"]["ids"])
     assert body["timing_us"]["repeats"] == 25
     assert (body["approx_index"], body["ivf"], body["empty_slots"]) == ("hnsw", None, 0)
-    assert body["map_recall"] is None
+    assert (body["map_recall"], body["embed_ms"]) == (None, None)
 
 
 def test_ivf_search_returns_the_scanned_cells(client: TestClient) -> None:

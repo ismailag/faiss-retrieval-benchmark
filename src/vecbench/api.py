@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from vecbench import playground
+from vecbench.embed import EmbeddingError
 from vecbench.metrics import Summary
 from vecbench.playground import (
     DEFAULTS,
@@ -198,28 +199,54 @@ class NeighborhoodParams(StoredViewParams):
     row: int = Field(ge=0, description="The sampled vector: an index into the map's points.")
 
 
+MAX_QUESTION_CHARS = 1_000
+
+
 class StoredSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     dataset: StoredViewParams
-    query: list[FiniteFloat] = Field(
+    query: list[FiniteFloat] | None = Field(
+        default=None,
         min_length=min(DIMENSIONS),
         max_length=max(DIMENSIONS),
         description="The clicked spot: one coordinate per dimension of the map. The server "
-        "builds the query's full vector from the sampled vectors drawn nearest to it.",
+        "builds the query's full vector from the sampled vectors drawn nearest to it. Give "
+        "either query or question.",
+    )
+    question: str | None = Field(
+        default=None,
+        max_length=MAX_QUESTION_CHARS,
+        description="A question or any other text, for a dataset with can_ask. The server "
+        "embeds it with the model that made the dataset's vectors.",
     )
     k: int = _bounded(LIMITS.k)
     hnsw: HnswSettings | None = None
     ivf: IvfSettings | None = None
 
+    _start: list[float] | str = PrivateAttr()
     _approx: HnswSearch | IvfSearch = PrivateAttr()
 
     @model_validator(mode="after")
-    def _one_valid_index(self) -> Self:
-        if len(self.query) != self.dataset.dim:
-            raise ValueError(f"query must have {self.dataset.dim} coordinates (dataset.dim)")
+    def _one_start_and_index(self) -> Self:
+        self._start = self._one_start()
         self._approx = _approx_search(self.k, self.hnsw, self.ivf, self.dataset.n_points)
         return self
+
+    def _one_start(self) -> list[float] | str:
+        if self.query is not None and self.question is None:
+            if len(self.query) != self.dataset.dim:
+                raise ValueError(f"query must have {self.dataset.dim} coordinates (dataset.dim)")
+            return self.query
+        if self.question is not None and self.query is None:
+            if not self.question.strip():
+                raise ValueError("question must not be blank")
+            return self.question.strip()
+        raise ValueError("give either query or question")
+
+    def start(self) -> list[float] | str:
+        """What to search from: the spot, or the question's text."""
+        return self._start
 
     def approx(self) -> HnswSearch | IvfSearch:
         """The approximate index to compare with exact search, built by the validator."""
@@ -271,8 +298,8 @@ class SearchResponse(BaseModel):
     )
     k: int
     query: list[float] = Field(
-        description="The query on the view: itself for synthetic data, the clicked spot on the "
-        "map for a stored dataset."
+        description="The query on the view: itself for synthetic data; for a stored dataset the "
+        "clicked spot on the map, or about where the map puts the question."
     )
     approx_index: ApproxKind
     exact: NeighborsOut
@@ -294,6 +321,10 @@ class SearchResponse(BaseModel):
         description="Result slots IVF could not fill: its scanned cells held fewer than k points."
     )
     ivf: IvfCellsOut | None = Field(description="The IVF cells; null for HNSW.")
+    embed_ms: float | None = Field(
+        description="A question only: the milliseconds the model took to turn it into its "
+        "vector, measured once; not a benchmark result."
+    )
     timing_us: SearchTimingOut = Field(
         description="One query on the server, repeated; not a benchmark result."
     )
@@ -309,6 +340,10 @@ class StoredDatasetOut(BaseModel):
     dim: int = Field(description="Dimension of the vectors.")
     n_base: int
     n_queries: int
+    can_ask: bool = Field(
+        description="Its vectors are from the server's embedding model, so a question can be "
+        "searched."
+    )
 
 
 class MapQualityOut(BaseModel):
@@ -549,6 +584,7 @@ def datasets(data_dir: DataDir) -> list[StoredDatasetOut]:
                 dim=manifest.dim,
                 n_base=manifest.n_base,
                 n_queries=manifest.n_queries,
+                can_ask=playground.takes_questions(manifest),
             )
         )
     return found
@@ -561,12 +597,15 @@ def _stored(data_dir: Path, name: str, params: StoredViewParams) -> StoredPlaygr
 
 
 def _stored_error(error: Exception) -> HTTPException:
-    """404 for a missing dataset, 500 for changed files, 422 for any other invalid input."""
+    """404 for a missing dataset, 500 for changed files, 503 when questions cannot be embedded
+    here, 422 for any other invalid input."""
     if isinstance(error, FileNotFoundError):
         return HTTPException(404, str(error))
     if isinstance(error, StoredDatasetError):
         logger.error("stored dataset cannot be used: %s", error)
         return HTTPException(500, str(error))
+    if isinstance(error, EmbeddingError):
+        return HTTPException(503, str(error))
     return HTTPException(422, str(error))
 
 
@@ -655,7 +694,16 @@ def stored_neighborhood(
     )
 
 
-@router.post("/api/playground/stored/{name}/search", responses=STORED_ERRORS)
+@router.post(
+    "/api/playground/stored/{name}/search",
+    responses={
+        **STORED_ERRORS,
+        503: {
+            "model": ErrorResponse,
+            "description": "The embedding model for questions is not installed on the server.",
+        },
+    },
+)
 def stored_search(
     name: DatasetName, request: StoredSearchRequest, data_dir: DataDir
 ) -> SearchResponse:
@@ -663,7 +711,7 @@ def stored_search(
     try:
         result = playground.compare_stored(
             _stored(data_dir, name, request.dataset),
-            request.query,
+            request.start(),
             k=request.k,
             approx=request.approx(),
         )
@@ -689,6 +737,7 @@ def _search_response(
         recall=result.recall,
         map_recall=result.map_recall,
         empty_slots=result.empty_slots,
+        embed_ms=result.embed_ms,
         ivf=None
         if cells is None
         else IvfCellsOut(

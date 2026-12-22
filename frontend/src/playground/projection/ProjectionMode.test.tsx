@@ -36,7 +36,7 @@ describe("headline", () => {
 
 describe("without a projection", () => {
   it("offers the stored datasets", () => {
-    const datasets = [{ name: "glove", dim: 100, n_base: 9_000, n_queries: 10 }];
+    const datasets = [{ name: "glove", dim: 100, n_base: 9_000, n_queries: 10, can_ask: false }];
     const html = renderToStaticMarkup(<NoProjection datasets={datasets} onSource={() => {}} />);
     expect(text(html)).toContain("glove · 100-D");
     expect(html).not.toContain("data import");
