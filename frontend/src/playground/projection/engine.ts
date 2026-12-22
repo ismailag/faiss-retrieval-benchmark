@@ -113,7 +113,8 @@ export class ProjectionEngine extends Stage<View> {
     if (points === this.points) return;
     this.blend = new Blend(points.points.length, RECOLOR_MS);
     this.replacePoints(points);
-    this.hovered = -1;
+    // Equal to no row, so the next hover update redraws or removes the ring of the old map.
+    this.hovered = Number.NaN;
     this.hoverDirty = true;
     this.dirty = true;
   }
