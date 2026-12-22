@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import uvicorn
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import ValidationError
 
 from vecbench.api import create_app
@@ -319,6 +320,10 @@ def _report(args: argparse.Namespace) -> int:
     return _render(result, args.charts or output_paths(result.config.preset)[1], args.readme)
 
 
+LOCAL_HOST_NAMES = ("localhost", "127.0.0.1", "[::1]")
+"""The names a browser on this machine uses for it."""
+
+
 def _is_loopback(host: str) -> bool:
     if host == "localhost":
         return True
@@ -342,6 +347,10 @@ def _serve(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
     app = create_app(results_dir=args.results_dir, data_dir=args.data_dir, web_dir=args.web)
+    if _is_loopback(args.host):
+        # A web page can point its own name at 127.0.0.1 (DNS rebinding) and then read this API,
+        # which may hold private text. Its requests still carry that name.
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*LOCAL_HOST_NAMES, args.host])
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
