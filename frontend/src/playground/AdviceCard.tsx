@@ -1,0 +1,119 @@
+import { useState } from "react";
+import { type Advice, type AdviceSetting, type ConfigResponse, api } from "../api";
+import { useRequest } from "../useRequest";
+import { type Params, consistent } from "./Controls";
+
+/** The recall a fast index must reach: loose, usual and strict. */
+const TARGETS = [0.9, 0.95, 0.99] as const;
+
+/**
+ * The playground's parameters with an advised setting and the k it was measured for, or null when
+ * the playground cannot search with exactly that setting.
+ */
+export function settingsFrom(
+  fast: AdviceSetting,
+  k: number,
+  params: Params,
+  limits: ConfigResponse["limits"],
+  minPointsPerCell: number,
+): Params | null {
+  const changes: Partial<Params> = fast.hnsw
+    ? { approx: "hnsw", ...fast.hnsw, ef_search: fast.ef_search ?? 0 }
+    : { approx: "ivf", nlist: fast.ivf?.nlist ?? 0, nprobe: fast.nprobe ?? 0 };
+  const names = fast.hnsw ? (["m", "ef_construction", "ef_search"] as const) : (["nlist", "nprobe"] as const);
+  const next = consistent({ ...params, ...changes, k }, minPointsPerCell);
+  const exactly = names.every(
+    (name) => next[name] === changes[name] && next[name] >= limits[name].min && next[name] <= limits[name].max,
+  );
+  return exactly ? next : null;
+}
+
+/** Both answers of the advisor, each with its measured reasons. */
+export function AdviceView({
+  advice,
+  settings,
+  inUse,
+  onUse,
+}: {
+  advice: Advice;
+  /** The parameters the button sets; null when the playground cannot use the advised index. */
+  settings: Params | null;
+  inUse: boolean;
+  onUse: (params: Params) => void;
+}) {
+  const { fast } = advice;
+  return (
+    <>
+      <div className="advice-answers">
+        <div>
+          <h4>Best overall</h4>
+          <p className="advice-name">{advice.best === "fast" && fast ? fast.label : "Exact search"}</p>
+          <p className="note">{advice.best_reason}</p>
+        </div>
+        <div>
+          <h4>Best fast index</h4>
+          <p className="advice-name">{fast ? fast.label : "None"}</p>
+          <p className="note">{advice.fast_reason}</p>
+          {fast && (
+            <button type="button" disabled={inUse || settings === null} onClick={() => settings && onUse(settings)}>
+              {inUse ? "In use" : "Use these settings"}
+            </button>
+          )}
+          {fast && settings === null && (
+            <span className="note"> This setting is outside the playground's limits or needs more sampled vectors.</span>
+          )}
+        </div>
+      </div>
+      <p className="note">
+        Measured on this computer over all {advice.n_base.toLocaleString("en-US")} vectors with the dataset's own{" "}
+        {advice.n_queries.toLocaleString("en-US")} queries, one thread per query. Typed questions can reach another
+        recall, and the playground searches only the sampled vectors.
+      </p>
+    </>
+  );
+}
+
+/** The advice `vecbench advise` measured for a stored dataset, for the recall the user needs. */
+export function AdviceCard({
+  dataset,
+  params,
+  limits,
+  minPointsPerCell,
+  onUse,
+}: {
+  dataset: string;
+  params: Params;
+  limits: ConfigResponse["limits"];
+  minPointsPerCell: number;
+  onUse: (params: Params) => void;
+}) {
+  const [target, setTarget] = useState<number>(0.95);
+  const advice = useRequest(`${dataset}|${target}`, (signal) => api.storedAdvice(dataset, target, signal), 0);
+  const fast = advice.data?.fast;
+  const settings =
+    advice.data && fast ? settingsFrom(fast, advice.data.k, params, limits, minPointsPerCell) : null;
+  return (
+    <section className="card advice" aria-label="Index advisor">
+      <header>
+        <h3>Which index should I use?</h3>
+        <div className="segmented" role="group" aria-label="recall a fast index must reach">
+          {TARGETS.map((t) => (
+            <button key={t} type="button" aria-pressed={t === target} onClick={() => setTarget(t)}>
+              recall ≥ {t.toFixed(2)}
+            </button>
+          ))}
+        </div>
+      </header>
+      {advice.error && <p className="note">{advice.error}</p>}
+      {!advice.error && !advice.data && <p className="note">Loading the advice…</p>}
+      {!advice.error && advice.data && (
+        <AdviceView
+          advice={advice.data}
+          settings={settings}
+          inUse={settings !== null && JSON.stringify(settings) === JSON.stringify(params)}
+          onUse={onUse}
+        />
+      )}
+    </section>
+  );
+}

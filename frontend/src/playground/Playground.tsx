@@ -10,6 +10,7 @@ import {
   api,
 } from "../api";
 import { useRequest } from "../useRequest";
+import { AdviceCard } from "./AdviceCard";
 import { AskBox, type AskState } from "./AskBox";
 import { Controls, type Dimension, type Params, consistent, paramsFrom } from "./Controls";
 import { MissCost, missSentence } from "./MissCost";
@@ -306,6 +307,16 @@ export function Playground({ config }: { config: ConfigResponse }) {
         onSource={choose}
         projection={projecting}
       />
+      {!projecting && stored && (
+        <AdviceCard
+          key={`advice:${stored.name}`}
+          dataset={stored.name}
+          params={params}
+          limits={config.limits}
+          minPointsPerCell={config.min_points_per_cell}
+          onUse={setParams}
+        />
+      )}
       {!projecting && result && <MetricsBar result={result} loading={search.loading || points.loading} />}
       {!projecting && result && stored && (
         <MissCost
