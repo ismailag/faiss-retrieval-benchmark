@@ -237,3 +237,17 @@ def test_data_embed_checks_the_name_before_the_download(
 
     assert code == 2
     assert not (tmp_path / MODELS_FOLDER).exists()
+
+
+def test_a_dataset_without_text_is_refused_before_the_download(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    downloads: list[Path] = []
+    monkeypatch.setattr("vecbench.cli.fetch_model", lambda folder, *_: downloads.append(folder))
+    write_dataset(tmp_path, "bare", np.eye(3), np.eye(3)[:1], source=SOURCE)
+
+    code = main(["data", "embed", "--from=bare", "--name=new", f"--data-dir={tmp_path}"])
+
+    assert code == 2
+    assert "holds no text" in capsys.readouterr().err
+    assert downloads == []

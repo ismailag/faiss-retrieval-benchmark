@@ -1,4 +1,4 @@
-import type { SearchResponse } from "../api";
+import type { QuestionModel, SearchResponse } from "../api";
 
 const micro = (v: number) => (v < 100 ? v.toFixed(1) : v.toFixed(0));
 
@@ -9,7 +9,16 @@ export const INDEX = {
 
 const EXACT_INDEX = { l2: "IndexFlatL2", cosine: "IndexFlatIP" } as const;
 
-export function MetricsBar({ result, loading }: { result: SearchResponse; loading: boolean }) {
+export function MetricsBar({
+  result,
+  loading,
+  model = null,
+}: {
+  result: SearchResponse;
+  loading: boolean;
+  /** What embeds the questions; null when the data takes none. */
+  model?: QuestionModel | null;
+}) {
   const { exact, approx, repeats } = result.timing_us;
   const cosine = result.metric === "cosine";
   const index = INDEX[result.approx_index];
@@ -71,11 +80,11 @@ export function MetricsBar({ result, loading }: { result: SearchResponse; loadin
           {micro(approx.min)}–{micro(approx.max)} µs
         </div>
       </div>
-      {result.embed_ms !== null && (
+      {result.embed_ms !== null && model && (
         <div className="metric">
-          <div className="label">Question to vector (BGE-M3)</div>
+          <div className="label">Question to vector ({model.host === null ? "BGE-M3" : model.name})</div>
           <div className="value">{result.embed_ms.toFixed(1)} ms</div>
-          <div className="range">measured once</div>
+          <div className="range">measured once{model.host !== null && ", with the network"}</div>
         </div>
       )}
       <p className="note" style={{ flexBasis: "100%", margin: 0 }}>

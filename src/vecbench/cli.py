@@ -331,6 +331,11 @@ def _data_embed(args: argparse.Namespace) -> int:
     models = args.data_dir / MODELS_FOLDER
     try:
         check_new_dataset(args.data_dir, args.name)  # before a download of hundreds of MB
+        old = read_manifest(args.data_dir, args.source)
+        if old.text is None:
+            return _fail(
+                f"cannot embed {args.source}: it holds no text; import it again with its text"
+            )
         fetch_model(models, BGE_M3, _progress)
         manifest = embed_dataset(
             args.data_dir, args.source, args.name, load_embedder(models, BGE_M3), _progress
@@ -340,7 +345,6 @@ def _data_embed(args: argparse.Namespace) -> int:
     embedding = manifest.embedding
     if embedding is None:
         raise RuntimeError(f"the manifest of {manifest.name} names no embedding model")
-    old = read_manifest(args.data_dir, args.source)
     left_out = old.n_base + old.n_queries - manifest.n_base - manifest.n_queries
     print(
         f"embedded {args.source} as {manifest.name} with {embedding.model}: "
@@ -453,7 +457,8 @@ def _serve(args: argparse.Namespace) -> int:
     if not local:
         print(
             f"warning: the API has no authentication; listening on {args.host} exposes it to "
-            "that network, so it can only be read: connecting and importing data are off",
+            "that network, so it can only be read: connecting and importing data are off, and so "
+            "are questions to your own model",
             file=sys.stderr,
         )
     app = create_app(

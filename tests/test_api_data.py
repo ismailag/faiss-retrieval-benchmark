@@ -277,6 +277,8 @@ WRITES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/api/sources/qdrant/inspect", {"url": "http://127.0.0.1:1"}),
     ("POST", "/api/sources/s3vectors/inspect", {}),
     ("POST", "/api/jobs", {"kind": "advise", "dataset": "mine"}),
+    ("POST", "/api/jobs", {"kind": "check_model", "dataset": "mine"}),
+    ("POST", "/api/jobs", {"kind": "embed", "source": "mine", "name": "new"}),
     ("GET", "/api/jobs/x", None),
     ("DELETE", "/api/jobs/x", None),
     ("DELETE", "/api/datasets/mine", None),

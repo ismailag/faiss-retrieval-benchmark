@@ -38,14 +38,20 @@ def serve_model(
     answer: tuple[int, bytes] | None = None,
     location: str | None = None,
     held: threading.Event | None = None,
+    port: int = 0,
 ) -> Iterator[FakeModel]:
-    """Serve ``vector`` as the model ``tiny`` on a free local port.
+    """Serve ``vector`` as the model ``tiny`` on a local port, by default a free one.
 
     With ``api_key`` every other key is refused. ``answer`` replaces every answer, ``location``
     makes it a redirect, and a request waits for ``held``, if given.
     """
 
     class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            """What a client sends that follows a redirect."""
+            model.keys.append(self.headers.get("authorization"))
+            self._error(405, "POST only")
+
         def do_POST(self) -> None:
             body = json.loads(self.rfile.read(int(self.headers["content-length"])))
             key = self.headers.get("authorization")
@@ -84,7 +90,7 @@ def serve_model(
         def log_message(self, format: str, *args: Any) -> None:
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
     model = FakeModel(url=f"http://127.0.0.1:{server.server_port}/v1")
     thread = threading.Thread(target=server.serve_forever, daemon=True)

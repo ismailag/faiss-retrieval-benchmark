@@ -85,7 +85,9 @@ export function loadingMessage(stored: string | undefined): string {
 
 /** What the map says while a search on a stored dataset takes long, with the usual causes. */
 export function searchingMessage(stored: StoredDataset, question: boolean): string {
-  const model = question ? "The first question loads the model, up to about 40 s. " : "";
+  // Only BGE-M3 is loaded by the server; the user's own model runs elsewhere.
+  const loads = question && stored.question_model?.host === null;
+  const model = loads ? "The first question loads the model, up to about 40 s. " : "";
   return `Searching ${searchedVectors(stored)}. ${model}A new index over many vectors can take minutes.`;
 }
 
@@ -267,10 +269,10 @@ export function Playground({ config }: { config: ConfigResponse }) {
         <AskBox
           key={stored.name}
           dataset={stored}
-          askable={(datasets.data ?? []).filter((d) => d.can_ask).map((d) => d.name)}
+          askable={(datasets.data ?? []).filter((d) => d.question_model).map((d) => d.name)}
           asked={asked}
           state={askState}
-          warning={result && weakMatch(result)}
+          warning={result && weakMatch(result, stored.question_model)}
           outcome={result && missSentence(result)}
           onAsk={(question) => setStart({ question })}
           onSwitch={choose}
@@ -348,7 +350,9 @@ export function Playground({ config }: { config: ConfigResponse }) {
           onUse={setParams}
         />
       )}
-      {!projecting && result && <MetricsBar result={result} loading={search.loading || points.loading} />}
+      {!projecting && result && (
+        <MetricsBar result={result} loading={search.loading || points.loading} model={stored?.question_model} />
+      )}
       {!projecting && result && stored && (
         <MissCost
           result={result}

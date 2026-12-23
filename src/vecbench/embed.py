@@ -52,7 +52,7 @@ _REPORT_EVERY = 200
 
 
 class EmbeddingError(ValueError):
-    """Text cannot be embedded: the ``rag`` extra or the model files are missing or wrong."""
+    """Text cannot be embedded: the model is missing, does not answer or is the wrong one."""
 
 
 @dataclass(frozen=True, kw_only=True)

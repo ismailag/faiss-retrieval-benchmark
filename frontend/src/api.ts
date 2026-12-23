@@ -18,6 +18,7 @@ export type SearchCase = Schemas["SearchCase"];
 export type SearchRequest = Schemas["SearchRequest"];
 export type SearchResponse = Schemas["SearchResponse"];
 export type StoredDataset = Schemas["StoredDatasetOut"];
+export type QuestionModel = Schemas["QuestionModelOut"];
 export type StoredPointsResponse = Schemas["StoredPointsResponse"];
 export type StoredSearchRequest = Schemas["StoredSearchRequest"];
 export type StoredViewParams = Schemas["StoredViewParams"];

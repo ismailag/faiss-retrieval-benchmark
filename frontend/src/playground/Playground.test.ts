@@ -109,10 +109,12 @@ describe("loading message", () => {
   });
 
   it("says why a search takes long, and names the model only for a question", () => {
-    const wiki = { name: "wiki", dim: 8, n_base: 990, n_queries: 10, n_vectors: 1_000, n_searched: 1_000, source_hnsw: null, has_text: true, can_ask: true };
+    const wiki = { name: "wiki", dim: 8, n_base: 990, n_queries: 10, n_vectors: 1_000, n_searched: 1_000, source_hnsw: null, has_text: true, question_model: { name: "bge-m3-int8", host: null } };
     expect(searchingMessage(wiki, false)).toBe(
       "Searching all 1,000 vectors. A new index over many vectors can take minutes.",
     );
     expect(searchingMessage(wiki, true)).toContain("The first question loads the model");
+    const own = { ...wiki, question_model: { name: "mine", host: "localhost:11434" } };
+    expect(searchingMessage(own, true)).not.toContain("loads the model");
   });
 });

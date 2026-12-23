@@ -9,7 +9,7 @@ import pytest
 import tiny_model
 from fastapi.testclient import TestClient
 
-from vecbench import playground
+from vecbench import question_model
 from vecbench.api import create_app
 from vecbench.embed import MODELS_FOLDER, embed_dataset, fetch_model, load_embedder
 from vecbench.playground import StoredPlayground, stored_view
@@ -78,7 +78,7 @@ def data_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def client(data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """The API with the tiny model in the place of BGE-M3."""
     published = tiny_model.publish(tmp_path / "published")
-    monkeypatch.setattr(playground, "BGE_M3", published)
+    monkeypatch.setattr(question_model, "BGE_M3", published)
     return TestClient(create_app(results_dir=tmp_path / "results", data_dir=data_dir))
 
 
@@ -213,11 +213,12 @@ def test_a_question_without_the_model_file_is_unavailable(
 def test_datasets_say_which_of_them_take_questions(client: TestClient) -> None:
     listed = client.get("/api/playground/datasets").json()
 
-    assert {d["name"]: d["can_ask"] for d in listed} == {
-        "docs": False,
-        "docs-held": True,
-        "docs-tiny": True,
-        "held-source": False,
+    here = {"name": "bge-m3-int8", "host": None}
+    assert {d["name"]: d["question_model"] for d in listed} == {
+        "docs": None,
+        "docs-held": here,
+        "docs-tiny": here,
+        "held-source": None,
     }
     # "docs" holds the text, so `vecbench data embed` can make a dataset that takes questions.
     assert all(d["has_text"] for d in listed)
@@ -232,6 +233,6 @@ def test_vectors_of_another_embedding_model_take_no_questions(
     listed = client.get("/api/playground/datasets").json()
     response = client.post(URL.format("docs-tiny"), json=ASK)
 
-    assert not any(d["can_ask"] for d in listed)
+    assert not any(d["question_model"] for d in listed)
     assert response.status_code == 422
     assert "are not from bge-m3-int8" in response.json()["detail"]
