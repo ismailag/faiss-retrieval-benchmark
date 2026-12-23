@@ -15,6 +15,13 @@ import { palette } from "../../theme";
 /** What the vector space draws besides a result: synthetic points, or a stored dataset's map. */
 export interface SpacePoints {
   points: number[][];
+  /** Stored dataset only: the id of each point in a search result, its dataset row. */
+  rows?: number[];
+}
+
+/** The id that a search result uses for the drawn point at this index. */
+export function idOf(points: SpacePoints, index: number): number {
+  return points.rows?.[index] ?? index;
 }
 
 export type Vec3 = readonly [number, number, number];
@@ -93,6 +100,9 @@ export function encode(
   hidden: ReadonlySet<Toggle>,
 ): Encoding {
   const marks: Mark[] = [];
+  // A stored dataset is searched whole and drawn in part, so the API says where each result lies.
+  const places = result.positions && new Map(result.positions.map((p) => [p.row, p.point]));
+  const at = (id: number) => vec3(places ? places.get(id) : points.points[id]);
   const shown = (category: Category) => !hidden.has(TOGGLE[category]);
   const categoryOf = new Map<number, Category>();
   const add = (id: number, category: Category, position: Vec3) => {
@@ -102,7 +112,7 @@ export function encode(
   const addPoints = (ids: number[], category: Category) => {
     for (const id of ids) {
       categoryOf.set(id, category);
-      add(id, category, vec3(points.points[id]));
+      add(id, category, at(id));
     }
   };
 
@@ -128,7 +138,7 @@ export function encode(
   const returned = mode === "exact" ? result.exact.ids : result.approx.ids;
   const links: Link[] = returned
     .filter((id) => shown(categoryOf.get(id) ?? "correct"))
-    .map((id) => ({ key: `link:${id}`, id, from: center, to: vec3(points.points[id]) }));
+    .map((id) => ({ key: `link:${id}`, id, from: center, to: at(id) }));
 
   const radius = result.exact.scores[result.exact.scores.length - 1] ?? 0;
   return {
@@ -139,7 +149,10 @@ export function encode(
   };
 }
 
-/** Hover text for a point: FAISS rank and score for listed ids, else (L2 only) a labeled browser value. */
+/**
+ * Hover text for the vector with this result id: FAISS rank and score for listed ids, else (L2
+ * only) a labeled browser value.
+ */
 export function describePoint(
   mode: Mode,
   points: SpacePoints,

@@ -37,6 +37,7 @@ const count = (n: number) => n.toLocaleString("en-US");
 
 export function Inspector({
   row,
+  idOf,
   k,
   recall,
   datasetDim,
@@ -47,7 +48,10 @@ export function Inspector({
   onToggle,
   onSelect,
 }: {
+  /** The inspected dot. */
   row: number;
+  /** The id of a dot in a search result: the same vector must have one name in both modes. */
+  idOf: (dot: number) => number;
   k: number;
   /** The vector's own recall@k, never smoothed. */
   recall: number;
@@ -63,9 +67,9 @@ export function Inspector({
   onSelect: (row: number | null) => void;
 }) {
   return (
-    <aside className="inspector" aria-label={`Vector ${row}`}>
+    <aside className="inspector" aria-label={`Vector ${idOf(row)}`}>
       <header>
-        <h3>id {row}</h3>
+        <h3>id {idOf(row)}</h3>
         <button type="button" onClick={() => onSelect(null)} aria-label="Close" title="Close (Escape)">
           ×
         </button>
@@ -129,7 +133,7 @@ export function Inspector({
                         <tr>
                           <td>
                             <button type="button" onClick={() => onSelect(n.id)} title="Inspect this vector">
-                              {n.id}
+                              {idOf(n.id)}
                             </button>
                           </td>
                           <td>{count(n.spaceRank)}</td>

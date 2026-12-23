@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PointsResponse, SearchResponse } from "../../api";
 import { palette } from "../../theme";
-import { type Toggle, describeCell, describePoint, encode, isStale, ordinal } from "./encoding";
+import { type Toggle, describeCell, describePoint, encode, idOf, isStale, ordinal } from "./encoding";
 
 // Six 3-D points and one IVF search with k = 3. The FAISS distances are deliberately not the
 // geometric ones, so a test can tell which source a value came from.
@@ -29,6 +29,8 @@ const RESULT: SearchResponse = {
   incorrect_ids: [4],
   recall: 2 / 3,
   map_recall: null,
+  n_searched: 6,
+  positions: null,
   empty_slots: 0,
   ivf: {
     centroids: [
@@ -251,6 +253,37 @@ describe("stored datasets: cosine on a t-SNE map", () => {
 
   it("draws no search sphere: map distance is not the search's similarity", () => {
     expect(encode("exact", MAP, COSINE, new Set()).sphere).toBeNull();
+  });
+
+  it("draws each result at the place the API gives, also one without a dot", () => {
+    // Two dots, for dataset rows 40 and 90; row 7 was found but is not drawn.
+    const map = { points: [[1, 2], [3, 4]], rows: [40, 90] };
+    const found: SearchResponse = {
+      ...COSINE,
+      query: [0, 0],
+      exact: { ids: [90, 7], scores: [0.9, 0.8] },
+      approx: { ids: [90, 40], scores: [0.9, 0.7] },
+      matched_ids: [90],
+      missed_ids: [7],
+      incorrect_ids: [40],
+      positions: [
+        { row: 7, point: [8, 9] },
+        { row: 40, point: [1, 2] },
+        { row: 90, point: [3, 4] },
+      ],
+      ivf: null,
+    };
+    const e = encode("approx", map, found, new Set());
+
+    expect(e.marks.map((m) => [m.id, m.category, m.position])).toEqual([
+      [90, "correct", [3, 4, 0]],
+      [7, "missed", [8, 9, 0]],
+      [40, "approxOnly", [1, 2, 0]],
+    ]);
+    expect(e.links.map((l) => l.to)).toEqual([[3, 4, 0], [1, 2, 0]]);
+    // A hover over the second dot names its dataset row, so it finds its rank.
+    expect(describePoint("exact", map, found, idOf(map, 1))[0]).toBe("id 90");
+    expect(describePoint("exact", map, found, idOf(map, 1))[1]).toContain("rank 1 of 3");
   });
 
   it("names similarities, and gives no browser distance on the map", () => {

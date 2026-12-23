@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ConfigResponse } from "../api";
-import { Controls, paramsFrom } from "./Controls";
+import { Controls, paramsFrom, searchedVectors } from "./Controls";
 
 const DEFAULTS: ConfigResponse["defaults"] = {
   dim: 3,
@@ -48,7 +48,7 @@ function controls(source: string | null, projection = false): string {
       minPointsPerCell={39}
       dimensions={[2, 3]}
       onChange={() => {}}
-      datasets={[{ name: "glove", dim: 100, n_base: 4_800, n_queries: 200, has_text: false, can_ask: false }]}
+      datasets={[{ name: "glove", dim: 100, n_base: 4_600, n_queries: 200, n_vectors: 4_800, n_searched: 4_800, has_text: false, can_ask: false }]}
       source={source}
       onSource={() => {}}
       projection={projection}
@@ -70,6 +70,15 @@ describe("dataset choice", () => {
     expect(html).not.toContain('id="n_clusters"');
     expect(html).not.toContain('id="spread"');
     expect(html).toMatch(/id="n_points"[^>]*max="4800"/);
+  });
+});
+
+describe("searchedVectors", () => {
+  const big = { name: "big", dim: 8, n_base: 149_000, n_queries: 1_000, n_vectors: 150_000, has_text: true, can_ask: false };
+
+  it("says all only when the search reads all", () => {
+    expect(searchedVectors({ ...big, n_searched: 150_000 })).toBe("all 150,000 vectors");
+    expect(searchedVectors({ ...big, n_searched: 100_000 })).toBe("a sample of 100,000 of the 150,000 vectors");
   });
 });
 

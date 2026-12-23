@@ -33,13 +33,18 @@ BUILD_THREADS = min(8, os.cpu_count() or 1)
 _CHUNK = 4_096
 
 
+def searched_count(manifest: Manifest) -> int:
+    """How many vectors a search reads."""
+    return min(source_vector_count(manifest), MAX_SEARCHED)
+
+
 def searched_rows(manifest: Manifest) -> NDArray[np.int64]:
     """The dataset rows that a search reads, ascending."""
-    stored = source_vector_count(manifest)
-    if stored <= MAX_SEARCHED:
+    stored, searched = source_vector_count(manifest), searched_count(manifest)
+    if stored == searched:
         return np.arange(stored, dtype=np.int64)
     rng = np.random.default_rng(SEARCHED_SEED)
-    return np.sort(rng.choice(stored, size=MAX_SEARCHED, replace=False)).astype(np.int64)
+    return np.sort(rng.choice(stored, size=searched, replace=False)).astype(np.int64)
 
 
 class SearchedVectors:

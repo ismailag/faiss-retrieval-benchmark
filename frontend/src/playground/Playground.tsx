@@ -219,7 +219,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
     setStart(null);
     const chosen = datasets.data?.find((d) => d.name === name);
     if (chosen) {
-      setParams((p) => consistent({ ...p, n_points: Math.min(p.n_points, chosen.n_base) }, config.min_points_per_cell));
+      setParams((p) => consistent({ ...p, n_points: Math.min(p.n_points, chosen.n_searched) }, config.min_points_per_cell));
     }
   };
 
@@ -289,7 +289,8 @@ export function Playground({ config }: { config: ConfigResponse }) {
                   map && {
                     datasetDim: map.dataset_dim,
                     nPoints: map.points.length,
-                    datasetNBase: map.dataset_n_base,
+                    nSearched: map.n_searched,
+                    nStored: map.n_stored,
                     qualityQueries: map.quality_queries,
                     quality: map.quality,
                     asked: asked !== null,

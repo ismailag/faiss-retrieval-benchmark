@@ -34,7 +34,8 @@ URL = "/api/playground/stored/{}/search"
 
 @pytest.fixture(scope="module")
 def data_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """ "docs": vectors from elsewhere, with text. "docs-tiny": the same text, embedded here."""
+    """ "docs": vectors from elsewhere, with text. "docs-tiny": the same text, embedded here.
+    "docs-held": also embedded here, with two of its own texts held out as queries."""
     root = tmp_path_factory.mktemp("data")
     model = tiny_model.publish(tmp_path_factory.mktemp("published"))
     fetch_model(root / MODELS_FOLDER, model)
@@ -51,7 +52,25 @@ def data_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
             queries=[Passage("q0", "river"), Passage("q1", "tree")],
         ),
     )
-    embed_dataset(root, "docs", "docs-tiny", load_embedder(root / MODELS_FOLDER, model))
+    embedder = load_embedder(root / MODELS_FOLDER, model)
+    embed_dataset(root, "docs", "docs-tiny", embedder)
+    held = ["tree tree city", "ship ship war"]
+    kept = [t for t in TEXTS if sorted(t.split()) not in [sorted(h.split()) for h in held]]
+    write_dataset(
+        root,
+        "held-source",
+        rng.normal(size=(len(kept), 6)),
+        rng.normal(size=(2, 6)),
+        source=PRIVATE,
+        query_split="held_out",
+        split_seed=0,
+        text=SourceText(
+            field="body",
+            base=[Passage(f"p{i}", t) for i, t in enumerate(kept)],
+            queries=[Passage(f"held-{i}", t) for i, t in enumerate(held)],
+        ),
+    )
+    embed_dataset(root, "held-source", "docs-held", embedder)
     return root
 
 
@@ -108,6 +127,20 @@ def test_the_same_question_gives_the_same_answer_twice(client: TestClient) -> No
     for body in (first, second):
         del body["timing_us"], body["embed_ms"]
     assert first == second
+
+
+def test_a_held_out_text_is_found_by_its_own_question(client: TestClient, data_dir: Path) -> None:
+    """The import holds vectors out as test queries. They are the user's texts all the same."""
+    body = client.post(
+        URL.format("docs-held"), json={**ASK, "question": "ship ship war", "k": 3}
+    ).json()
+
+    n_base = load_dataset(data_dir, "docs-held").manifest.n_base
+    assert body["exact"]["ids"][0] == n_base + 1
+    assert body["exact"]["scores"][0] == pytest.approx(1.0, abs=1e-6)
+    texts = {p["row"]: (p["id"], p["text"]) for p in body["passages"]}
+    assert texts[n_base + 1] == ("held-1", "ship ship war")
+    assert body["n_searched"] == n_base + 2
 
 
 def test_a_question_works_with_ivf(client: TestClient, data_dir: Path) -> None:
@@ -180,9 +213,14 @@ def test_a_question_without_the_model_file_is_unavailable(
 def test_datasets_say_which_of_them_take_questions(client: TestClient) -> None:
     listed = client.get("/api/playground/datasets").json()
 
-    assert {d["name"]: d["can_ask"] for d in listed} == {"docs": False, "docs-tiny": True}
+    assert {d["name"]: d["can_ask"] for d in listed} == {
+        "docs": False,
+        "docs-held": True,
+        "docs-tiny": True,
+        "held-source": False,
+    }
     # "docs" holds the text, so `vecbench data embed` can make a dataset that takes questions.
-    assert {d["name"]: d["has_text"] for d in listed} == {"docs": True, "docs-tiny": True}
+    assert all(d["has_text"] for d in listed)
 
 
 def test_vectors_of_another_embedding_model_take_no_questions(
@@ -194,6 +232,6 @@ def test_vectors_of_another_embedding_model_take_no_questions(
     listed = client.get("/api/playground/datasets").json()
     response = client.post(URL.format("docs-tiny"), json=ASK)
 
-    assert {d["name"]: d["can_ask"] for d in listed} == {"docs": False, "docs-tiny": False}
+    assert not any(d["can_ask"] for d in listed)
     assert response.status_code == 422
     assert "are not from bge-m3-int8" in response.json()["detail"]

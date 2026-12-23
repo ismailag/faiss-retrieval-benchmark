@@ -1,3 +1,4 @@
+import dataclasses
 import os
 from dataclasses import fields
 from pathlib import Path
@@ -14,6 +15,8 @@ from vecbench.playground import (
     LIMITS,
     QUALITY_QUERIES,
     QUERY_DOTS,
+    STORED_DEFAULTS,
+    STORED_LIMITS,
     TIMING_REPEATS,
     HnswSearch,
     IvfSearch,
@@ -27,6 +30,7 @@ from vecbench.playground import (
     stored_view,
 )
 from vecbench.projection_quality import evaluate
+from vecbench.retrieval import MAX_SEARCHED
 from vecbench.search import (
     MIN_POINTS_PER_CELL,
     HnswParams,
@@ -37,7 +41,7 @@ from vecbench.search import (
     normalize_rows,
     prepare,
 )
-from vecbench.store import Source, StoredDatasetError, sample_dataset, write_dataset
+from vecbench.store import Source, StoredDatasetError, load_dataset, write_dataset
 
 SPEC = PlaygroundDataset(seed=7, n_points=2000, n_clusters=8, spread=0.15)
 WEAK = HnswParams(m=2, ef_construction=4)
@@ -289,6 +293,27 @@ def test_k_limit_never_exceeds_the_smallest_dataset() -> None:
     assert LIMITS.k.max <= LIMITS.n_points.min
 
 
+def test_stored_defaults_are_inside_the_stored_limits() -> None:
+    for f in fields(STORED_LIMITS):
+        bounds = getattr(STORED_LIMITS, f.name)
+        assert bounds.min <= getattr(STORED_DEFAULTS, f.name) <= bounds.max, f.name
+    assert STORED_DEFAULTS.ef_search >= STORED_DEFAULTS.k
+    assert STORED_DEFAULTS.nprobe <= STORED_DEFAULTS.nlist
+    assert STORED_LIMITS.nprobe.max <= STORED_LIMITS.nlist.max
+    assert STORED_LIMITS.nlist.max * MIN_POINTS_PER_CELL <= MAX_SEARCHED
+
+
+def test_stored_defaults_find_nearly_every_neighbor(data_root: Path) -> None:
+    """The defaults for synthetic points miss on purpose; real data must not start that way."""
+    d = STORED_DEFAULTS
+    spec = stored(data_root)
+    approx = hnsw(HnswParams(m=d.m, ef_construction=d.ef_construction), d.ef_search)
+
+    found = [compare_stored(spec, c, k=d.k, approx=approx).recall for c in clicks(spec, 5)]
+
+    assert min(found) >= 0.9
+
+
 # --- stored datasets: full-dimension cosine search, t-SNE map --------------------------------
 
 STORED_DIM = 16
@@ -328,9 +353,9 @@ def clicks(spec: StoredPlayground, n: int = 10) -> list[tuple[float, ...]]:
     return [tuple(float(v) + 0.05 for v in points[i * step]) for i in range(n)]
 
 
-def sampled_base(root: Path) -> np.ndarray[Any, Any]:
-    """The normalized vectors of ``stored(root)``, as the playground searches them."""
-    return normalize_rows(sample_dataset(root, "mine", n_base=2_000, n_queries=0, seed=3).base)
+def all_vectors(root: Path) -> np.ndarray[Any, Any]:
+    """Every normalized vector of the dataset, by row, as the playground searches them."""
+    return normalize_rows(load_dataset(root, "mine").base)
 
 
 # --- the query vector built for a spot on the map --------------------------------------------
@@ -415,6 +440,11 @@ def test_stored_view_draws_every_sampled_vector(data_root: Path, dim: int) -> No
     assert view.points.shape == (2_000, dim)
     assert np.isfinite(view.points).all()
     assert view.dataset_dim == STORED_DIM
+    rows = view.rows.tolist()
+    assert len(set(rows)) == 2_000
+    assert rows == sorted(rows)
+    assert rows != list(range(2_000)), "a sample, not the first rows"
+    assert (view.n_searched, view.n_stored) == (3_000, 3_000)
 
 
 def test_stored_map_is_the_same_for_the_same_seed(data_root: Path) -> None:
@@ -431,12 +461,12 @@ def test_a_stored_view_reports_its_map_quality_over_the_first_sampled_vectors(
 ) -> None:
     view = stored_view(stored(data_root))
 
-    expected = evaluate(Vectors(sampled_base(data_root)), view.points, n_queries=QUALITY_QUERIES)
+    drawn = all_vectors(data_root)[view.rows]
+    expected = evaluate(Vectors(drawn), view.points, n_queries=QUALITY_QUERIES)
 
     assert view.quality == expected
     assert [q.k for q in view.quality.by_k] == [5, 10, 20, 50]
     assert 0.0 < view.quality.by_k[1].recall < 1.0
-    assert view.dataset_n_base == 3_000
 
 
 def test_stored_preservation_does_not_fit_the_map_again(data_root: Path) -> None:
@@ -459,13 +489,50 @@ def test_true_neighbors_sit_closer_to_the_query_on_the_map_than_other_vectors(
     for click in clicks(spec):
         result = compare_stored(spec, click, k=10, approx=hnsw(STRONG, 64))
         gaps = np.linalg.norm(view.points - np.array(result.query), axis=1)
-        assert np.median(gaps[result.exact.ids]) < np.median(gaps)
+        assert result.positions is not None
+        found = np.array([result.positions[row] for row in result.exact.ids])
+        to_found = np.linalg.norm(found - np.array(result.query), axis=1)
+        assert np.median(to_found) < np.median(gaps)
+
+
+def test_a_search_finds_vectors_that_the_map_does_not_draw(data_root: Path) -> None:
+    spec = stored(data_root, n_points=200)
+    view = stored_view(spec)
+    dots = dict(zip(view.rows.tolist(), view.points.tolist(), strict=True))
+    everything = all_vectors(data_root)
+
+    result = compare_stored(spec, clicks(spec)[2], k=10, approx=ivf(32, 1))
+
+    returned = {*result.exact.ids, *result.approx.ids}
+    not_drawn = sorted(returned - dots.keys())
+    assert result.n_searched == 3_000
+    assert not_drawn, "with 200 of 3,000 vectors drawn, most results have no dot"
+    assert result.positions is not None
+    assert result.positions.keys() == returned
+    for row in returned & dots.keys():
+        assert list(result.positions[row]) == dots[row]
+    fitted = playground._stored_map(spec).fitted
+    np.testing.assert_allclose(
+        [result.positions[row] for row in not_drawn],
+        fitted.transform(everything[not_drawn]),
+        atol=1e-3,
+    )
+
+
+def test_the_drawn_sample_does_not_change_what_a_search_reads(data_root: Path) -> None:
+    few, many = (
+        compare_stored(s, (0.0, 0.0), k=10, approx=ivf(16, 16))
+        for s in (stored(data_root, n_points=200), stored(data_root))
+    )
+
+    assert few.n_searched == many.n_searched == 3_000
+    assert few.recall == many.recall == 1.0
 
 
 def test_compare_stored_reports_the_true_neighbors_drawn_nearest_the_click(
     data_root: Path,
 ) -> None:
-    spec = stored(data_root)
+    spec = stored(data_root, n_points=3_000)
     points = stored_view(spec).points
     click = clicks(spec)[2]
 
@@ -476,8 +543,19 @@ def test_compare_stored_reports_the_true_neighbors_drawn_nearest_the_click(
     assert result.map_recall == expected
 
 
-def test_a_synthetic_search_has_no_map_recall() -> None:
-    assert compare(SPEC, (0.1, 0.2), k=10, approx=hnsw(STRONG, 64)).map_recall is None
+def test_a_map_of_a_part_of_the_vectors_has_no_map_recall(data_root: Path) -> None:
+    """A true neighbor without a dot says nothing about how well the map places the dots."""
+    spec = stored(data_root)
+
+    assert compare_stored(spec, clicks(spec)[2], k=10, approx=hnsw(STRONG, 64)).map_recall is None
+
+
+def test_a_synthetic_search_has_no_map_recall_and_no_positions() -> None:
+    result = compare(SPEC, (0.1, 0.2), k=10, approx=hnsw(STRONG, 64))
+
+    assert result.map_recall is None
+    assert result.positions is None
+    assert result.n_searched == SPEC.n_points
 
 
 def test_compare_stored_draws_the_query_where_it_was_clicked(data_root: Path) -> None:
@@ -493,8 +571,8 @@ def test_compare_stored_draws_the_query_where_it_was_clicked(data_root: Path) ->
 def test_stored_exact_neighbors_match_numpy_cosine_in_full_dimension(data_root: Path) -> None:
     spec = stored(data_root)
     click = clicks(spec)[4]
-    base = sampled_base(data_root)
-    query = query_vector_at(stored_view(spec).points, base, click)[0]
+    base, view = all_vectors(data_root), stored_view(spec)
+    query = query_vector_at(view.points, base[view.rows].astype(np.float32), click)[0]
     similarity = base.astype(np.float64) @ query
     expected = np.argsort(-similarity, kind="stable")[:10]
 
@@ -534,7 +612,9 @@ def test_stored_weak_settings_miss_neighbors(data_root: Path) -> None:
 
 
 def test_stored_ivf_cell_centers_sit_among_their_own_points_on_the_map(data_root: Path) -> None:
-    spec = stored(data_root)
+    # On the map with seed 3, one of the 16 cells covers two islands far apart, so its center
+    # cannot be near most of its own points. With seed 4 every cell is one island.
+    spec = dataclasses.replace(stored(data_root), seed=4)
     view = stored_view(spec)
 
     result = compare_stored(spec, clicks(spec)[0], k=10, approx=ivf(16, 2))
@@ -605,7 +685,7 @@ def test_a_map_needs_more_vectors_than_three_times_the_perplexity(tmp_path: Path
     [
         ((0.0, 0.0, 0.0), hnsw(STRONG, 20), "the query has 3 coordinates; the map has 2"),
         ((0.0,), hnsw(STRONG, 20), "the query has 1 coordinates; the map has 2"),
-        ((0.0, 0.0), ivf(52, 1), "at least 39 points per cell"),
+        ((0.0, 0.0), ivf(77, 1), "at least 39 points per cell; the search has 3000 points"),
     ],
     ids=["3-d-query-on-2-d-map", "1-d-query", "too-many-cells"],
 )

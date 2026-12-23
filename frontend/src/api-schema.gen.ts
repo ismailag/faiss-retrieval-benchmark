@@ -327,6 +327,7 @@ export interface components {
         };
         /** ConfigResponse */
         ConfigResponse: {
+            /** @description For synthetic data: a weak graph. */
             defaults: components["schemas"]["PlaygroundDefaults"];
             /**
              * Dimensions
@@ -341,9 +342,12 @@ export interface components {
             metric: "l2";
             /**
              * Min Points Per Cell
-             * @description IVF needs nlist x this <= n_points (FAISS k-means training points).
+             * @description IVF needs nlist x this <= the searched vectors (FAISS k-means training points).
              */
             min_points_per_cell: number;
+            /** @description For a stored dataset: normal values. */
+            stored_defaults: components["schemas"]["PlaygroundDefaults"];
+            stored_limits: components["schemas"]["PlaygroundLimits"];
             /** Timing Repeats */
             timing_repeats: number;
         };
@@ -506,7 +510,7 @@ export interface components {
         IvfCellsOut: {
             /**
              * Cell Of Point
-             * @description The cell that holds each point.
+             * @description The cell that holds each drawn point.
              */
             cell_of_point: number[];
             /**
@@ -598,7 +602,10 @@ export interface components {
         };
         /** NeighborsOut */
         NeighborsOut: {
-            /** Ids */
+            /**
+             * Ids
+             * @description Point indexes for synthetic data; dataset rows for a stored dataset.
+             */
             ids: number[];
             /**
              * Scores
@@ -728,7 +735,7 @@ export interface components {
             id: number | string;
             /**
              * Row
-             * @description The sampled vector: an id of the exact or the approx list.
+             * @description The dataset row: an id of the exact or the approx list.
              */
             row: number;
             /**
@@ -736,6 +743,19 @@ export interface components {
              * @description Its whole text; null if the source had none for it.
              */
             text: string | null;
+        };
+        /** ResultPositionOut */
+        ResultPositionOut: {
+            /**
+             * Point
+             * @description Its dot on the map, or about where the map puts it when it is not drawn.
+             */
+            point: number[];
+            /**
+             * Row
+             * @description The dataset row: an id of the exact or the approx list.
+             */
+            row: number;
         };
         /** RunStep */
         RunStep: {
@@ -804,7 +824,7 @@ export interface components {
             k: number;
             /**
              * Map Recall
-             * @description Stored dataset only: the share of the k exact neighbors that are among the k dots drawn nearest the query on the map, a measure of the map, not of the search. Null for synthetic data, whose points are their own view.
+             * @description Stored dataset only: the share of the k exact neighbors that are among the k dots drawn nearest the query on the map, a measure of the map, not of the search. Null when the map does not draw every searched vector, and for synthetic data, whose points are their own view.
              */
             map_recall: number | null;
             /** Matched Ids */
@@ -817,10 +837,20 @@ export interface components {
              */
             missed_ids: number[];
             /**
+             * N Searched
+             * @description The vectors that both searches ran on. A stored dataset is searched whole, up to a limit; above it, in a seeded sample.
+             */
+            n_searched: number;
+            /**
              * Passages
              * @description The text of every vector in either result list, by row; null when the dataset has no text.
              */
             passages: components["schemas"]["ResultPassageOut"][] | null;
+            /**
+             * Positions
+             * @description Stored dataset only: where the map puts every vector in either result list.
+             */
+            positions: components["schemas"]["ResultPositionOut"][] | null;
             /**
              * Query
              * @description The query on the view: itself for synthetic data; for a stored dataset the clicked spot on the map, or about where the map puts the question.
@@ -909,8 +939,34 @@ export interface components {
             n_base: number;
             /** N Queries */
             n_queries: number;
+            /**
+             * N Searched
+             * @description The vectors that a search reads: all n_vectors, or a seeded sample above the search limit.
+             */
+            n_searched: number;
+            /**
+             * N Vectors
+             * @description The source's vectors: the base, and the queries that the import held out of them.
+             */
+            n_vectors: number;
             /** Name */
             name: string;
+        };
+        /** StoredHnswSettings */
+        StoredHnswSettings: {
+            /** Ef Construction */
+            ef_construction: number;
+            /** Ef Search */
+            ef_search: number;
+            /** M */
+            m: number;
+        };
+        /** StoredIvfSettings */
+        StoredIvfSettings: {
+            /** Nlist */
+            nlist: number;
+            /** Nprobe */
+            nprobe: number;
         };
         /** StoredPointsResponse */
         StoredPointsResponse: {
@@ -920,18 +976,23 @@ export interface components {
              */
             dataset_dim: number;
             /**
-             * Dataset N Base
-             * @description Base vectors in the stored dataset; points holds a seeded sample of them, and the search runs on that sample only.
-             */
-            dataset_n_base: number;
-            /**
              * Metric
              * @constant
              */
             metric: "cosine";
             /**
+             * N Searched
+             * @description The vectors that a search on this dataset reads.
+             */
+            n_searched: number;
+            /**
+             * N Stored
+             * @description The source's vectors in the dataset; more than n_searched when the dataset is above the search limit.
+             */
+            n_stored: number;
+            /**
              * Points
-             * @description The sampled base vectors on the t-SNE map; search result ids index this list.
+             * @description The drawn sample of the vectors on the t-SNE map.
              */
             points: number[][];
             /**
@@ -944,12 +1005,17 @@ export interface components {
              * @description Sampled vectors the quality is measured over.
              */
             quality_queries: number;
+            /**
+             * Rows
+             * @description The dataset row of each point, ascending: the id it has in a search result.
+             */
+            rows: number[];
         };
         /** StoredSearchRequest */
         StoredSearchRequest: {
             dataset: components["schemas"]["StoredViewParams"];
-            hnsw?: components["schemas"]["HnswSettings"] | null;
-            ivf?: components["schemas"]["IvfSettings"] | null;
+            hnsw?: components["schemas"]["StoredHnswSettings"] | null;
+            ivf?: components["schemas"]["StoredIvfSettings"] | null;
             /** K */
             k: number;
             /**
@@ -973,12 +1039,12 @@ export interface components {
             dim: number;
             /**
              * N Points
-             * @description Base vectors to sample; capped at the dataset's size.
+             * @description Vectors to draw on the map; capped at the dataset's size. The search does not depend on it.
              */
             n_points: number;
             /**
              * Seed
-             * @description Seed of the base and query sample.
+             * @description Seed of the drawn sample and of the map.
              */
             seed: number;
         };
@@ -1298,9 +1364,9 @@ export interface operations {
             query: {
                 /** @description Dimensions of the t-SNE map; the search uses every dimension of the vectors. */
                 dim?: number;
-                /** @description Seed of the base and query sample. */
+                /** @description Seed of the drawn sample and of the map. */
                 seed: number;
-                /** @description Base vectors to sample; capped at the dataset's size. */
+                /** @description Vectors to draw on the map; capped at the dataset's size. The search does not depend on it. */
                 n_points: number;
                 /** @description The sampled vector: an index into the map's points. */
                 row: number;
@@ -1357,9 +1423,9 @@ export interface operations {
             query: {
                 /** @description Dimensions of the t-SNE map; the search uses every dimension of the vectors. */
                 dim?: number;
-                /** @description Seed of the base and query sample. */
+                /** @description Seed of the drawn sample and of the map. */
                 seed: number;
-                /** @description Base vectors to sample; capped at the dataset's size. */
+                /** @description Vectors to draw on the map; capped at the dataset's size. The search does not depend on it. */
                 n_points: number;
             };
             header?: never;
@@ -1414,9 +1480,9 @@ export interface operations {
             query: {
                 /** @description Dimensions of the t-SNE map; the search uses every dimension of the vectors. */
                 dim?: number;
-                /** @description Seed of the base and query sample. */
+                /** @description Seed of the drawn sample and of the map. */
                 seed: number;
-                /** @description Base vectors to sample; capped at the dataset's size. */
+                /** @description Vectors to draw on the map; capped at the dataset's size. The search does not depend on it. */
                 n_points: number;
             };
             header?: never;

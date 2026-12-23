@@ -104,7 +104,15 @@ const INDEX_NAMES: Record<ApproxIndex, string> = { hnsw: "HNSW", ivf: "IVF" };
 
 /** One line per stored dataset in the dataset menu. */
 export function datasetLabel(d: StoredDataset): string {
-  return `${d.name} · ${d.dim}-D · ${d.n_base.toLocaleString("en-US")} vectors`;
+  return `${d.name} · ${d.dim}-D · ${d.n_vectors.toLocaleString("en-US")} vectors`;
+}
+
+/** What a search on a stored dataset reads, for a sentence. */
+export function searchedVectors(d: StoredDataset): string {
+  const searched = d.n_searched.toLocaleString("en-US");
+  return d.n_searched >= d.n_vectors
+    ? `all ${searched} vectors`
+    : `a sample of ${searched} of the ${d.n_vectors.toLocaleString("en-US")} vectors`;
 }
 
 export function Controls({
@@ -186,9 +194,9 @@ export function Controls({
         </div>
         <Slider
           name="n_points"
-          label={stored ? "Sampled vectors" : "Points"}
+          label={stored ? "Dots on the map" : "Points"}
           step={100}
-          max={stored?.n_base}
+          max={stored?.n_searched}
           {...shared}
         />
         {!stored && <Slider name="n_clusters" label="Clusters" {...shared} />}
@@ -239,7 +247,7 @@ export function Controls({
           )}
           <p className="note controls-note">
             {stored
-              ? `The search runs on ${params.n_points.toLocaleString("en-US")} sampled vectors of ${stored.name}, in all ${stored.dim} dimensions, with cosine similarity, as in the Benchmarks tab. `
+              ? `The search runs on ${searchedVectors(stored)} of ${stored.name}, in all ${stored.dim} dimensions, with cosine similarity, as in the Benchmarks tab. The map draws ${params.n_points < stored.n_searched ? `${params.n_points.toLocaleString("en-US")} of them` : "each of them"}. `
               : ""}
             {ivf
               ? `IVF scans only the nprobe cells nearest to the query, so a true neighbor just across a cell border is missed. Raise nprobe to scan more cells. With small cells and nprobe 1, some result slots stay empty. Each cell needs at least ${minPointsPerCell} points, which caps nlist.`

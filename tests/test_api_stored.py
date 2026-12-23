@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from vecbench import retrieval
 from vecbench.api import create_app
 from vecbench.datasets import make_dataset
 from vecbench.playground import (
@@ -20,7 +21,7 @@ from vecbench.playground import (
     stored_view,
 )
 from vecbench.search import HnswParams
-from vecbench.store import Passage, Source, SourceText, sample_dataset, write_dataset
+from vecbench.store import Passage, Source, SourceText, read_manifest, write_dataset
 
 PRIVATE = Source(kind="qdrant", origin="http://private-host:6333/collections/secret", public=False)
 PUBLIC = Source(
@@ -57,7 +58,8 @@ def test_datasets_lists_stored_datasets_without_their_origin(stored_client: Test
     response = stored_client.get("/api/playground/datasets")
 
     assert response.status_code == 200
-    sizes = {"dim": 12, "n_base": 1_500, "n_queries": 30}
+    # The queries came with the source, so they are not among the vectors to find.
+    sizes = {"dim": 12, "n_base": 1_500, "n_queries": 30, "n_vectors": 1_500, "n_searched": 1_500}
     assert response.json() == [
         {**sizes, "name": "glove-like", "has_text": False, "can_ask": False},
         {**sizes, "name": "mine", "has_text": False, "can_ask": False},
@@ -81,11 +83,14 @@ def test_points_are_the_map_of_the_sample(stored_client: TestClient, data_dir: P
     assert set(body) == {
         "metric",
         "points",
+        "rows",
         "quality",
         "quality_queries",
         "dataset_dim",
-        "dataset_n_base",
+        "n_searched",
+        "n_stored",
     }
+    assert body["rows"] == view.rows.tolist()
     assert body["quality"] == [
         {
             "k": q.k,
@@ -97,7 +102,7 @@ def test_points_are_the_map_of_the_sample(stored_client: TestClient, data_dir: P
     ]
     assert body["quality_queries"] == view.quality.n_queries == 1_000
     assert body["dataset_dim"] == 12
-    assert body["dataset_n_base"] == 1_500
+    assert (body["n_searched"], body["n_stored"]) == (1_500, 1_500)
     assert body["metric"] == "cosine"
     assert stored_client.get("/api/playground/stored/mine/points", params=VIEW).json() == body
 
@@ -126,6 +131,9 @@ def test_search_matches_the_playground_comparison(
     assert body["query"] == [5.0, 5.0]
     assert body["recall"] == expected.recall
     assert body["map_recall"] == expected.map_recall
+    assert body["n_searched"] == 1_500
+    assert expected.positions is not None
+    assert {p["row"]: tuple(p["point"]) for p in body["positions"]} == expected.positions
     assert body["ivf"] is None
 
 
@@ -230,9 +238,7 @@ def test_neighborhood_gives_the_text_behind_each_sampled_vector(tmp_path: Path) 
     client = _text_client(tmp_path)
     params = {**VIEW, "n_points": 100}
     # Rows of the sample are not rows of the dataset: the text must follow the sampled vector.
-    ids = sample_dataset(
-        tmp_path / "data", "docs", n_base=100, n_queries=0, seed=VIEW["seed"]
-    ).base_ids.tolist()
+    ids = client.get("/api/playground/stored/docs/points", params=params).json()["rows"]
     assert ids != list(range(100))
 
     for row in (0, 99):
@@ -274,9 +280,6 @@ def _weak_search(n_points: int) -> dict[str, Any]:
 
 def test_search_gives_the_text_of_every_result(tmp_path: Path) -> None:
     client = _text_client(tmp_path)
-    ids = sample_dataset(
-        tmp_path / "data", "docs", n_base=100, n_queries=0, seed=VIEW["seed"]
-    ).base_ids.tolist()
 
     body = client.post("/api/playground/stored/docs/search", json=_weak_search(100)).json()
 
@@ -284,7 +287,7 @@ def test_search_gives_the_text_of_every_result(tmp_path: Path) -> None:
     assert body["missed_ids"], "the search must miss, or the exact ids alone would do"
     assert [p["row"] for p in body["passages"]] == rows
     for passage in body["passages"]:
-        stored = ids[passage["row"]]
+        stored = passage["row"]
         text = None if stored == 7 else f"text {stored}\n\n  of <b> {'x' * 500}"
         assert (passage["id"], passage["text"]) == (f"point-{stored}", text)
 
@@ -352,7 +355,7 @@ def test_invalid_dataset_name_is_rejected(stored_client: TestClient, name: str) 
         {**SEARCH, "query": [5.0, 5.0, 5.0]},
         {**SEARCH, "query": [5.0]},
         {**SEARCH, "query": []},
-        {**SEARCH, "hnsw": None, "ivf": {"nlist": 31, "nprobe": 1}},
+        {**SEARCH, "hnsw": None, "ivf": {"nlist": 39, "nprobe": 1}},
         {**SEARCH, "hnsw": None},
         {**SEARCH, "hnsw": {"m": 16, "ef_construction": 100, "ef_search": 5}},
         {**SEARCH, "dataset": {**VIEW, "dim": 4}},
@@ -376,6 +379,42 @@ def test_search_rejects_non_finite_query(stored_client: TestClient, token: str) 
     )
 
     assert response.status_code == 422
+
+
+def test_a_stored_search_accepts_the_settings_of_a_vector_database(
+    stored_client: TestClient,
+) -> None:
+    """The limits for synthetic points are lower; there the graph is built per request."""
+    strong = {**SEARCH, "hnsw": {"m": 64, "ef_construction": 256, "ef_search": 1_024}}
+    synthetic = {"seed": 1, "n_points": 200, "n_clusters": 3, "spread": 0.1}
+
+    assert stored_client.post("/api/playground/stored/mine/search", json=strong).status_code == 200
+    assert (
+        stored_client.post(
+            "/api/playground/search", json={**strong, "dataset": synthetic}
+        ).status_code
+        == 422
+    )
+
+
+def test_search_above_the_limit_names_the_sample(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(retrieval, "MAX_SEARCHED", 120)
+    client = _text_client(tmp_path)
+    url = "/api/playground/stored/docs"
+
+    (listed,) = client.get("/api/playground/datasets").json()
+    points = client.get(f"{url}/points", params={**VIEW, "n_points": 110}).json()
+    found = client.post(f"{url}/search", json=_weak_search(110)).json()
+
+    searched = set(retrieval.searched_rows(read_manifest(tmp_path / "data", "docs")).tolist())
+    assert (listed["n_searched"], listed["n_vectors"]) == (120, 150)
+    assert (points["n_searched"], points["n_stored"]) == (120, 150)
+    assert found["n_searched"] == 120
+    # A dot that no search can find would mislead, so the map draws searched vectors only.
+    assert set(points["rows"]) < searched
+    assert {*found["exact"]["ids"], *found["approx"]["ids"]} <= searched
 
 
 def test_changed_files_are_a_server_error(tmp_path: Path) -> None:

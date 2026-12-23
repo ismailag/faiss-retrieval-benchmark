@@ -2,6 +2,7 @@ import { type RefObject, Suspense, lazy, useEffect, useMemo, useState } from "re
 import { type StoredDataset, type StoredPointsResponse, type StoredViewParams, api } from "../../api";
 import { useRequest } from "../../useRequest";
 import { SpaceSkeleton } from "../space/SpaceSkeleton";
+import { idOf } from "../space/encoding";
 import type { KeptCamera } from "../space/stage";
 import { Inspector } from "./Inspector";
 import { KTimeline, PLAY_STEP_MS } from "./KTimeline";
@@ -174,9 +175,10 @@ export function ProjectionMode({
   const dim = view.dim === 3 ? 3 : 2;
   const describe = (row: number) => {
     const share = raw?.[row];
+    const id = idOf(map, row);
     return share === undefined
-      ? [`id ${row}`]
-      : [`id ${row}`, `keeps ${Math.round(share * k)} of ${k} neighbors · recall ${percent(share)}`];
+      ? [`id ${id}`]
+      : [`id ${id}`, `keeps ${Math.round(share * k)} of ${k} neighbors · recall ${percent(share)}`];
   };
   return (
     <>
@@ -197,6 +199,7 @@ export function ProjectionMode({
             raw && (
               <Inspector
                 row={row}
+                idOf={(dot) => idOf(map, dot)}
                 k={k}
                 recall={raw[row] ?? Number.NaN}
                 datasetDim={map.dataset_dim}
@@ -253,7 +256,7 @@ export function ProjectionMode({
               <p className="legend-note">
                 A dot's color is the share of its {k} nearest neighbors in {map.dataset_dim}-D (cosine) that are also
                 among its {k} nearest dots on the t-SNE map. Both searches are exact, over the same{" "}
-                {count(map.points.length)} sampled vectors of {count(map.dataset_n_base)}, and leave out the vector
+                {count(map.points.length)} sampled vectors of {count(map.n_stored)}, and leave out the vector
                 itself. In a denser sample the neighbors would be others.
               </p>
               <p className="space-hint">

@@ -51,7 +51,7 @@ export function MetricsBar({ result, loading }: { result: SearchResponse; loadin
           <div className="label">IVF distances computed</div>
           <div className="value">{cells.points_compared.toLocaleString("en-US")}</div>
           <div className="range">
-            exact search: {cells.cell_of_point.length.toLocaleString("en-US")}
+            exact search: {result.n_searched.toLocaleString("en-US")}
           </div>
         </div>
       )}
@@ -81,7 +81,7 @@ export function MetricsBar({ result, loading }: { result: SearchResponse; loadin
       <p className="note" style={{ flexBasis: "100%", margin: 0 }}>
         Latency: one query on the server, median and min–max of {repeats} alternating repeats.
         {cosine
-          ? " Not a benchmark: one query over the sampled vectors only. Measured numbers are in the Benchmarks tab."
+          ? ` Not a benchmark: one query over ${result.n_searched.toLocaleString("en-US")} vectors. Measured numbers are in the Benchmarks tab.`
           : " Not a benchmark: tiny 2-D and 3-D searches are dominated by call overhead. Measured numbers are in the Benchmarks tab."}
         {cells &&
           ` IVF distances: every cell center (${cells.centroids.length}) plus every point in the ${cells.searched_cells.length} scanned cells.`}

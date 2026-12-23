@@ -10,6 +10,7 @@ import {
   describeCell,
   describePoint,
   encode,
+  idOf,
   isStale,
   vec3,
 } from "./encoding";
@@ -511,7 +512,7 @@ export class Engine extends Stage<View> {
           at = mark.position;
         } else if (hit?.kind === "point") {
           key = `${view.mode}:point:${hit.index}`;
-          lines = describePoint(view.mode, this.points, this.result, hit.index);
+          lines = describePoint(view.mode, this.points, this.result, idOf(this.points, hit.index));
           at = vec3(this.points.points[hit.index]);
         }
       }

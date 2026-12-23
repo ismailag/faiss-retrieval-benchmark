@@ -60,15 +60,14 @@ export function AdviceView({
             </button>
           )}
           {fast && settings === null && (
-            <span className="note"> This setting is outside the playground's limits or needs more sampled vectors.</span>
+            <span className="note"> This setting is outside the playground's limits.</span>
           )}
         </div>
       </div>
       <p className="note">
         Measured on this computer over all {advice.n_base.toLocaleString("en-US")} vectors with the dataset's own{" "}
         {advice.n_queries.toLocaleString("en-US")} queries, one thread per query. The recall is an average: one
-        question can lose more texts, most of all when no text is close to it. Only exact search never loses one. The
-        playground searches only the sampled vectors.
+        question can lose more texts, most of all when no text is close to it. Only exact search never loses one.
       </p>
     </>
   );
