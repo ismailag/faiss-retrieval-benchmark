@@ -1,5 +1,6 @@
 """The API routes that change the data folder: look at a source, run a job, stop it."""
 
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -13,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from qdrant_client import QdrantClient, models
 
+from vecbench import retrieval
 from vecbench.api import create_app
 from vecbench.databases import S3VectorsIndex
 from vecbench.datasets import make_dataset
@@ -277,6 +279,7 @@ WRITES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/api/jobs", {"kind": "advise", "dataset": "mine"}),
     ("GET", "/api/jobs/x", None),
     ("DELETE", "/api/jobs/x", None),
+    ("DELETE", "/api/datasets/mine", None),
 ]
 
 
@@ -326,3 +329,77 @@ def test_the_running_job_ends_with_the_server(app: FastAPI) -> None:
             job = client.post("/api/jobs", json=import_docs(url)).json()
 
         assert app.state.jobs.get(job["id"]).status == "cancelled"
+
+
+# --- remove a dataset ------------------------------------------------------------------------
+
+
+def write(data_dir: Path, name: str) -> None:
+    vectors = make_dataset(n_base=150, n_queries=5, dim=4, n_clusters=2, spread=0.5, seed=0)
+    source = Source(kind="file", origin="x.npy", public=False)
+    write_dataset(data_dir, name, vectors.base, vectors.queries, source=source)
+
+
+def test_a_removed_dataset_leaves_nothing_behind(client: TestClient, data_dir: Path) -> None:
+    write(data_dir, "mine")
+    write(data_dir, "other")
+    advice = data_dir / ".advice" / "mine.json"
+    advice.parent.mkdir()
+    advice.write_text("{}")
+    (data_dir / ".advice" / "other.json").write_text("{}")
+    opened = retrieval.open_dataset(data_dir, "mine")
+
+    response = client.delete("/api/datasets/mine")
+
+    assert (response.status_code, response.content) == (204, b"")
+    left = sorted(str(p.relative_to(data_dir)) for p in data_dir.rglob("*") if p.is_file())
+    assert left == [
+        *(".advice/other.json", "other/base.npy", "other/manifest.json", "other/queries.npy"),
+    ]
+    assert [d["name"] for d in client.get("/api/playground/datasets").json()] == ["other"]
+    assert client.delete("/api/datasets/mine").status_code == 404
+    # Its vectors are not kept in memory either.
+    assert opened is not None
+    assert retrieval._open is None
+
+
+def test_removing_a_dataset_keeps_another_one_in_memory(client: TestClient, data_dir: Path) -> None:
+    write(data_dir, "mine")
+    write(data_dir, "other")
+    opened = retrieval.open_dataset(data_dir, "other")
+
+    assert client.delete("/api/datasets/mine").status_code == 204
+
+    assert retrieval.open_dataset(data_dir, "other") is opened
+
+
+def test_a_dataset_that_a_job_works_on_cannot_be_removed(
+    app: FastAPI, client: TestClient, data_dir: Path
+) -> None:
+    write(data_dir, "mine")
+    write(data_dir, "other")
+    jobs = JobRunner(command=[sys.executable, "-c", "import time; time.sleep(600)"])
+    app.state.jobs = jobs
+    jobs.start(kind="advice", dataset="mine", args=[])
+
+    busy = client.delete("/api/datasets/mine")
+    free = client.delete("/api/datasets/other")
+
+    assert (busy.status_code, free.status_code) == (409, 204)
+    assert (data_dir / "mine" / "manifest.json").is_file()
+
+
+@pytest.mark.parametrize("name", [".advice", "..", "%2e%2e", "not-a-dataset"])
+def test_only_a_stored_dataset_can_be_removed(
+    client: TestClient, data_dir: Path, name: str
+) -> None:
+    write(data_dir, "mine")
+    (data_dir / "not-a-dataset").mkdir()
+    (data_dir / "not-a-dataset" / "keep.txt").write_text("keep")
+    (data_dir / ".advice").mkdir()
+
+    assert client.delete(f"/api/datasets/{name}").status_code in (404, 405, 422)
+
+    assert (data_dir / "not-a-dataset" / "keep.txt").is_file()
+    assert (data_dir / ".advice").is_dir()
+    assert (data_dir / "mine" / "manifest.json").is_file()

@@ -1,4 +1,4 @@
-"""HTTP routes that change the data folder: look at a source, import, measure.
+"""HTTP routes that change the data folder: look at a source, import, measure, remove.
 
 They start programs, open connections to the hosts a request names, and write files, while the API
 has no login. So they work only when the server listens on this computer, and only for the page
@@ -15,6 +15,7 @@ from typing import Annotated, Any, Literal, Self
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, model_validator
 
+from vecbench.advice import advice_path
 from vecbench.databases import (
     check_qdrant_url,
     describe_qdrant_collection,
@@ -24,12 +25,14 @@ from vecbench.databases import (
     list_s3vectors_indexes,
 )
 from vecbench.jobs import Job, JobKind, JobRunner, JobRunningError, JobStatus
+from vecbench.retrieval import close_dataset
 from vecbench.sources import SourceError
 from vecbench.store import (
     NAME_PATTERN,
     SourceHnsw,
     check_new_dataset,
     read_manifest,
+    remove_dataset,
 )
 
 
@@ -43,7 +46,7 @@ def only_own_page(request: Request) -> None:
     if not request.app.state.local:
         raise HTTPException(
             403,
-            "connecting, importing and measuring work only when the server listens on "
+            "connecting, importing, measuring and removing work only when the server listens on "
             "this computer (`vecbench serve` without --host)",
         )
     origin = request.headers.get("origin")
@@ -359,3 +362,24 @@ def stop_job(job_id: str, jobs: Jobs) -> JobResponse:
         return JobResponse.of(jobs.cancel(job_id))
     except KeyError as error:
         raise HTTPException(404, "no job has this id") from error
+
+
+@router.delete(
+    "/api/datasets/{name}",
+    status_code=204,
+    responses={
+        404: {"model": DataErrorResponse, "description": "No stored dataset has this name."},
+        409: {"model": DataErrorResponse, "description": "A job works on this dataset."},
+    },
+)
+def remove(name: DatasetName, data_dir: DataDir, jobs: Jobs) -> None:
+    """Delete a stored dataset and the advice for it. The source it came from does not change."""
+    busy = jobs.running()
+    if busy is not None and busy.dataset == name:
+        raise HTTPException(409, f"a job on {name!r} is running: wait for its end or stop it")
+    try:
+        remove_dataset(data_dir, name)
+    except FileNotFoundError as error:
+        raise HTTPException(404, str(error)) from error
+    close_dataset(data_dir, name)
+    advice_path(data_dir, name).unlink(missing_ok=True)

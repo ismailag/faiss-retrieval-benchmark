@@ -316,6 +316,22 @@ def write_dataset(
     return manifest
 
 
+def remove_dataset(root: Path, name: str) -> None:
+    """Delete a stored dataset. The folder disappears at once: it is moved away, then deleted.
+
+    A dataset with an unreadable manifest can be removed too. Raises ``FileNotFoundError`` for a
+    folder without a manifest: it is not a stored dataset. A link is removed, not its target.
+    """
+    _check_name(name)
+    if not (root / name / MANIFEST_FILE).is_file():
+        raise FileNotFoundError(f"no stored dataset {name!r} in {root}")
+    tmp = Path(tempfile.mkdtemp(prefix=f".{name}.", suffix=".tmp", dir=root))
+    try:
+        os.rename(root / name, tmp / name)
+    finally:
+        shutil.rmtree(tmp)
+
+
 def read_manifest(root: Path, name: str) -> Manifest:
     """Read the manifest of a stored dataset without loading or checking its arrays."""
     _check_name(name)

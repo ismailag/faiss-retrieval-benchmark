@@ -314,11 +314,11 @@ flowchart LR
     api -- "/api + built web app" --> web
 ```
 
-The benchmarks run only as a command, in their own process, and are the only writers of the result files; the API and the report only read them. `vecbench advise` runs the same benchmark and keeps its result next to the data, in `data/.advice/`. The server can start two of these commands for the web app, an import and `vecbench advise`: one at a time, each in its own process, which gives its memory back at the end and can be stopped. A benchmark never reads the network: a public dataset is downloaded and checked once by `vecbench data import`, and every run checks the stored files against their SHA-256. A playground request on synthetic points builds its own indexes from a seed, so such requests share nothing. Between requests the API keeps the embedding model, loaded with the first question, the exact index and the last 2 fast indexes of the stored dataset in use, the SHA-256 of each stored dataset's files, recomputed when a file's device, inode, modification time or size changes, and up to 4 fitted t-SNE maps with the neighborhoods measured on them, each keyed by its dataset's SHA-256, sample and map dimension. A stored dataset is never changed, only written once. The frontend's request and response types are generated from the API's OpenAPI schema, and CI fails if they drift apart.
+The benchmarks run only as a command, in their own process, and are the only writers of the result files; the API and the report only read them. `vecbench advise` runs the same benchmark and keeps its result next to the data, in `data/.advice/`. The server can start two of these commands for the web app, an import and `vecbench advise`: one at a time, each in its own process, which gives its memory back at the end and can be stopped. A benchmark never reads the network: a public dataset is downloaded and checked once by `vecbench data import`, and every run checks the stored files against their SHA-256. A playground request on synthetic points builds its own indexes from a seed, so such requests share nothing. Between requests the API keeps the embedding model, loaded with the first question, the exact index and the last 2 fast indexes of the stored dataset in use, the SHA-256 of each stored dataset's files, recomputed when a file's device, inode, modification time or size changes, and up to 4 fitted t-SNE maps with the neighborhoods measured on them, each keyed by its dataset's SHA-256, sample and map dimension. A stored dataset is never changed, only written once or removed. The frontend's request and response types are generated from the API's OpenAPI schema, and CI fails if they drift apart.
 
 ## API
 
-`uv run vecbench serve` starts the API on `http://127.0.0.1:8000` (FastAPI's interactive docs at `/docs` load Swagger UI from a public CDN). It is a local, single-user demo: there is no authentication, and it listens on localhost unless you pass `--host`. The endpoints that look at a source, or start or stop a job, work only while it listens on this computer, and refuse a request that another website's page sends. A key in such a request goes to the job through its environment; it is never written to disk, logged or returned.
+`uv run vecbench serve` starts the API on `http://127.0.0.1:8000` (FastAPI's interactive docs at `/docs` load Swagger UI from a public CDN). It is a local, single-user demo: there is no authentication, and it listens on localhost unless you pass `--host`. The endpoints that look at a source, start or stop a job, or remove a dataset work only while it listens on this computer, and refuse a request that another website's page sends. A key in such a request goes to the job through its environment; it is never written to disk, logged or returned.
 
 | Endpoint | Purpose |
 |---|---|
@@ -335,6 +335,7 @@ The benchmarks run only as a command, in their own process, and are the only wri
 | `POST /api/sources/s3vectors/inspect` | The same for Amazon S3 Vectors (`region`, `profile`): the vector buckets, the indexes of one `bucket`, or for one `index` its dimension and the metadata keys with text |
 | `POST /api/jobs` | Starts an import (`import_qdrant`, `import_s3vectors`) or the index advice (`advise`) as a `vecbench` command and answers at once; 409 while another job runs |
 | `GET`, `DELETE /api/jobs/{id}` | How far a job is, then its summary or why it failed; `DELETE` stops it, and a stopped import leaves nothing behind |
+| `DELETE /api/datasets/{name}` | Deletes a stored dataset and its advice, never the source it came from |
 | `GET /api/playground/stored/{name}/advice` | The last `vecbench advise` run on this dataset: the best fast index at `target_recall` (default 0.95) and the best index overall, with their reasons; 404 before the first run |
 | `GET /api/benchmarks` | The published results (GloVe-100, synthetic) and whether each is available |
 | `GET /api/benchmarks/{name}` | One published result, validated; only published names are served |
@@ -417,7 +418,7 @@ src/vecbench/
   projection_quality.py neighborhood recall, trustworthiness and continuity of a map, and the recall of each vector
   projection_bench.py the projection benchmark: presets, runner, result file
   api.py        FastAPI app: playground and benchmark endpoints, which only read
-  data_api.py   endpoints that look at a source, start and stop a job
+  data_api.py   endpoints that look at a source, start and stop a job, or remove a dataset
   jobs.py       long work for the web app: one vecbench command at a time, in its own process
   cli.py        vecbench bench | advise | report | serve | openapi | data import | data embed | projection bench | projection report
 frontend/       React + TypeScript web app (Vite, ECharts, three.js); src/api-schema.gen.ts is generated
