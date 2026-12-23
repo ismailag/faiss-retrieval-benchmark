@@ -165,6 +165,113 @@ def test_s3vectors_notes_an_index_that_is_not_cosine(tmp_path: Path) -> None:
     assert any("euclidean" in note and "cosine" in note for note in notes)
 
 
+def _page_with(metadata: list[dict[str, Any]], rows: np.ndarray) -> dict[str, Any]:
+    page = _page(rows, [f"k{i}" for i in range(len(rows))])
+    for vector, fields in zip(page["vectors"], metadata, strict=True):
+        vector["metadata"] = fields
+    return page
+
+
+def test_s3vectors_text_follows_its_vector_through_the_sort_and_the_split(tmp_path: Path) -> None:
+    rows = _rows(30)
+    keys = [f"v{i:02d}" for i in range(30)]
+    arrival = np.random.default_rng(0).permutation(30)
+    page = _page(rows[arrival], [keys[i] for i in arrival])
+    for i, vector in zip(arrival, page["vectors"], strict=True):
+        vector["metadata"] = {} if i == 3 else {"body": f"text {i}", "secret": "s3cret"}
+    client = _s3_client()
+    stub = Stubber(client)
+    stub.add_response("get_index", _index(), S3_INDEX)
+    stub.add_response("list_vectors", page, {**S3_LIST, "returnMetadata": True})
+
+    with stub:
+        manifest = _import_s3(client, tmp_path, text_key="body")
+
+    assert (manifest.text.field, manifest.text.missing) == ("body", 1)
+    stored = load_dataset(tmp_path, "s3")
+    passages = read_passages(tmp_path, "s3", range(30))
+    assert passages is not None
+    for vector, passage in zip([*stored.base, *stored.queries], passages, strict=True):
+        row = keys.index(str(passage.id))
+        assert np.array_equal(vector, rows[row])
+        assert passage.text == (None if row == 3 else f"text {row}")
+    # Only the chosen key is kept.
+    assert "s3cret" not in (tmp_path / "s3" / "text.jsonl").read_text()
+
+
+@pytest.mark.parametrize(
+    ("metadata", "message"),
+    [
+        (
+            [{"title": "a", "body": "b"}] * 10,
+            r"no vector .* 'text'.*the first vector has: body, title",
+        ),
+        ([{}] * 10, r"no vector .* 'text'.*the first vector has: no metadata"),
+        (
+            [{"text": "ok"}] * 9 + [{"text": ["s3cret"]}],
+            r"vector 'k9': .*'text' holds a list, not text",
+        ),
+    ],
+    ids=["another key", "no metadata", "not text"],
+)
+def test_s3vectors_rejects_a_text_key_without_text(
+    tmp_path: Path, metadata: list[dict[str, Any]], message: str
+) -> None:
+    client = _s3_client()
+    stub = Stubber(client)
+    stub.add_response("get_index", _index(), S3_INDEX)
+    stub.add_response(
+        "list_vectors", _page_with(metadata, _rows(10)), {**S3_LIST, "returnMetadata": True}
+    )
+
+    with stub, pytest.raises(SourceError, match=message) as error:
+        _import_s3(client, tmp_path, text_key="text")
+
+    assert "s3cret" not in str(error.value)
+    assert not (tmp_path / "s3").exists()
+
+
+def test_s3vectors_takes_the_profile_and_region_it_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _s3_client()
+    stub = Stubber(client)
+    stub.add_response("get_index", _index(), S3_INDEX)
+    stub.add_response("list_vectors", _page(_rows(10), [f"k{i}" for i in range(10)]), S3_LIST)
+    opened: dict[str, Any] = {}
+
+    class Session:
+        def __init__(self, **kwargs: Any) -> None:
+            opened.update(kwargs)
+
+        def client(self, service: str) -> Any:
+            opened["service"] = service
+            return client
+
+    monkeypatch.setattr("boto3.session.Session", Session)
+
+    with stub:
+        manifest = _import_s3(None, tmp_path, region="eu-west-1", profile="team")
+
+    assert opened == {"profile_name": "team", "region_name": "eu-west-1", "service": "s3vectors"}
+    assert "team" not in manifest.model_dump_json()
+
+
+def test_s3vectors_reports_an_unknown_profile_or_a_missing_region(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")  # no request to the metadata service
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "no-config"))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "no-credentials"))
+
+    with pytest.raises(SourceError, match=r"profile \(absent\) could not be found"):
+        _import_s3(None, tmp_path, profile="absent")
+    with pytest.raises(SourceError, match="must specify a region"):
+        _import_s3(None, tmp_path, region=None)
+
+
 # --- Qdrant ----------------------------------------------------------------------------------
 
 QDRANT_URL = "http://qdrant.example:6333"

@@ -288,6 +288,8 @@ def _import_s3vectors(args: argparse.Namespace) -> int:
             bucket=args.bucket,
             index=args.index,
             region=args.region,
+            profile=args.profile,
+            text_key=args.text_key,
             root=args.data_dir,
             name=args.name,
             n_queries=args.n_queries,
@@ -658,6 +660,12 @@ def _add_data_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPars
     s3.add_argument("--bucket", required=True, help="vector bucket name")
     s3.add_argument("--index", required=True, help="vector index name")
     s3.add_argument("--region", help="AWS region (default: from your AWS configuration)")
+    s3.add_argument("--profile", help="AWS profile to use (default: from your AWS configuration)")
+    s3.add_argument(
+        "--text-key",
+        help="metadata key that holds each vector's text: also keep that text and the vector's "
+        "key in the stored dataset (default: no metadata is read)",
+    )
     _add_stored_dataset_args(s3, npy_only=False)
     s3.set_defaults(handler=_import_s3vectors)
     qdrant = sources.add_parser(

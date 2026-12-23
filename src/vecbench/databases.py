@@ -36,6 +36,14 @@ _NO_AWS_CREDENTIALS = (
 )
 
 
+def _text_of(item: str, fields: dict[str, Any] | None, field: str) -> str | None:
+    """The text in one field of an item's payload or metadata, or None if it has no such field."""
+    text = (fields or {}).get(field)
+    if text is not None and not isinstance(text, str):
+        raise SourceError(f"{item}: the field {field!r} holds a {type(text).__name__}, not text")
+    return text
+
+
 def _note_metric(metric: str, origin: str, progress: Progress) -> None:
     if metric.lower() != "cosine":
         progress(
@@ -49,6 +57,8 @@ def import_s3vectors(
     bucket: str,
     index: str,
     region: str | None,
+    profile: str | None = None,
+    text_key: str | None = None,
     root: Path,
     name: str,
     n_queries: int = DEFAULT_HELD_OUT_QUERIES,
@@ -60,8 +70,12 @@ def import_s3vectors(
 
     Reads the index with GetIndex and ListVectors (``returnData``), so the credentials need
     ``s3vectors:GetIndex``, ``s3vectors:ListVectors`` and ``s3vectors:GetVectors``. boto3
-    finds them the usual way; they are never stored or printed. ``client`` replaces the boto3
-    client, for tests.
+    finds them the usual way, or in the AWS profile ``profile``; they are never stored or
+    printed. ``client`` replaces the boto3 client, for tests.
+
+    ``text_key`` names the metadata key that holds each vector's text. The import then keeps that
+    text and the vector's key beside the vectors. No other metadata is stored, and without
+    ``text_key`` no metadata is read.
     """
     origin = f"s3vectors://{bucket}/{index}"
     try:
@@ -70,45 +84,64 @@ def import_s3vectors(
         raise SourceError(
             "the s3vectors extra is not installed: run `uv sync --extra s3vectors`"
         ) from error
-    if client is None:
-        import boto3
-
-        client = boto3.client("s3vectors", region_name=region)
     try:
+        if client is None:
+            import boto3
+
+            session = boto3.session.Session(profile_name=profile, region_name=region)
+            client = session.client("s3vectors")
         info = client.get_index(vectorBucketName=bucket, indexName=index)["index"]
         dim, metric = int(info["dimension"]), str(info["distanceMetric"])
         if info.get("dataType", "float32") != "float32":
             raise SourceError(f"{origin} stores {info['dataType']} vectors, not float32")
         _note_metric(metric, origin, progress)
-        keys, pages = _read_s3vectors(client, bucket, index, dim, origin, progress)
+        passages, pages, keys = _read_s3vectors(
+            client, bucket, index, text_key, dim, origin, progress
+        )
     except NoCredentialsError as error:
         raise SourceError(_NO_AWS_CREDENTIALS) from error
     except (BotoCoreError, ClientError) as error:
         raise SourceError(f"cannot read {origin}: {error}") from error
-    if not keys:
+    if not passages:
         raise SourceError(f"{origin} holds no vectors")
+    if text_key is not None and all(p.text is None for p in passages):
+        raise SourceError(
+            f"no vector of {origin} has text in the metadata key {text_key!r}; "
+            f"the first vector has: {', '.join(keys) or 'no metadata'}"
+        )
+    order = sorted(range(len(passages)), key=lambda i: str(passages[i].id))
     return write_held_out(
-        np.concatenate(pages)[np.argsort(np.array(keys), kind="stable")],
+        np.concatenate(pages)[order],
         root=root,
         name=name,
         n_queries=n_queries,
         seed=seed,
         source=Source(kind="s3vectors", origin=origin, public=False),
+        text_field=text_key,
+        passages=[passages[i] for i in order],
     )
 
 
 def _read_s3vectors(
-    client: Any, bucket: str, index: str, dim: int, origin: str, progress: Progress
-) -> tuple[list[str], list[NDArray[np.float32]]]:
-    """Every vector of the index, page by page, with its key, in the order ListVectors gives."""
-    keys: list[str] = []
+    client: Any,
+    bucket: str,
+    index: str,
+    text_key: str | None,
+    dim: int,
+    origin: str,
+    progress: Progress,
+) -> tuple[list[Passage], list[NDArray[np.float32]], list[str]]:
+    """Every vector of the index, page by page, with its key and text, in the order ListVectors
+    gives, and the metadata keys of the first vector."""
+    passages: list[Passage] = []
     pages: list[NDArray[np.float32]] = []
+    first_keys: list[str] = []
     paginator = client.get_paginator("list_vectors")
     for page in paginator.paginate(
         vectorBucketName=bucket,
         indexName=index,
         returnData=True,
-        returnMetadata=False,
+        returnMetadata=text_key is not None,
         PaginationConfig={"PageSize": S3VECTORS_PAGE},
     ):
         rows = []
@@ -119,12 +152,18 @@ def _read_s3vectors(
                 raise SourceError(
                     f"vector {vector['key']!r} has {count} values; the index has {dim}"
                 )
-            keys.append(vector["key"])
+            text = None
+            if text_key is not None:
+                metadata = vector.get("metadata")
+                if not passages:
+                    first_keys = sorted(metadata or {})
+                text = _text_of(f"vector {vector['key']!r}", metadata, text_key)
+            passages.append(Passage(id=vector["key"], text=text))
             rows.append(values)
         if rows:
             pages.append(np.asarray(rows, dtype=np.float32))
-        progress(f"read {len(keys):,} vectors from {origin}")
-    return keys, pages
+        progress(f"read {len(passages):,} vectors from {origin}")
+    return passages, pages, first_keys
 
 
 QDRANT_PAGE = 1000
@@ -256,16 +295,6 @@ def _no_such_field(client: "QdrantClient", collection: str, text_field: str) -> 
     )
 
 
-def _text_of(point_id: object, payload: dict[str, Any] | None, field: str) -> str | None:
-    text = (payload or {}).get(field)
-    if text is not None and not isinstance(text, str):
-        raise SourceError(
-            f"point {point_id!r}: the payload field {field!r} holds a {type(text).__name__}, "
-            "not text"
-        )
-    return text
-
-
 def _read_qdrant(
     client: "QdrantClient",
     collection: str,
@@ -298,7 +327,11 @@ def _read_qdrant(
             )
             if not isinstance(vector, list) or len(vector) != dim:
                 raise SourceError(f"point {point.id!r} has no dense vector of {dim} values")
-            text = None if text_field is None else _text_of(point.id, point.payload, text_field)
+            text = (
+                None
+                if text_field is None
+                else _text_of(f"point {point.id!r}", point.payload, text_field)
+            )
             point_id = str(point.id) if isinstance(point.id, UUID) else point.id
             passages.append(Passage(id=point_id, text=text))
             rows.append(vector)
