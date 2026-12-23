@@ -243,6 +243,17 @@ To keep the text behind the vectors, name the payload field that holds it: `--te
 
 S3 Vectors and Qdrant are data sources only: their vectors are read once and searched offline with FAISS; their own search is not timed. A source without its own query set (a `.npy` file, S3 Vectors, Qdrant) gets a seeded random sample of its vectors held out as queries (`--n-queries`, default 1,000; `--seed`), and those vectors leave the base. Vectors are sorted by key or point id first, so the same content always gives the same stored dataset and SHA-256. Credentials come from the usual places (boto3's chain, `QDRANT_API_KEY`) and are never stored. Stored datasets live in `data/` (git-ignored); a result names the dataset and the kind of source, never a bucket, index, URL or path.
 
+### New vectors from the text, with BGE-M3
+
+A dataset stored with text can get new vectors from [BGE-M3](https://huggingface.co/BAAI/bge-m3), a multilingual text embedding model that runs here on the CPU:
+
+```bash
+uv sync --extra rag                                             # onnxruntime and tokenizers
+uv run vecbench data embed --from mine --name mine-bge          # downloads the model once, 586 MB
+```
+
+The new dataset holds one 1,024-d vector per text and keeps the texts, their source ids and the same held-out queries; `mine` does not change. The model is the int8 ONNX version from [Xenova/bge-m3](https://huggingface.co/Xenova/bge-m3) (MIT), pinned to one commit by size and SHA-256 and kept in `data/.models/`. Only the model is quantized; the vectors are float32. A text longer than 512 tokens is cut, and the command says how many were. Vectors without text are left out. Each text is embedded on its own, never in a padded batch, so its vector does not depend on the other texts. The texts stay on this machine: ONNX Runtime would send usage data to Microsoft by default, and vecbench turns that off before it loads.
+
 ## Architecture
 
 ```mermaid
@@ -251,6 +262,7 @@ flowchart LR
         datasets["datasets.py<br/>seeded clustered vectors"]
         sources["sources.py<br/>imports: public datasets, files"]
         databases["databases.py<br/>imports: S3 Vectors, Qdrant"]
+        embed["embed.py<br/>BGE-M3: text to vectors"]
         store["store.py<br/>checksummed stored datasets"]
         search["search.py<br/>FAISS indexes, validated search"]
         metrics["metrics.py<br/>recall@k, percentiles"]
@@ -264,12 +276,13 @@ flowchart LR
         datasets --> bench & playground
         sources --> store --> bench
         sources --> databases --> store
+        sources --> embed <--> store
         search & metrics --> sources & results & bench & playground
         results --> bench & report & api
         store --> playground & projection
         projection --> playground
         playground --> api
-        cli --> bench & report & sources & databases & api & projection
+        cli --> bench & report & sources & databases & embed & api & projection
     end
     data[("data/<br/>stored datasets, git-ignored")]
     result[("results/*.json")]
@@ -358,6 +371,7 @@ src/vecbench/
   datasets.py   seeded clustered vectors
   sources.py    imports: pinned public datasets and local files
   databases.py  imports: Amazon S3 Vectors and Qdrant (optional extras)
+  embed.py      text to vectors with BGE-M3 on ONNX Runtime (optional extra)
   store.py      stored datasets: checksummed .npy files with a manifest
   search.py     metric handling, index builders, validated search
   metrics.py    recall@k, latency percentiles, run summaries
@@ -372,9 +386,9 @@ src/vecbench/
   projection_quality.py neighborhood recall, trustworthiness and continuity of a map, and the recall of each vector
   projection_bench.py the projection benchmark: presets, runner, result file
   api.py        FastAPI app: playground and benchmark endpoints
-  cli.py        vecbench bench | report | serve | openapi | data import | projection bench | projection report
+  cli.py        vecbench bench | report | serve | openapi | data import | data embed | projection bench | projection report
 frontend/       React + TypeScript web app (Vite, ECharts, three.js); src/api-schema.gen.ts is generated
-stubs/          type declarations for h5py, boto3, botocore, openTSNE and umap-learn, whose own are missing or incomplete
+stubs/          type declarations for h5py, boto3, botocore, onnxruntime, openTSNE and umap-learn, whose own are missing or incomplete
 tests/          pytest suite (small synthetic data, fixed seeds, no timing assertions)
 results/        published benchmark results (JSON)
 data/           imported datasets (git-ignored)

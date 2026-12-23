@@ -46,14 +46,20 @@ class SourceError(ValueError):
     """
 
 
-@dataclass(frozen=True)
-class AnnBenchmarksFile:
-    """One dataset file published by ann-benchmarks (https://github.com/erikbern/ann-benchmarks)."""
+@dataclass(frozen=True, kw_only=True)
+class PinnedFile:
+    """A public file that is used only with exactly these bytes."""
 
-    name: str
     url: str
     sha256: str
     size_bytes: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class AnnBenchmarksFile(PinnedFile):
+    """One dataset file published by ann-benchmarks (https://github.com/erikbern/ann-benchmarks)."""
+
+    name: str
     license: str
     """SPDX identifier of the data's license."""
 
@@ -107,7 +113,7 @@ def read_ann_benchmarks(path: Path) -> AnnBenchmarksData:
     return data
 
 
-def _check_pinned(label: str, size: int, sha256: str, spec: AnnBenchmarksFile) -> None:
+def _check_pinned(label: str, size: int, sha256: str, spec: PinnedFile) -> None:
     if (size, sha256) != (spec.size_bytes, spec.sha256):
         raise SourceError(
             f"{label} has {size:,} bytes and SHA-256 {sha256}; expected {spec.size_bytes:,} "
@@ -115,7 +121,7 @@ def _check_pinned(label: str, size: int, sha256: str, spec: AnnBenchmarksFile) -
         )
 
 
-def _download(spec: AnnBenchmarksFile, dest: Path, progress: Progress) -> None:
+def _download(spec: PinnedFile, dest: Path, progress: Progress) -> None:
     """Download ``spec.url`` to ``dest``; ``dest`` appears only with the pinned bytes."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
@@ -124,7 +130,7 @@ def _download(spec: AnnBenchmarksFile, dest: Path, progress: Progress) -> None:
     next_report = _REPORT_EVERY
     progress(f"downloading {spec.url} ({spec.size_bytes / 1e6:,.0f} MB)")
     try:
-        # The URL comes from the pinned list above, never from user input.
+        # The URL comes from a pinned entry in the code, never from user input.
         with (
             urllib.request.urlopen(spec.url, timeout=DOWNLOAD_TIMEOUT_S) as response,
             part.open("wb") as out,
@@ -144,6 +150,17 @@ def _download(spec: AnnBenchmarksFile, dest: Path, progress: Progress) -> None:
         os.replace(part, dest)
     finally:
         part.unlink(missing_ok=True)
+
+
+def fetch_pinned(spec: PinnedFile, dest: Path, progress: Progress = lambda _: None) -> None:
+    """Make sure that ``dest`` holds the pinned bytes, downloading it when it is not there yet.
+
+    Raises ``SourceError`` when the file that is there, or the download, has other bytes.
+    """
+    if not dest.exists():
+        _download(spec, dest, progress)
+    progress(f"checking {dest}")
+    _check_pinned(str(dest), *sha256_of([dest]), spec)
 
 
 def _ground_truth_agreement(data: AnnBenchmarksData) -> float:
@@ -259,10 +276,10 @@ def import_ann_benchmarks(
     """
     if file is None:
         file = downloads / f"{spec.name}.hdf5"
-        if not file.exists():
-            _download(spec, file, progress)
-    progress(f"checking {file}")
-    _check_pinned(str(file), *sha256_of([file]), spec)
+        fetch_pinned(spec, file, progress)
+    else:
+        progress(f"checking {file}")
+        _check_pinned(str(file), *sha256_of([file]), spec)
     source = Source(
         kind="ann-benchmarks", origin=spec.name, public=True, url=spec.url, license=spec.license
     )
