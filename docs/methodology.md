@@ -25,6 +25,8 @@ Vectors are always L2-normalized before indexing; similarity is the inner produc
 
 `vecbench data embed` makes a new stored dataset from the text of another one with BGE-M3 (int8 ONNX, pinned by SHA-256; the vector of the first token, scaled to unit length; texts cut at 512 tokens). It keeps the split into base and held-out queries, so the held-out queries are passages, not questions. A question typed in the playground is embedded the same way, with no instruction in front of it. The manifest records the model, the SHA-256 of its file and how many texts were cut.
 
+`vecbench model check` tests whether a model made the vectors of a stored dataset, because a database does not tell. It embeds up to 20 stored texts again (a seeded sample) and compares each new vector with the stored ones. The model passes when at least 90% of the texts have their own vector as the nearest one and the median cosine similarity between new and stored vector is at least 0.85. The limit comes from one probe (BGE-M3 int8, 20 of 150 docstrings of the Python standard library): the median was 1.00 for the same text, 0.94 to 0.98 with a prefix or a title in front or in lower case, 0.89 for the first half of the text, 0.72 for the same model with another pooling (the mean of all tokens), and 0.00 for unrelated vectors. With the other pooling every text still found its own vector, so the similarity limit is needed too. A model that passes is not proven to be the same one, only close enough on these texts. How close the int8 version is to vectors of the full BGE-M3 has not been measured.
+
 ### Synthetic clusters (`full` preset)
 
 - `make_dataset` draws vectors from a seeded mixture of isotropic Gaussians ([`datasets.py`](../src/vecbench/datasets.py)).

@@ -31,6 +31,13 @@ from vecbench.projection_bench import (
     run_projection_bench,
 )
 from vecbench.projection_bench import PRESETS as PROJECTION_PRESETS
+from vecbench.question_model import (
+    BUILT_IN,
+    KEY_VARIABLE,
+    QuestionModel,
+    check_model,
+    model_url,
+)
 from vecbench.report import render_report
 from vecbench.results import (
     DEFAULT_RESULTS_DIR,
@@ -341,6 +348,29 @@ def _data_embed(args: argparse.Namespace) -> int:
         f"SHA-256 {manifest.sha256}\n"
         f"left out without text: {left_out:,}; cut to the model's input length: "
         f"{embedding.truncated:,}"
+    )
+    return 0
+
+
+def _model_check(args: argparse.Namespace) -> int:
+    if (args.url is None) != (args.model is None):
+        return _fail("--url and --model belong together: give both, or none for BGE-M3")
+    try:
+        model = QuestionModel(
+            name=args.model or BUILT_IN.name,
+            url=None if args.url is None else model_url(args.url),
+            question_prefix=args.question_prefix,
+        )
+        check = check_model(
+            args.data_dir, args.dataset, model, text_prefix=args.text_prefix, progress=_progress
+        )
+    except (OSError, ValueError) as error:
+        return _fail(f"cannot use this model for questions to {args.dataset}: {error}")
+    where = "stay on this computer" if model.host is None else f"go to {model.host}"
+    print(
+        f"{args.dataset} takes questions with {model.name}: {check.found} of {check.texts} stored "
+        f"texts found their own vector again, median similarity {check.similarity:.3f}; "
+        f"questions {where}"
     )
     return 0
 
@@ -705,6 +735,40 @@ def _add_data_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPars
     embed.set_defaults(handler=_data_embed)
 
 
+def _add_model_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    """vecbench model check: may a model embed the questions to a stored dataset?"""
+    model = commands.add_parser("model", help="the model that embeds typed questions")
+    model_commands = model.add_subparsers(dest="model_command", required=True)
+    check = model_commands.add_parser(
+        "check",
+        help="check that a model made the vectors of a stored dataset, then use it for questions",
+        description="Embeds up to 20 stored texts again and compares the vectors with the stored "
+        "ones. Without --url the model is BGE-M3 on this computer (extra: rag; downloads the "
+        "model once, 586 MB). With --url these texts, and later every question, go to that "
+        f"address, with the API key from {KEY_VARIABLE}.",
+    )
+    check.add_argument("--dataset", required=True, help="stored dataset that holds text")
+    check.add_argument(
+        "--url", help="your model's OpenAI-style API, for example http://localhost:11434/v1"
+    )
+    check.add_argument("--model", help="name of your model at that address")
+    check.add_argument(
+        "--text-prefix",
+        default="",
+        help="what stood in front of each text when its vector was made, for example 'passage: '",
+    )
+    check.add_argument(
+        "--question-prefix",
+        default="",
+        help="what the model wants in front of each question, for example 'query: '; the check "
+        "cannot test it",
+    )
+    check.add_argument(
+        "--data-dir", type=Path, default=DEFAULT_DATA_ROOT, help="folder of stored datasets"
+    )
+    check.set_defaults(handler=_model_check)
+
+
 def _add_openapi_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     """vecbench openapi: the API schema as JSON."""
     openapi = commands.add_parser("openapi", help="print the API's OpenAPI schema as JSON")
@@ -721,6 +785,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         _add_report_parser,
         _add_serve_parser,
         _add_data_parser,
+        _add_model_parser,
         _add_openapi_parser,
         _add_projection_parser,
     ):

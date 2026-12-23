@@ -402,6 +402,7 @@ src/vecbench/
   sources.py    imports: pinned public datasets and local files
   databases.py  imports: Amazon S3 Vectors and Qdrant (optional extras)
   embed.py      text to vectors with BGE-M3 on ONNX Runtime (optional extra)
+  question_model.py the model for typed questions: BGE-M3 or your own, checked against the stored vectors
   store.py      stored datasets: checksummed .npy files with a manifest
   search.py     metric handling, index builders, validated search
   metrics.py    recall@k, latency percentiles, run summaries
@@ -420,7 +421,7 @@ src/vecbench/
   api.py        FastAPI app: playground and benchmark endpoints, which only read
   data_api.py   endpoints that look at a source, start and stop a job, or remove a dataset
   jobs.py       long work for the web app: one vecbench command at a time, in its own process
-  cli.py        vecbench bench | advise | report | serve | openapi | data import | data embed | projection bench | projection report
+  cli.py        vecbench bench | advise | report | serve | openapi | data import | data embed | model check | projection bench | projection report
 frontend/       React + TypeScript web app (Vite, ECharts, three.js); src/api-schema.gen.ts is generated
 stubs/          type declarations for h5py, boto3, botocore, onnxruntime, openTSNE and umap-learn, whose own are missing or incomplete
 tests/          pytest suite (small synthetic data, fixed seeds, no timing assertions)
