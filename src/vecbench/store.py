@@ -11,8 +11,7 @@ SHA-256, so the identity of the vectors, and of every result on them, does not d
 benchmark never reads it.
 
 Stored datasets serve the cosine-similarity benchmark: a zero vector has no direction, so the
-import drops zero rows and counts them. The playground reads only a seeded sample of rows, so
-its memory use does not grow with the dataset.
+import drops zero rows and counts them.
 """
 
 import functools
@@ -414,21 +413,59 @@ def _cached_digest(folder: Path, _states: tuple[FileState, ...]) -> str:
     return _digest(folder)
 
 
+def check_dataset(root: Path, name: str) -> Manifest:
+    """The manifest of a stored dataset, after checking its array files against the SHA-256.
+
+    Like ``load_dataset``, but it loads nothing, and the digest is computed once per process for
+    files whose device, inode, modification time and size did not change: the playground would
+    otherwise hash a dataset of hundreds of megabytes on every request.
+    """
+    manifest = read_manifest(root, name)
+    folder = root / name
+    files = (folder / BASE_FILE, folder / QUERIES_FILE)
+    _check_digest(name, _cached_digest(folder, tuple(_state(f) for f in files)), manifest)
+    return manifest
+
+
+def source_vector_count(manifest: Manifest) -> int:
+    """How many stored vectors are the source's own data, which a search should find.
+
+    They are the rows from 0: the base, then the held-out queries, which the import took out of
+    the same vectors. A query set that the source provides is not data, so it does not count.
+    """
+    held_out = manifest.n_queries if manifest.query_split == "held_out" else 0
+    return manifest.n_base + held_out
+
+
+def read_vectors(root: Path, manifest: Manifest, rows: NDArray[np.int64]) -> NDArray[np.float32]:
+    """The vectors of the given rows, in their order, as stored (not normalized).
+
+    Rows count like those of ``read_passages``: the base first, then the queries, from row
+    ``n_base``. Only these rows are read. Check the files first, with ``check_dataset``.
+    """
+    folder = root / manifest.name
+    out = np.empty((len(rows), manifest.dim), dtype=np.float32)
+    for file, stored, first in (
+        (BASE_FILE, manifest.n_base, 0),
+        (QUERIES_FILE, manifest.n_queries, manifest.n_base),
+    ):
+        here = (rows >= first) & (rows < first + stored)
+        if here.any():
+            found = _read_rows(folder, file, stored, manifest, rows[here] - first)
+            out[here] = _check_finite(found, file, manifest.name)
+    return out
+
+
 def sample_dataset(
     root: Path, name: str, *, n_base: int, n_queries: int, seed: int
 ) -> StoredSample:
     """A seeded sample of ``n_base`` base rows and ``n_queries`` query rows of a stored dataset.
 
     Each count is capped at the stored rows. Only the sampled rows are read, so memory use
-    does not grow with the dataset. The files are checked against the
-    manifest's SHA-256 like ``load_dataset``, but the digest is computed once per process for
-    files whose device, inode, modification time and size did not change: the playground
-    would otherwise hash a dataset of hundreds of megabytes on every request.
+    does not grow with the dataset. The files are checked first (``check_dataset``).
     """
-    manifest = read_manifest(root, name)
+    manifest = check_dataset(root, name)
     folder = root / name
-    files = (folder / BASE_FILE, folder / QUERIES_FILE)
-    _check_digest(name, _cached_digest(folder, tuple(_state(f) for f in files)), manifest)
 
     base_rng, query_rng = (np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(2))
 
@@ -463,7 +500,7 @@ def read_passages(root: Path, name: str, rows: Iterable[int]) -> list[Passage] |
 
     Row ``i`` is row ``i`` of ``base.npy``; the queries follow, from row ``n_base``. Only these
     rows are read. The file is checked against the manifest, once per process while it does not
-    change (see ``sample_dataset``).
+    change (see ``check_dataset``).
     """
     manifest = read_manifest(root, name)
     if manifest.text is None:
