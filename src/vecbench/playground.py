@@ -99,6 +99,8 @@ vectors. The sample is a seeded random draw, so they are a random subset. Probe 
 GloVe-100, 10,000 vectors): all 10,000 as queries took 12 s, so 1,000 take about 1 s."""
 MAP_CACHE_SIZE = 4
 """t-SNE maps kept in memory, so that each search does not refit the map it is drawn on."""
+KEPT_PLACES = 2_000
+"""Above this many kept places, a map forgets them before it places more vectors."""
 PRESERVATION_K_MAX = 200
 """The largest neighbourhood whose preservation is measured per vector: about twice the 90
 neighbours that t-SNE weighs with ``TSNE_PERPLEXITY`` 30. A smaller sample stops below half its
@@ -334,7 +336,9 @@ class _StoredMap:
     """The drawn vectors, normalized."""
     view: StoredView
     fitted: FittedMap
-    """The fitted map, which places IVF cell centers on it."""
+    """The fitted map, which places vectors without a dot on it."""
+    places: dict[bytes, tuple[float, ...]] = field(default_factory=dict)
+    """Where ``fitted`` put a vector, by its bytes: a new efSearch mostly finds the same ones."""
     lock: threading.Lock = field(default_factory=threading.Lock)
     """Held while ``fitted`` places points: concurrent requests share a cached map."""
 
@@ -465,14 +469,20 @@ def _place(
 ) -> list[list[tuple[float, ...]]]:
     """Where the fitted map draws new vectors: one list of places per array of ``vectors``.
 
-    One call for all of them: openTSNE takes about 0.4 s whether it places 1 vector or 50, and a
-    vector's place does not depend on the others (probe, 2026-12-23).
+    One call for all new ones: openTSNE takes 0.4 to 1 s whether it places 1 vector or 50, and a
+    vector's place does not depend on the others (probes, 2026-12-23).
     """
-    if not any(len(v) for v in vectors):
-        return [[] for _ in vectors]
+    together = np.concatenate(vectors)
+    keys = [vector.tobytes() for vector in together]
     with stored.lock:
-        placed = iter(stored.fitted.transform(np.concatenate(vectors)).tolist())
-    return [[tuple(next(placed)) for _ in v] for v in vectors]
+        if len(stored.places) > KEPT_PLACES:
+            stored.places.clear()
+        new = {key: i for i, key in enumerate(keys) if key not in stored.places}
+        if new:
+            placed = stored.fitted.transform(together[list(new.values())]).tolist()
+            stored.places.update(zip(new, map(tuple, placed), strict=True))
+        places = iter([stored.places[key] for key in keys])
+    return [[next(places) for _ in v] for v in vectors]
 
 
 def compare_stored(

@@ -7,6 +7,7 @@ from typing import Any
 import faiss
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from vecbench import playground
 from vecbench.datasets import make_dataset
@@ -29,6 +30,7 @@ from vecbench.playground import (
     stored_preservation,
     stored_view,
 )
+from vecbench.projection import FittedMap
 from vecbench.projection_quality import evaluate
 from vecbench.retrieval import MAX_SEARCHED
 from vecbench.search import (
@@ -517,6 +519,29 @@ def test_a_search_finds_vectors_that_the_map_does_not_draw(data_root: Path) -> N
         fitted.transform(everything[not_drawn]),
         atol=1e-3,
     )
+
+
+def test_a_repeated_search_places_no_vector_twice(
+    data_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = stored(data_root, n_points=210)  # a map that no other test uses
+    fitted = playground._stored_map(spec).fitted
+    placed: list[int] = []
+    transform = type(fitted).transform
+
+    def counted(self: FittedMap, x: NDArray[np.float32]) -> NDArray[np.float64]:
+        placed.append(len(x))
+        return transform(self, x)
+
+    monkeypatch.setattr(type(fitted), "transform", counted)
+    click = clicks(spec)[2]
+    first, again = (
+        compare_stored(spec, click, k=10, approx=hnsw(STRONG, ef)) for ef in (3_000, 2_999)
+    )
+
+    assert first.exact.ids == again.exact.ids == again.approx.ids
+    assert first.positions == again.positions
+    assert len(placed) == 1, "the second search found the same vectors, which have their places"
 
 
 def test_the_drawn_sample_does_not_change_what_a_search_reads(data_root: Path) -> None:
