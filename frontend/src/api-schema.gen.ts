@@ -58,6 +58,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/datasets/{name}/model-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give Model Key
+         * @description Give the key of a checked question model again. A restarted server has forgotten it.
+         */
+        put: operations["give_model_key_api_datasets__name__model_key_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -82,7 +102,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Jobs
+         * @description The last jobs, oldest first, so that a page that was reloaded finds the running one.
+         */
+        get: operations["list_jobs_api_jobs_get"];
         put?: never;
         /**
          * Start Job
@@ -802,6 +826,14 @@ export interface components {
          * @enum {string}
          */
         Metric: "cosine" | "l2";
+        /** ModelKey */
+        ModelKey: {
+            /**
+             * Api Key
+             * Format: password
+             */
+            api_key: string;
+        };
         /** NeighborhoodResponse */
         NeighborhoodResponse: {
             /** @description Its k_max nearest dots (Euclidean, on the map), nearest first; other_ranks are their ranks among the vectors. At k, an id among the first k is a false neighbor if its other rank is above k. */
@@ -1338,6 +1370,11 @@ export interface components {
             n_vectors: number;
             /** Name */
             name: string;
+            /**
+             * Public
+             * @description A public dataset, not the user's own data.
+             */
+            public: boolean;
             /** @description The model that embeds typed questions to it; null when no model is known to have made its vectors, so it takes no questions. */
             question_model: components["schemas"]["QuestionModelOut"] | null;
             /** @description The build settings of the HNSW index that the source searches with, when it tells them (Qdrant). */
@@ -1615,6 +1652,57 @@ export interface operations {
             };
         };
     };
+    give_model_key_api_datasets__name__model_key_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server listens on a network, or another website sent the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description No dataset has this name, or its questions go to no web address. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -1631,6 +1719,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
+    list_jobs_api_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"][];
+                };
+            };
+            /** @description The server listens on a network, or another website sent the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
                 };
             };
         };

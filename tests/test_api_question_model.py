@@ -185,6 +185,27 @@ def test_a_server_open_to_the_network_sends_no_question(
     assert shown is None
 
 
+def test_a_key_can_be_given_again_after_a_restart(
+    client: TestClient, tmp_path: Path, data_dir: Path
+) -> None:
+    key = "/api/datasets/docs/model-key"
+    assert client.put(key, json={"api_key": KEY}).status_code == 404  # no model yet
+
+    with serve_model(api_key=KEY) as model:
+        assert check(client, model, api_key=KEY)["status"] == "succeeded"
+        restarted = create_app(results_dir=tmp_path / "r", data_dir=data_dir, local=True)
+        with TestClient(restarted) as again:
+            forgotten = ask(again, "ship war")
+            given = again.put(key, json={"api_key": KEY})
+            answered = ask(again, "ship war")
+
+    assert forgotten.status_code == 503
+    assert "needs an API key" in forgotten.json()["detail"]
+    assert (given.status_code, given.content) == (204, b"")
+    assert answered.status_code == 200
+    assert client.put("/api/datasets/absent/model-key", json={"api_key": KEY}).status_code == 404
+
+
 def test_removing_a_dataset_forgets_its_question_model(client: TestClient, data_dir: Path) -> None:
     with serve_model() as model:
         assert check(client, model)["status"] == "succeeded"

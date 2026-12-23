@@ -57,7 +57,7 @@ const stored = (name: string, n_searched: number): StoredDataset => ({
   n_queries: 10,
   n_vectors: n_searched,
   n_searched,
-  source_hnsw: null, has_text: true,
+  public: false, source_hnsw: null, has_text: true,
   question_model: { name: "bge-m3-int8", host: null },
 });
 
@@ -112,7 +112,7 @@ function controls(source: string | null, projection = false, approx: "hnsw" | "i
       minPointsPerCell={39}
       dimensions={[2, 3]}
       onChange={() => {}}
-      datasets={[{ name: "glove", dim: 100, n_base: 4_600, n_queries: 200, n_vectors: 4_800, n_searched: 4_800, source_hnsw: null, has_text: false, question_model: null }]}
+      datasets={[{ name: "glove", dim: 100, n_base: 4_600, n_queries: 200, n_vectors: 4_800, n_searched: 4_800, public: false, source_hnsw: null, has_text: false, question_model: null }]}
       source={source}
       onSource={() => {}}
       projection={projection}
@@ -156,7 +156,7 @@ describe("rebuild button", () => {
 });
 
 describe("searchedVectors", () => {
-  const big = { name: "big", dim: 8, n_base: 149_000, n_queries: 1_000, n_vectors: 150_000, source_hnsw: null, has_text: true, question_model: null };
+  const big = { name: "big", dim: 8, n_base: 149_000, n_queries: 1_000, n_vectors: 150_000, public: false, source_hnsw: null, has_text: true, question_model: null };
 
   it("says all only when the search reads all", () => {
     expect(searchedVectors({ ...big, n_searched: 150_000 })).toBe("all 150,000 vectors");
