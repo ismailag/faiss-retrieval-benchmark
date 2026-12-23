@@ -22,6 +22,7 @@ import type { KeptCamera } from "../playground/space/stage";
 import { useHidden } from "../playground/useHidden";
 import { useRequest } from "../useRequest";
 import { MapSettings, SearchSettings } from "./SearchSettings";
+import type { Jobs } from "./jobs";
 
 // three.js loads with the vector space, the first time a page draws it.
 const VectorSpace = lazy(() => import("../playground/space/VectorSpace"));
@@ -76,7 +77,15 @@ function useLasting(busy: boolean, ms: number): boolean {
  * change the search, see it on the map. A search reads the whole dataset in its full dimension,
  * from a typed question or from the spot the user picks on the map.
  */
-export function Workspace({ dataset, config }: { dataset: StoredDataset; config: ConfigResponse }) {
+export function Workspace({
+  dataset,
+  config,
+  jobs,
+}: {
+  dataset: StoredDataset;
+  config: ConfigResponse;
+  jobs: Jobs;
+}) {
   const { name } = dataset;
   const [params, setParams] = useState<Params>(() => storedParams(dataset, config));
   const [mode, setMode] = useState<MapMode>("search");
@@ -150,7 +159,7 @@ export function Workspace({ dataset, config }: { dataset: StoredDataset; config:
       />
       {asked !== null && texts}
       <SearchSettings dataset={dataset} params={params} config={config} onChange={setParams} />
-      <AdviceCard dataset={dataset} params={params} config={config} onUse={setParams} />
+      <AdviceCard dataset={dataset} params={params} config={config} jobs={jobs} onUse={setParams} />
       <section className="card map-head" aria-label="Map settings">
         <MapSwitch mode={mode} onMode={setMode} />
         <MapSettings dataset={dataset} params={params} config={config} onChange={setParams} />

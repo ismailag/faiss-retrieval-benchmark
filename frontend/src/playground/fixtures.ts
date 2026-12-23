@@ -1,4 +1,5 @@
-import type { ConfigResponse, StoredDataset } from "../api";
+import type { ConfigResponse, Job, StoredDataset } from "../api";
+import type { Jobs } from "../workspace/jobs";
 
 /** Data for tests: the API's settings, and one stored dataset. */
 export const CONFIG: ConfigResponse = {
@@ -68,6 +69,27 @@ export const DOCS: StoredDataset = {
   source_hnsw: null,
   has_text: true,
   question_model: { name: "bge-m3-int8", host: null },
+};
+
+/** No job runs; a test names what is different. */
+export const NO_JOBS: Jobs = {
+  job: null,
+  busy: false,
+  stopping: false,
+  ended: 0,
+  start: () => Promise.reject(new Error("no server")),
+  stop: () => {},
+  dismiss: () => {},
+};
+
+export const JOB: Job = {
+  id: "a1",
+  kind: "import",
+  dataset: "docs",
+  status: "running",
+  message: "read 2,000 points",
+  started_at: "2026-12-23T10:00:00Z",
+  finished_at: null,
 };
 
 /** The words of a page, without its tags. */

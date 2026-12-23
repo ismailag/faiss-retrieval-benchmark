@@ -4,6 +4,7 @@ import { type Route, hashOf, routeOf } from "./route";
 const ROUTES: Route[] = [
   { page: "data", dataset: null },
   { page: "data", dataset: "my-docs" },
+  { page: "connect" },
   { page: "learn", topic: "points" },
   { page: "learn", topic: "public", dataset: null },
   { page: "learn", topic: "public", dataset: "glove-100-angular" },

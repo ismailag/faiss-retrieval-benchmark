@@ -19,13 +19,20 @@ describe("readiness", () => {
 
 describe("DataList", () => {
   it("links each dataset to its page", () => {
-    const html = renderToStaticMarkup(<DataList datasets={[DOCS, { ...DOCS, name: "notes" }]} />);
+    const html = renderToStaticMarkup(<DataList datasets={[DOCS, { ...DOCS, name: "notes" }]} onRemoved={() => {}} />);
     expect(html).toContain('href="#/data/docs"');
     expect(html).toContain('href="#/data/notes"');
     expect(textOf(html)).toContain("4,800 vectors · 1,024 dimensions");
   });
 
+  it("asks before it removes a dataset", () => {
+    const html = renderToStaticMarkup(<DataList datasets={[DOCS]} onRemoved={() => {}} />);
+    expect(html).toContain('aria-label="Remove docs"');
+    expect(html).not.toContain("Delete the copy");
+  });
+
   it("says what to do when there is no data", () => {
-    expect(textOf(renderToStaticMarkup(<DataList datasets={[]} />))).toContain("No data yet");
+    expect(textOf(renderToStaticMarkup(<DataList datasets={[]} onRemoved={() => {}} />))).toContain("No data yet");
+    expect(renderToStaticMarkup(<DataList datasets={[]} onRemoved={() => {}} />)).toContain('href="#/connect"');
   });
 });

@@ -9,7 +9,14 @@ export type ConfigResponse = Schemas["ConfigResponse"];
 export type DatasetParams = Schemas["DatasetParams"];
 export type HealthResponse = Schemas["HealthResponse"];
 export type IndexResult = Schemas["IndexResult"];
+export type Job = Schemas["JobResponse"];
 export type Measured = Schemas["Measured"];
+export type NewJob =
+  | Schemas["QdrantImport"]
+  | Schemas["S3VectorsImport"]
+  | Schemas["AdviseJob"]
+  | Schemas["CheckModelJob"]
+  | Schemas["EmbedJob"];
 export type NeighborhoodResponse = Schemas["NeighborhoodResponse"];
 export type Passage = Schemas["PassageOut"];
 export type PointsResponse = Schemas["PointsResponse"];
@@ -18,7 +25,11 @@ export type SearchCase = Schemas["SearchCase"];
 export type SearchRequest = Schemas["SearchRequest"];
 export type SearchResponse = Schemas["SearchResponse"];
 export type StoredDataset = Schemas["StoredDatasetOut"];
+export type QdrantCollection = Schemas["QdrantCollectionOut"];
+export type QdrantSource = Schemas["QdrantSource"];
 export type QuestionModel = Schemas["QuestionModelOut"];
+export type S3VectorsIndex = Schemas["S3VectorsIndexOut"];
+export type S3VectorsSource = Schemas["S3VectorsSource"];
 export type StoredPointsResponse = Schemas["StoredPointsResponse"];
 export type StoredSearchRequest = Schemas["StoredSearchRequest"];
 export type StoredViewParams = Schemas["StoredViewParams"];
@@ -54,7 +65,12 @@ function queryString(params: object): string {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (!response.ok) throw new ApiError(response.status, await describe(response));
-  return (await response.json()) as T;
+  // 204 No Content: the request worked and has nothing to say.
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+function send(method: "POST" | "PUT", body: object, signal?: AbortSignal): RequestInit {
+  return { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal };
 }
 
 export const api = {
@@ -66,12 +82,7 @@ export const api = {
   points: (dataset: DatasetParams, signal: AbortSignal) =>
     request<PointsResponse>(`/api/playground/points?${queryString(dataset)}`, { signal }),
   search: (body: SearchRequest, signal: AbortSignal) =>
-    request<SearchResponse>("/api/playground/search", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal,
-    }),
+    request<SearchResponse>("/api/playground/search", send("POST", body, signal)),
   datasets: () => request<StoredDataset[]>("/api/playground/datasets"),
   storedPoints: (name: string, view: StoredViewParams, signal: AbortSignal) =>
     request<StoredPointsResponse>(
@@ -88,16 +99,28 @@ export const api = {
       `/api/playground/stored/${encodeURIComponent(name)}/neighborhood?${queryString({ ...view, row })}`,
       { signal },
     ),
+  /** Null when the dataset was not measured yet. */
   storedAdvice: (name: string, targetRecall: number, signal: AbortSignal) =>
     request<Advice>(
       `/api/playground/stored/${encodeURIComponent(name)}/advice?${queryString({ target_recall: targetRecall })}`,
       { signal },
-    ),
-  storedSearch: (name: string, body: StoredSearchRequest, signal: AbortSignal) =>
-    request<SearchResponse>(`/api/playground/stored/${encodeURIComponent(name)}/search`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-      signal,
+    ).catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
     }),
+  storedSearch: (name: string, body: StoredSearchRequest, signal: AbortSignal) =>
+    request<SearchResponse>(
+      `/api/playground/stored/${encodeURIComponent(name)}/search`,
+      send("POST", body, signal),
+    ),
+  removeDataset: (name: string) =>
+    request<void>(`/api/datasets/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  inspectQdrant: (source: QdrantSource, signal: AbortSignal) =>
+    request<Schemas["QdrantSourceResponse"]>("/api/sources/qdrant/inspect", send("POST", source, signal)),
+  inspectS3Vectors: (source: S3VectorsSource, signal: AbortSignal) =>
+    request<Schemas["S3VectorsSourceResponse"]>("/api/sources/s3vectors/inspect", send("POST", source, signal)),
+  jobs: () => request<Job[]>("/api/jobs"),
+  job: (id: string, signal: AbortSignal) => request<Job>(`/api/jobs/${encodeURIComponent(id)}`, { signal }),
+  startJob: (job: NewJob) => request<Job>("/api/jobs", send("POST", job)),
+  stopJob: (id: string) => request<Job>(`/api/jobs/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };

@@ -1,6 +1,10 @@
+import { useState } from "react";
 import { api } from "./api";
+import { Connect } from "./workspace/Connect";
 import { DataList } from "./workspace/DataList";
+import { JobBar } from "./workspace/JobBar";
 import { Workspace } from "./workspace/Workspace";
+import { useJobs } from "./workspace/jobs";
 import { Learn } from "./learn/Learn";
 import { type Route, hashOf, useRoute } from "./route";
 import { useRequest } from "./useRequest";
@@ -11,16 +15,25 @@ export function App() {
   const route = useRoute();
   const health = useRequest("health", () => api.health(), 0);
   const config = useRequest("config", () => api.config(), 0);
-  const datasets = useRequest("datasets", () => api.datasets(), 0);
+  const jobs = useJobs();
+  // The list changes when a job ends (new data, a question model) and when a dataset is removed.
+  const [removed, setRemoved] = useState(0);
+  const datasets = useRequest(`datasets:${jobs.ended}:${removed}`, () => api.datasets(), 0);
 
   const page = () => {
     if (!config.data || !datasets.data) return <p className="note">{config.error ? "" : "Loading…"}</p>;
     if (route.page === "learn") {
-      return <Learn route={route} datasets={datasets.data.filter((d) => d.public)} config={config.data} />;
+      return <Learn route={route} datasets={datasets.data.filter((d) => d.public)} config={config.data} jobs={jobs} />;
     }
-    if (route.dataset === null) return <DataList datasets={datasets.data.filter((d) => !d.public)} />;
+    if (route.page === "connect") return <Connect jobs={jobs} taken={datasets.data.map((d) => d.name)} />;
+    if (route.dataset === null) {
+      return (
+        <DataList datasets={datasets.data.filter((d) => !d.public)} onRemoved={() => setRemoved((n) => n + 1)} />
+      );
+    }
     const dataset = datasets.data.find((d) => d.name === route.dataset);
-    if (dataset) return <Workspace key={dataset.name} dataset={dataset} config={config.data} />;
+    if (dataset) return <Workspace key={dataset.name} dataset={dataset} config={config.data} jobs={jobs} />;
+    if (datasets.loading) return <p className="note">Loading…</p>;
     return (
       <p>
         There is no dataset {route.dataset} on this computer. <a href={hashOf(HOME)}>Show your data</a>
@@ -61,6 +74,7 @@ export function App() {
       {datasets.error && !health.error && (
         <div className="banner">Your data could not be listed: {datasets.error}</div>
       )}
+      <JobBar jobs={jobs} />
       <main className="page">{page()}</main>
     </>
   );

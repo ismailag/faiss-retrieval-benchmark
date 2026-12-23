@@ -131,6 +131,9 @@ a {
 }
 
 .button {
+  display: inline-block;
+  color: var(--ink);
+  text-decoration: none;
   padding: 6px 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);

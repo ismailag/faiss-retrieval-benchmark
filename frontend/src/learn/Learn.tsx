@@ -2,6 +2,7 @@ import type { ConfigResponse, StoredDataset } from "../api";
 import { Dashboard } from "../dashboard/Dashboard";
 import { Workspace } from "../workspace/Workspace";
 import { type Route, hashOf } from "../route";
+import type { Jobs } from "../workspace/jobs";
 import { Points } from "./Points";
 
 type LearnRoute = Extract<Route, { page: "learn" }>;
@@ -29,10 +30,12 @@ function PublicData({
   datasets,
   chosen,
   config,
+  jobs,
 }: {
   datasets: readonly StoredDataset[];
   chosen: string | null;
   config: ConfigResponse;
+  jobs: Jobs;
 }) {
   const dataset = datasets.find((d) => d.name === chosen) ?? datasets[0];
   if (!dataset) {
@@ -61,7 +64,7 @@ function PublicData({
           ))}
         </nav>
       )}
-      <Workspace key={dataset.name} dataset={dataset} config={config} />
+      <Workspace key={dataset.name} dataset={dataset} config={config} jobs={jobs} />
     </>
   );
 }
@@ -71,11 +74,13 @@ export function Learn({
   route,
   datasets,
   config,
+  jobs,
 }: {
   route: LearnRoute;
   /** The public datasets on this computer. */
   datasets: readonly StoredDataset[];
   config: ConfigResponse;
+  jobs: Jobs;
 }) {
   return (
     <div className="stack">
@@ -94,7 +99,7 @@ export function Learn({
         <span className="note">{TOPICS.find((topic) => topic.route.topic === route.topic)?.about}</span>
       </div>
       {route.topic === "points" && <Points config={config} />}
-      {route.topic === "public" && <PublicData datasets={datasets} chosen={route.dataset} config={config} />}
+      {route.topic === "public" && <PublicData datasets={datasets} chosen={route.dataset} config={config} jobs={jobs} />}
       {route.topic === "benchmarks" && <Dashboard />}
     </div>
   );

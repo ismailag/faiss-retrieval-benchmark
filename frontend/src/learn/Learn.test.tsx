@@ -1,19 +1,19 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { StoredDataset } from "../api";
-import { CONFIG, DOCS, textOf } from "../playground/fixtures";
+import { CONFIG, DOCS, NO_JOBS, textOf } from "../playground/fixtures";
 import { Learn } from "./Learn";
 
 const GLOVE: StoredDataset = { ...DOCS, name: "glove", public: true, has_text: false, question_model: null };
 const publicData = (datasets: StoredDataset[], dataset: string | null = null) =>
   renderToStaticMarkup(
-    <Learn route={{ page: "learn", topic: "public", dataset }} datasets={datasets} config={CONFIG} />,
+    <Learn route={{ page: "learn", topic: "public", dataset }} datasets={datasets} config={CONFIG} jobs={NO_JOBS} />,
   );
 
 describe("Learn", () => {
   it("links its three topics and marks the one on screen", () => {
     const html = renderToStaticMarkup(
-      <Learn route={{ page: "learn", topic: "points" }} datasets={[]} config={CONFIG} />,
+      <Learn route={{ page: "learn", topic: "points" }} datasets={[]} config={CONFIG} jobs={NO_JOBS} />,
     );
     expect(html).toMatch(/href="#\/learn\/points" aria-current="page"/);
     expect(html).toContain('href="#/learn/public"');
