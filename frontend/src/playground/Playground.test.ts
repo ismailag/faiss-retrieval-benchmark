@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { Params } from "./Controls";
-import { approxLabel, approxRequest, loadingMessage, mapQuery, method, queryPoint, searchFrom } from "./Playground";
+import {
+  approxLabel,
+  approxRequest,
+  loadingMessage,
+  mapQuery,
+  method,
+  queryPoint,
+  searchFrom,
+  searchingMessage,
+} from "./Playground";
 
 const PARAMS: Params = {
   approx: "hnsw",
@@ -97,5 +106,13 @@ describe("loading message", () => {
 
   it("says points for synthetic data", () => {
     expect(loadingMessage(undefined)).toBe("Loading the points…");
+  });
+
+  it("says why a search takes long, and names the model only for a question", () => {
+    const wiki = { name: "wiki", dim: 8, n_base: 990, n_queries: 10, n_vectors: 1_000, n_searched: 1_000, has_text: true, can_ask: true };
+    expect(searchingMessage(wiki, false)).toBe(
+      "Searching all 1,000 vectors. A new index over many vectors can take minutes.",
+    );
+    expect(searchingMessage(wiki, true)).toContain("The first question loads the model");
   });
 });

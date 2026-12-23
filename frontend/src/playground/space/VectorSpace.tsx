@@ -34,8 +34,9 @@ export interface VectorSpaceProps {
   onQuery: (query: number[]) => void;
   /** Drawn under the views: the legend. */
   footer?: ReactNode;
-  /** Set while a new map of the same dataset loads: the old one dims under this message. */
-  redrawing?: string;
+  /** Set while a new map of the same dataset or a slow search loads: what is drawn dims under
+   * this message. */
+  waiting?: string;
 }
 
 const LinkIcon = () => (
@@ -59,7 +60,7 @@ export default function VectorSpace({
   onSync,
   onQuery,
   footer,
-  redrawing,
+  waiting,
 }: VectorSpaceProps) {
   const stage = useRef<HTMLDivElement | null>(null);
   const parts = useRef<Record<Mode, Partial<ViewElements>>>({ exact: {}, approx: {} });
@@ -145,10 +146,10 @@ export default function VectorSpace({
           </button>
         </div>
       </header>
-      <div className="space-stage" ref={stage} data-redrawing={redrawing ? "" : undefined}>
-        {redrawing && (
+      <div className="space-stage" ref={stage} data-redrawing={waiting ? "" : undefined}>
+        {waiting && (
           <p className="space-redrawing" role="status">
-            {redrawing}
+            {waiting}
           </p>
         )}
         {(["exact", "approx"] as const).map((mode) => (

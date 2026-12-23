@@ -1,9 +1,10 @@
-import { Suspense, lazy, useCallback, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type ConfigResponse,
   type DatasetParams,
   type PointsResponse,
   type SearchRequest,
+  type StoredDataset,
   type StoredPointsResponse,
   type StoredSearchRequest,
   type StoredViewParams,
@@ -12,7 +13,7 @@ import {
 import { useRequest } from "../useRequest";
 import { AdviceCard } from "./AdviceCard";
 import { AskBox, type AskState } from "./AskBox";
-import { Controls, type Dimension, type Params, consistent, paramsFrom } from "./Controls";
+import { Controls, type Dimension, type Params, paramsFor, paramsFrom, searchedVectors } from "./Controls";
 import { MissCost, missSentence, weakMatch } from "./MissCost";
 import { MetricsBar, NeighborTable } from "./Results";
 import { NoProjection, ProjectionMode, type ProjectionSettings, START_SETTINGS } from "./projection/ProjectionMode";
@@ -80,6 +81,26 @@ export function loadingMessage(stored: string | undefined): string {
   return stored
     ? `Drawing the t-SNE map of ${stored}: about 10 to 40 s for 3,000 vectors, up to about 2 minutes for 10,000 vectors in 3-D.`
     : "Loading the points…";
+}
+
+/** What the map says while a search on a stored dataset takes long, with the usual causes. */
+export function searchingMessage(stored: StoredDataset, question: boolean): string {
+  const model = question ? "The first question loads the model, up to about 40 s. " : "";
+  return `Searching ${searchedVectors(stored)}. ${model}A new index over many vectors can take minutes.`;
+}
+
+/** True once `busy` has lasted `ms`: short work needs no message. */
+function useLasting(busy: boolean, ms: number): boolean {
+  const [lasting, setLasting] = useState(false);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setLasting(true), ms);
+    return () => {
+      clearTimeout(timer);
+      setLasting(false);
+    };
+  }, [busy, ms]);
+  return busy && lasting;
 }
 
 /** A spot the user picked on one stored dataset's map; `map` names the map (its points key). */
@@ -188,6 +209,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
   const result = answer?.approx_index === params.approx ? answer : undefined;
   const query = stored ? queryPoint(from, answer?.query, map?.points ?? []) : queries[params.dim];
   const pending = search.dataKey !== searchKey;
+  const slow = useLasting(searchKey !== null && search.loading, 1_000);
   const askState: AskState = asked === null ? "idle" : !pending ? "answered" : search.loading ? "searching" : "idle";
 
   // Result classes the legend hides, and whether both views share one camera: kept across a
@@ -218,9 +240,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
     setSource(name);
     setStart(null);
     const chosen = datasets.data?.find((d) => d.name === name);
-    if (chosen) {
-      setParams((p) => consistent({ ...p, n_points: Math.min(p.n_points, chosen.n_searched) }, config.min_points_per_cell));
-    }
+    setParams((p) => paramsFor(chosen, stored, p, config));
   };
 
   const error = points.error ?? (projecting ? undefined : search.error) ?? datasets.error;
@@ -266,8 +286,14 @@ export function Playground({ config }: { config: ConfigResponse }) {
             map={mapKey}
             camera={camera}
             metric={map ? "cosine" : "l2"}
-            redrawing={
-              redrawing && !points.error && stored ? `Drawing the new t-SNE map of ${stored.name}…` : undefined
+            waiting={
+              !stored
+                ? undefined
+                : redrawing && !points.error
+                  ? `Drawing the new t-SNE map of ${stored.name}…`
+                  : slow
+                    ? searchingMessage(stored, asked !== null)
+                    : undefined
             }
             result={result}
             pending={pending}
@@ -303,7 +329,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
       )}
       <Controls
         params={params}
-        limits={config.limits}
+        limits={stored ? config.stored_limits : config.limits}
         minPointsPerCell={config.min_points_per_cell}
         dimensions={config.dimensions}
         onChange={setParams}
@@ -315,9 +341,9 @@ export function Playground({ config }: { config: ConfigResponse }) {
       {!projecting && stored && (
         <AdviceCard
           key={`advice:${stored.name}`}
-          dataset={stored.name}
+          dataset={stored}
           params={params}
-          limits={config.limits}
+          limits={config.stored_limits}
           minPointsPerCell={config.min_points_per_cell}
           onUse={setParams}
         />

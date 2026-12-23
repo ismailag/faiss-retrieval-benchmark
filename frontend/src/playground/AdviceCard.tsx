@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type Advice, type AdviceSetting, type ConfigResponse, api } from "../api";
+import { type Advice, type AdviceSetting, type ConfigResponse, type StoredDataset, api } from "../api";
 import { useRequest } from "../useRequest";
 import { type Params, consistent } from "./Controls";
 
@@ -16,12 +16,13 @@ export function settingsFrom(
   params: Params,
   limits: ConfigResponse["limits"],
   minPointsPerCell: number,
+  searched: number,
 ): Params | null {
   const changes: Partial<Params> = fast.hnsw
     ? { approx: "hnsw", ...fast.hnsw, ef_search: fast.ef_search ?? 0 }
     : { approx: "ivf", nlist: fast.ivf?.nlist ?? 0, nprobe: fast.nprobe ?? 0 };
   const names = fast.hnsw ? (["m", "ef_construction", "ef_search"] as const) : (["nlist", "nprobe"] as const);
-  const next = consistent({ ...params, ...changes, k }, minPointsPerCell);
+  const next = consistent({ ...params, ...changes, k }, minPointsPerCell, searched);
   const exactly = names.every(
     (name) => next[name] === changes[name] && next[name] >= limits[name].min && next[name] <= limits[name].max,
   );
@@ -81,17 +82,17 @@ export function AdviceCard({
   minPointsPerCell,
   onUse,
 }: {
-  dataset: string;
+  dataset: StoredDataset;
   params: Params;
   limits: ConfigResponse["limits"];
   minPointsPerCell: number;
   onUse: (params: Params) => void;
 }) {
   const [target, setTarget] = useState<number>(0.95);
-  const advice = useRequest(`${dataset}|${target}`, (signal) => api.storedAdvice(dataset, target, signal), 0);
+  const advice = useRequest(`${dataset.name}|${target}`, (signal) => api.storedAdvice(dataset.name, target, signal), 0);
   const fast = advice.data?.fast;
   const settings =
-    advice.data && fast ? settingsFrom(fast, advice.data.k, params, limits, minPointsPerCell) : null;
+    advice.data && fast ? settingsFrom(fast, advice.data.k, params, limits, minPointsPerCell, dataset.n_searched) : null;
   return (
     <section className="card advice" aria-label="Index advisor">
       <header>
