@@ -84,9 +84,12 @@ export interface LegendProps {
 /** A stored dataset's map: what it draws and how much of each neighborhood it keeps. */
 export interface MapInfo {
   datasetDim: number;
-  /** Vectors drawn: the seeded sample the search runs on. */
+  /** Vectors drawn: a seeded sample of the searched ones. */
   nPoints: number;
-  datasetNBase: number;
+  /** Vectors that a search reads: all of the dataset, or a sample above the server's limit. */
+  nSearched: number;
+  /** The source's vectors in the dataset. */
+  nStored: number;
   /** Sampled vectors the quality is measured over. */
   qualityQueries: number;
   quality: readonly { k: number; recall: number; trustworthiness: number; continuity: number }[];
@@ -96,6 +99,9 @@ export interface MapInfo {
 
 const count = (n: number) => n.toLocaleString("en-US");
 
+const partOf = (n: number, all: number) =>
+  n >= all ? `all ${count(n)}` : `${count(n)} of ${count(all)} (${((100 * n) / all).toPrecision(2)}%)`;
+
 /** One number of a stored dataset's map, with what it means in its hint. */
 export interface MapStat {
   label: string;
@@ -104,21 +110,28 @@ export interface MapStat {
 }
 
 /**
- * The numbers shown under the legend for a stored dataset: how much of the dataset the map draws,
- * how much of each neighborhood it keeps (at k 10), and with `clicked`, how many of this query's
- * true neighbors lie near the spot.
+ * The numbers shown under the legend for a stored dataset: how much of the dataset the search
+ * reads and the map draws, how much of each neighborhood the map keeps (at k 10), and with
+ * `clicked`, how many of this query's true neighbors lie near the spot.
  */
 export function mapStats(map: MapInfo, clicked?: { k: number; mapRecall: number }): MapStat[] {
   const dim = `${map.datasetDim}-D`;
-  const all = map.nPoints >= map.datasetNBase;
-  const share = ((100 * map.nPoints) / map.datasetNBase).toPrecision(2);
+  const allSearched = map.nSearched >= map.nStored;
   const stats: MapStat[] = [
     {
-      label: "Drawn and searched",
-      value: all ? `all ${count(map.nPoints)}` : `${count(map.nPoints)} of ${count(map.datasetNBase)} (${share}%)`,
-      hint: all
-        ? "The map draws every vector of the dataset, and the search runs on all of them."
-        : `A seeded sample of the dataset's vectors; the search runs on these ${count(map.nPoints)} only.`,
+      label: "Searched",
+      value: partOf(map.nSearched, map.nStored),
+      hint: allSearched
+        ? "Every search reads all vectors of the dataset, also those without a dot on the map."
+        : `The dataset is above the search limit, so every search reads the same seeded sample. The other ${count(map.nStored - map.nSearched)} vectors are never found.`,
+    },
+    {
+      label: "Drawn",
+      value: partOf(map.nPoints, map.nStored),
+      hint:
+        map.nPoints >= map.nSearched
+          ? "The map has a dot for every searched vector."
+          : "The map draws a seeded sample. A result without a dot is marked about where the map would put it.",
     },
   ];
   const at10 = map.quality.find((q) => q.k === 10);

@@ -6,7 +6,14 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from vecbench.playground import DEFAULTS, LIMITS, PlaygroundDataset, generate
+from vecbench.playground import (
+    DEFAULTS,
+    LIMITS,
+    STORED_DEFAULTS,
+    STORED_LIMITS,
+    PlaygroundDataset,
+    generate,
+)
 
 DATASET: dict[str, Any] = {"seed": 7, "n_points": 1500, "n_clusters": 6, "spread": 0.15}
 SEARCH: dict[str, Any] = {
@@ -93,6 +100,8 @@ def test_config_exposes_defaults_and_limits(client: TestClient) -> None:
 
     assert body["defaults"] == asdict(DEFAULTS)
     assert body["limits"] == asdict(LIMITS)
+    assert body["stored_defaults"] == asdict(STORED_DEFAULTS)
+    assert body["stored_limits"] == asdict(STORED_LIMITS)
     assert {"nlist", "nprobe"} <= set(body["defaults"])
     assert body["metric"] == "l2"
     assert body["timing_repeats"] == 25
@@ -165,6 +174,8 @@ def test_search_returns_exact_neighbors_and_classification(client: TestClient) -
         "incorrect_ids",
         "recall",
         "map_recall",
+        "n_searched",
+        "positions",
         "empty_slots",
         "ivf",
         "embed_ms",
@@ -181,6 +192,7 @@ def test_search_returns_exact_neighbors_and_classification(client: TestClient) -
     assert body["timing_us"]["repeats"] == 25
     assert (body["approx_index"], body["ivf"], body["empty_slots"]) == ("hnsw", None, 0)
     assert (body["map_recall"], body["embed_ms"], body["passages"]) == (None, None, None)
+    assert (body["n_searched"], body["positions"]) == (DATASET["n_points"], None)
 
 
 def test_ivf_search_returns_the_scanned_cells(client: TestClient) -> None:

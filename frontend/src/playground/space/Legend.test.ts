@@ -4,7 +4,8 @@ import { type MapInfo, mapNote, mapStats } from "./Legend";
 const MAP: MapInfo = {
   datasetDim: 100,
   nPoints: 3000,
-  datasetNBase: 1_183_514,
+  nSearched: 60_000,
+  nStored: 60_000,
   qualityQueries: 1000,
   quality: [
     { k: 5, recall: 0.2, trustworthiness: 0.9, continuity: 0.91 },
@@ -32,7 +33,7 @@ describe("t-SNE map note", () => {
 
   it("keeps the numbers out of the text", () => {
     const note = mapNote(MAP);
-    expect(note).not.toContain("1,183,514");
+    expect(note).not.toContain("60,000");
     expect(note).not.toContain("trustworthiness");
     expect(note.length).toBeLessThan(400);
   });
@@ -41,7 +42,8 @@ describe("t-SNE map note", () => {
 describe("t-SNE map numbers", () => {
   it("shows the coverage, the neighbors kept, trustworthiness and continuity at k 10", () => {
     expect(values(mapStats(MAP))).toEqual({
-      "Drawn and searched": "3,000 of 1,183,514 (0.25%)",
+      Searched: "all 60,000",
+      Drawn: "3,000 of 60,000 (5.0%)",
       "Neighbors kept@10": "10%",
       "Trustworthiness@10": "0.93",
       "Continuity@10": "0.95",
@@ -55,13 +57,19 @@ describe("t-SNE map numbers", () => {
     );
     expect(hints["Trustworthiness@10"]).toContain("1 means no dot near on the map is far in 100-D");
     expect(hints["Continuity@10"]).toContain("1 means no true neighbor is drawn far away");
-    expect(hints["Drawn and searched"]).toContain("the search runs on these 3,000 only");
+    expect(hints.Searched).toContain("also those without a dot");
+    expect(hints.Drawn).toContain("about where the map would put it");
   });
 
   it("says when the map draws the whole dataset", () => {
-    expect(values(mapStats({ ...MAP, nPoints: 4800, datasetNBase: 4800 }))["Drawn and searched"]).toBe(
-      "all 4,800",
-    );
+    const stats = values(mapStats({ ...MAP, nPoints: 4800, nSearched: 4800, nStored: 4800 }));
+    expect([stats.Searched, stats.Drawn]).toEqual(["all 4,800", "all 4,800"]);
+  });
+
+  it("says when some vectors can never be found", () => {
+    const [searched] = mapStats({ ...MAP, nSearched: 100_000, nStored: 1_183_514 });
+    expect(searched?.value).toBe("100,000 of 1,183,514 (8.4%)");
+    expect(searched?.hint).toContain("The other 1,083,514 vectors are never found.");
   });
 
   it("adds the clicked query's own neighbors near the spot", () => {
@@ -71,7 +79,8 @@ describe("t-SNE map numbers", () => {
 
   it("leaves the k-10 numbers out when the sample is too small for them", () => {
     expect(Object.keys(values(mapStats({ ...MAP, quality: MAP.quality.slice(0, 1) })))).toEqual([
-      "Drawn and searched",
+      "Searched",
+      "Drawn",
     ]);
   });
 });

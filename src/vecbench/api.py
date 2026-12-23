@@ -1,10 +1,10 @@
 """HTTP API for the 2-D and 3-D playground and the published benchmark results.
 
 Handlers are plain ``def`` functions, so FastAPI runs the CPU-bound FAISS work in its thread
-pool instead of on the event loop. Each playground request builds its own indexes from a seed;
-no index is shared between requests, so concurrent requests cannot affect each other. The
-playground also runs on the stored datasets in the data folder (``vecbench data import``): it
-reads them and never writes them.
+pool instead of on the event loop. A search on synthetic points builds its own indexes from a
+seed. A search on a stored dataset in the data folder (``vecbench data import``) uses the indexes
+that ``vecbench.retrieval`` keeps in memory; they do not change after they are built, so
+concurrent requests can share them. The API reads stored datasets and never writes them.
 There is no authentication: this is a local, single-user demo, served on 127.0.0.1 by default.
 
 Model names: a whole response body ends in ``Response``, an object inside a body (a list
@@ -34,6 +34,8 @@ from vecbench.playground import (
     DEFAULTS,
     DIMENSIONS,
     LIMITS,
+    STORED_DEFAULTS,
+    STORED_LIMITS,
     TIMING_REPEATS,
     Bounds,
     Comparison,
@@ -53,6 +55,7 @@ from vecbench.results import (
     load_published,
     load_result,
 )
+from vecbench.retrieval import searched_count
 from vecbench.search import MIN_POINTS_PER_CELL, HnswParams, IvfParams, Metric
 from vecbench.store import (
     MANIFEST_FILE,
@@ -60,6 +63,7 @@ from vecbench.store import (
     Passage,
     StoredDatasetError,
     read_manifest,
+    source_vector_count,
 )
 
 logger = logging.getLogger(__name__)
@@ -129,10 +133,25 @@ class IvfSettings(BaseModel):
     nprobe: int = _bounded(LIMITS.nprobe)
 
 
+class StoredHnswSettings(HnswSettings):
+    m: int = _bounded(STORED_LIMITS.m)
+    ef_construction: int = _bounded(STORED_LIMITS.ef_construction)
+    ef_search: int = _bounded(STORED_LIMITS.ef_search)
+
+
+class StoredIvfSettings(IvfSettings):
+    nlist: int = _bounded(STORED_LIMITS.nlist)
+    nprobe: int = _bounded(STORED_LIMITS.nprobe)
+
+
 def _approx_search(
-    k: int, hnsw: HnswSettings | None, ivf: IvfSettings | None, n_points: int
+    k: int, hnsw: HnswSettings | None, ivf: IvfSettings | None, n_points: int | None
 ) -> HnswSearch | IvfSearch:
-    """The approximate index of a search request, after the rules FAISS needs."""
+    """The approximate index of a search request, after the rules FAISS needs.
+
+    ``n_points`` is None for a stored dataset, whose size the request does not hold: the search
+    checks the points per cell itself.
+    """
     if hnsw is not None and ivf is None:
         if hnsw.ef_search < k:
             raise ValueError("hnsw.ef_search must be >= k (FAISS returns missing ids otherwise)")
@@ -143,7 +162,7 @@ def _approx_search(
     if ivf is not None and hnsw is None:
         if ivf.nprobe > ivf.nlist:
             raise ValueError("ivf.nprobe must not exceed ivf.nlist")
-        if ivf.nlist * MIN_POINTS_PER_CELL > n_points:
+        if n_points is not None and ivf.nlist * MIN_POINTS_PER_CELL > n_points:
             raise ValueError(
                 f"ivf.nlist must leave at least {MIN_POINTS_PER_CELL} points per cell "
                 "(FAISS k-means asks for that many training points)"
@@ -188,11 +207,12 @@ class StoredViewParams(BaseModel):
         le=max(DIMENSIONS),
         description="Dimensions of the t-SNE map; the search uses every dimension of the vectors.",
     )
-    seed: int = Field(ge=0, le=2**32 - 1, description="Seed of the base and query sample.")
+    seed: int = Field(ge=0, le=2**32 - 1, description="Seed of the drawn sample and of the map.")
     n_points: int = Field(
-        ge=LIMITS.n_points.min,
-        le=LIMITS.n_points.max,
-        description="Base vectors to sample; capped at the dataset's size.",
+        ge=STORED_LIMITS.n_points.min,
+        le=STORED_LIMITS.n_points.max,
+        description="Vectors to draw on the map; capped at the dataset's size. The search does "
+        "not depend on it.",
     )
 
 
@@ -221,9 +241,9 @@ class StoredSearchRequest(BaseModel):
         description="A question or any other text, for a dataset with can_ask. The server "
         "embeds it with the model that made the dataset's vectors.",
     )
-    k: int = _bounded(LIMITS.k)
-    hnsw: HnswSettings | None = None
-    ivf: IvfSettings | None = None
+    k: int = _bounded(STORED_LIMITS.k)
+    hnsw: StoredHnswSettings | None = None
+    ivf: StoredIvfSettings | None = None
 
     _start: list[float] | str = PrivateAttr()
     _approx: HnswSearch | IvfSearch = PrivateAttr()
@@ -231,7 +251,7 @@ class StoredSearchRequest(BaseModel):
     @model_validator(mode="after")
     def _one_start_and_index(self) -> Self:
         self._start = self._one_start()
-        self._approx = _approx_search(self.k, self.hnsw, self.ivf, self.dataset.n_points)
+        self._approx = _approx_search(self.k, self.hnsw, self.ivf, None)
         return self
 
     def _one_start(self) -> list[float] | str:
@@ -255,7 +275,9 @@ class StoredSearchRequest(BaseModel):
 
 
 class NeighborsOut(BaseModel):
-    ids: list[int]
+    ids: list[int] = Field(
+        description="Point indexes for synthetic data; dataset rows for a stored dataset."
+    )
     scores: list[float] = Field(
         description="Nearest first: Euclidean distances (metric l2) or cosine similarities "
         "(metric cosine)."
@@ -267,7 +289,7 @@ class IvfCellsOut(BaseModel):
         description="Cell centers, by cell id, with one coordinate per dimension of the view "
         "(map coordinates for a stored dataset)."
     )
-    cell_of_point: list[int] = Field(description="The cell that holds each point.")
+    cell_of_point: list[int] = Field(description="The cell that holds each drawn point.")
     searched_cells: list[int] = Field(
         description="The nprobe cells the search scanned, nearest first."
     )
@@ -298,7 +320,14 @@ class PassageOut(BaseModel):
 
 
 class ResultPassageOut(PassageOut):
-    row: int = Field(description="The sampled vector: an id of the exact or the approx list.")
+    row: int = Field(description="The dataset row: an id of the exact or the approx list.")
+
+
+class ResultPositionOut(BaseModel):
+    row: int = Field(description="The dataset row: an id of the exact or the approx list.")
+    point: list[float] = Field(
+        description="Its dot on the map, or about where the map puts it when it is not drawn."
+    )
 
 
 class SearchResponse(BaseModel):
@@ -322,10 +351,18 @@ class SearchResponse(BaseModel):
     )
     incorrect_ids: list[int] = Field(description="Approximate results that are not true neighbors.")
     recall: float = Field(description="Matched / k; an empty slot counts as a miss.")
+    n_searched: int = Field(
+        description="The vectors that both searches ran on. A stored dataset is searched whole, "
+        "up to a limit; above it, in a seeded sample."
+    )
+    positions: list[ResultPositionOut] | None = Field(
+        description="Stored dataset only: where the map puts every vector in either result list."
+    )
     map_recall: float | None = Field(
         description="Stored dataset only: the share of the k exact neighbors that are among the "
         "k dots drawn nearest the query on the map, a measure of the map, not of the search. "
-        "Null for synthetic data, whose points are their own view."
+        "Null when the map does not draw every searched vector, and for synthetic data, whose "
+        "points are their own view."
     )
     empty_slots: int = Field(
         description="Result slots IVF could not fill: its scanned cells held fewer than k points."
@@ -354,6 +391,14 @@ class StoredDatasetOut(BaseModel):
     dim: int = Field(description="Dimension of the vectors.")
     n_base: int
     n_queries: int
+    n_vectors: int = Field(
+        description="The source's vectors: the base, and the queries that the import held out "
+        "of them."
+    )
+    n_searched: int = Field(
+        description="The vectors that a search reads: all n_vectors, or a seeded sample above "
+        "the search limit."
+    )
     has_text: bool = Field(description="The text behind its vectors was stored with them.")
     can_ask: bool = Field(
         description="Its vectors are from the server's embedding model, so a question can be "
@@ -380,7 +425,10 @@ class MapQualityOut(BaseModel):
 class StoredPointsResponse(BaseModel):
     metric: Literal[Metric.COSINE]
     points: list[list[float]] = Field(
-        description="The sampled base vectors on the t-SNE map; search result ids index this list."
+        description="The drawn sample of the vectors on the t-SNE map."
+    )
+    rows: list[int] = Field(
+        description="The dataset row of each point, ascending: the id it has in a search result."
     )
     quality: list[MapQualityOut] = Field(
         description="How much of each vector's neighborhood the map keeps, at k 5, 10, 20 and 50 "
@@ -389,9 +437,10 @@ class StoredPointsResponse(BaseModel):
     )
     quality_queries: int = Field(description="Sampled vectors the quality is measured over.")
     dataset_dim: int = Field(description="Dimension of the vectors, in which the search runs.")
-    dataset_n_base: int = Field(
-        description="Base vectors in the stored dataset; points holds a seeded sample of them, "
-        "and the search runs on that sample only."
+    n_searched: int = Field(description="The vectors that a search on this dataset reads.")
+    n_stored: int = Field(
+        description="The source's vectors in the dataset; more than n_searched when the dataset "
+        "is above the search limit."
     )
 
 
@@ -455,12 +504,15 @@ class NeighborhoodResponse(BaseModel):
 
 
 class ConfigResponse(BaseModel):
-    defaults: PlaygroundDefaults
+    defaults: PlaygroundDefaults = Field(description="For synthetic data: a weak graph.")
     limits: PlaygroundLimits
+    stored_defaults: PlaygroundDefaults = Field(description="For a stored dataset: normal values.")
+    stored_limits: PlaygroundLimits
     metric: Literal[Metric.L2]
     timing_repeats: int
     min_points_per_cell: int = Field(
-        description="IVF needs nlist x this <= n_points (FAISS k-means training points)."
+        description="IVF needs nlist x this <= the searched vectors (FAISS k-means training "
+        "points)."
     )
     dimensions: list[int] = Field(description="The values dataset.dim accepts.")
 
@@ -544,6 +596,8 @@ def config() -> ConfigResponse:
     return ConfigResponse(
         defaults=DEFAULTS,
         limits=LIMITS,
+        stored_defaults=STORED_DEFAULTS,
+        stored_limits=STORED_LIMITS,
         metric=Metric.L2,
         timing_repeats=TIMING_REPEATS,
         min_points_per_cell=MIN_POINTS_PER_CELL,
@@ -594,6 +648,8 @@ def datasets(data_dir: DataDir) -> list[StoredDatasetOut]:
                 dim=manifest.dim,
                 n_base=manifest.n_base,
                 n_queries=manifest.n_queries,
+                n_vectors=source_vector_count(manifest),
+                n_searched=searched_count(manifest),
                 has_text=manifest.text is not None,
                 can_ask=playground.takes_questions(manifest),
             )
@@ -632,6 +688,7 @@ def stored_points(
     return StoredPointsResponse(
         metric=Metric.COSINE,
         points=view.points.tolist(),
+        rows=view.rows.tolist(),
         quality=[
             MapQualityOut(
                 k=q.k,
@@ -643,7 +700,8 @@ def stored_points(
         ],
         quality_queries=view.quality.n_queries,
         dataset_dim=view.dataset_dim,
-        dataset_n_base=view.dataset_n_base,
+        n_searched=view.n_searched,
+        n_stored=view.n_stored,
     )
 
 
@@ -789,6 +847,12 @@ def _search_response(
         missed_ids=result.missed_ids,
         incorrect_ids=result.incorrect_ids,
         recall=result.recall,
+        n_searched=result.n_searched,
+        positions=None
+        if result.positions is None
+        else [
+            ResultPositionOut(row=row, point=list(p)) for row, p in sorted(result.positions.items())
+        ],
         map_recall=result.map_recall,
         empty_slots=result.empty_slots,
         embed_ms=result.embed_ms,

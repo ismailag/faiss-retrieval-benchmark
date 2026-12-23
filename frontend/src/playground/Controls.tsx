@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ConfigResponse, StoredDataset } from "../api";
 
 export type ApproxIndex = "hnsw" | "ivf";
@@ -39,12 +40,39 @@ export function paramsFrom(defaults: ConfigResponse["defaults"]): Params {
 }
 
 /**
- * Keep the parameters the API checks together valid after one of them changed: efSearch at
- * least k (FAISS returns missing ids otherwise), at least `minPointsPerCell` points per IVF
- * cell (FAISS k-means asks for them), and nprobe at most nlist.
+ * The parameters after the dataset changed from `before` to `chosen` (undefined: synthetic
+ * clusters). The index settings start again when the kind of data changes: synthetic points start
+ * on a weak graph that shows misses, and real data on normal settings. Between two stored datasets
+ * they stay, so the datasets can be compared.
  */
-export function consistent(params: Params, minPointsPerCell: number): Params {
-  const nlist = Math.max(1, Math.min(params.nlist, Math.floor(params.n_points / minPointsPerCell)));
+export function paramsFor(
+  chosen: StoredDataset | undefined,
+  before: StoredDataset | undefined,
+  params: Params,
+  config: ConfigResponse,
+): Params {
+  const sameKind = (chosen === undefined) === (before === undefined);
+  const { m, ef_construction, ef_search, nlist, nprobe } = sameKind
+    ? params
+    : chosen
+      ? config.stored_defaults
+      : config.defaults;
+  const n_points = Math.min(params.n_points, chosen?.n_searched ?? params.n_points);
+  return consistent(
+    { ...params, n_points, m, ef_construction, ef_search, nlist, nprobe },
+    config.min_points_per_cell,
+    chosen?.n_searched,
+  );
+}
+
+/**
+ * Keep the parameters the API checks together valid after one of them changed: efSearch at
+ * least k (FAISS returns missing ids otherwise), at least `minPointsPerCell` searched points per
+ * IVF cell (FAISS k-means asks for them), and nprobe at most nlist. A search on synthetic data
+ * reads the drawn points; on a stored dataset it reads `searched` vectors, drawn or not.
+ */
+export function consistent(params: Params, minPointsPerCell: number, searched = params.n_points): Params {
+  const nlist = Math.max(1, Math.min(params.nlist, Math.floor(searched / minPointsPerCell)));
   return {
     ...params,
     ef_search: Math.max(params.ef_search, params.k),
@@ -59,6 +87,7 @@ interface SliderProps {
   params: Params;
   limits: ConfigResponse["limits"];
   minPointsPerCell: number;
+  searched: number | undefined;
   step?: number;
   min?: number;
   max?: number;
@@ -71,6 +100,7 @@ function Slider({
   params,
   limits,
   minPointsPerCell,
+  searched,
   step = 1,
   min,
   max,
@@ -93,7 +123,7 @@ function Slider({
         step={step}
         value={params[name]}
         onChange={(event) =>
-          onChange(consistent({ ...params, [name]: Number(event.target.value) }, minPointsPerCell))
+          onChange(consistent({ ...params, [name]: Number(event.target.value) }, minPointsPerCell, searched))
         }
       />
     </div>
@@ -104,7 +134,15 @@ const INDEX_NAMES: Record<ApproxIndex, string> = { hnsw: "HNSW", ivf: "IVF" };
 
 /** One line per stored dataset in the dataset menu. */
 export function datasetLabel(d: StoredDataset): string {
-  return `${d.name} · ${d.dim}-D · ${d.n_base.toLocaleString("en-US")} vectors`;
+  return `${d.name} · ${d.dim}-D · ${d.n_vectors.toLocaleString("en-US")} vectors`;
+}
+
+/** What a search on a stored dataset reads, for a sentence. */
+export function searchedVectors(d: StoredDataset): string {
+  const searched = d.n_searched.toLocaleString("en-US");
+  return d.n_searched >= d.n_vectors
+    ? `all ${searched} vectors`
+    : `a sample of ${searched} of the ${d.n_vectors.toLocaleString("en-US")} vectors`;
 }
 
 export function Controls({
@@ -132,9 +170,34 @@ export function Controls({
   /** The projection mode searches nothing: leave out the index and the search. */
   projection?: boolean;
 }) {
-  const shared = { params, limits, minPointsPerCell, onChange };
   const ivf = params.approx === "ivf";
   const stored = datasets.find((d) => d.name === source);
+  const searched = stored?.n_searched;
+  const shared = { params, limits, minPointsPerCell, searched, onChange };
+
+  // The index over a whole stored dataset can take half a minute to build, so its build settings
+  // wait here for the button. A draft holds only for the dataset and the index it was made on.
+  const base = JSON.stringify([source, params.approx, params.m, params.ef_construction, params.nlist]);
+  const [draft, setDraft] = useState<{ base: string; params: Params } | null>(null);
+  const edited =
+    stored && draft?.base === base
+      ? { ...params, m: draft.params.m, ef_construction: draft.params.ef_construction, nlist: draft.params.nlist }
+      : params;
+  const build = stored
+    ? { ...shared, params: edited, onChange: (next: Params) => setDraft({ base, params: next }) }
+    : shared;
+  const changed =
+    edited.m !== params.m || edited.ef_construction !== params.ef_construction || edited.nlist !== params.nlist;
+  const rebuild = stored && (
+    <button
+      type="button"
+      className="controls-rebuild"
+      disabled={!changed}
+      onClick={() => onChange(consistent(edited, minPointsPerCell, searched))}
+    >
+      Rebuild the index
+    </button>
+  );
   return (
     <section className="controls card" data-projection={projection || undefined} aria-label="Playground parameters">
       <fieldset className="controls-index">
@@ -186,9 +249,9 @@ export function Controls({
         </div>
         <Slider
           name="n_points"
-          label={stored ? "Sampled vectors" : "Points"}
+          label={stored ? "Dots on the map" : "Points"}
           step={100}
-          max={stored?.n_base}
+          max={stored?.n_searched}
           {...shared}
         />
         {!stored && <Slider name="n_clusters" label="Clusters" {...shared} />}
@@ -222,24 +285,26 @@ export function Controls({
           </fieldset>
           {ivf ? (
             <fieldset>
-              <legend>IVF cells · retrained per change</legend>
+              <legend>IVF cells{stored ? "" : " · retrained per change"}</legend>
               <Slider
                 name="nlist"
                 label="nlist (cells)"
-                max={Math.floor(params.n_points / minPointsPerCell)}
-                {...shared}
+                max={Math.floor((searched ?? params.n_points) / minPointsPerCell)}
+                {...build}
               />
+              {rebuild}
             </fieldset>
           ) : (
             <fieldset>
-              <legend>HNSW graph · rebuilt per change</legend>
-              <Slider name="m" label="M (links per node)" {...shared} />
-              <Slider name="ef_construction" label="efConstruction" {...shared} />
+              <legend>HNSW graph{stored ? "" : " · rebuilt per change"}</legend>
+              <Slider name="m" label="M (links per node)" {...build} />
+              <Slider name="ef_construction" label="efConstruction" {...build} />
+              {rebuild}
             </fieldset>
           )}
           <p className="note controls-note">
             {stored
-              ? `The search runs on ${params.n_points.toLocaleString("en-US")} sampled vectors of ${stored.name}, in all ${stored.dim} dimensions, with cosine similarity, as in the Benchmarks tab. `
+              ? `The search runs on ${searchedVectors(stored)} of ${stored.name}, in all ${stored.dim} dimensions, with cosine similarity, as in the Benchmarks tab. The map draws ${params.n_points < stored.n_searched ? `${params.n_points.toLocaleString("en-US")} of them` : "each of them"}. `
               : ""}
             {ivf
               ? `IVF scans only the nprobe cells nearest to the query, so a true neighbor just across a cell border is missed. Raise nprobe to scan more cells. With small cells and nprobe 1, some result slots stay empty. Each cell needs at least ${minPointsPerCell} points, which caps nlist.`

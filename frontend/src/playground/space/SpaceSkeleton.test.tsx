@@ -41,7 +41,7 @@ describe("vector space while a new map is drawn", () => {
   };
 
   it("dims the old map and says that a new one is coming", () => {
-    const html = renderToStaticMarkup(<VectorSpace {...props} redrawing="Drawing the new t-SNE map…" />);
+    const html = renderToStaticMarkup(<VectorSpace {...props} waiting="Drawing the new t-SNE map…" />);
     expect(html).toContain("data-redrawing");
     expect(html).toMatch(/role="status"[^>]*>Drawing the new t-SNE map…</);
   });

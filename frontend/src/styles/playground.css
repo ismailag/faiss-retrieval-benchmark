@@ -298,6 +298,14 @@
 
 .advice-answers button {
   margin-top: 8px;
+}
+
+.controls-rebuild {
+  align-self: flex-start;
+}
+
+.advice-answers button,
+.controls-rebuild {
   padding: 6px 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
@@ -305,11 +313,13 @@
   cursor: pointer;
 }
 
-.advice-answers button:hover:not(:disabled) {
+.advice-answers button:hover:not(:disabled),
+.controls-rebuild:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
-.advice-answers button:disabled {
+.advice-answers button:disabled,
+.controls-rebuild:disabled {
   color: var(--ink-3);
   cursor: default;
 }

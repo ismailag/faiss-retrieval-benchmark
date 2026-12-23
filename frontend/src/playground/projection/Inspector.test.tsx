@@ -17,10 +17,12 @@ function inspector(
   hidden: Group[] = [],
   error?: string,
   passage: Passage | null = null,
+  idOf: (dot: number) => number = (dot) => dot,
 ): string {
   const html = renderToStaticMarkup(
     <Inspector
       row={17}
+      idOf={idOf}
       k={2}
       recall={0.5}
       datasetDim={100}
@@ -50,6 +52,14 @@ describe("inspector", () => {
     const shown = text(inspector(NEIGHBORS));
     expect(shown).toContain("6 2 1,204 0.80");
     expect(shown).toContain("9 2,311 1 0.12");
+  });
+
+  it("names each vector by its dataset row, as a search result does", () => {
+    const html = inspector(NEIGHBORS, [], undefined, null, (dot) => dot + 40_000);
+    expect(html).toContain('aria-label="Vector 40017"');
+    const shown = text(html);
+    expect(shown).toContain("id 40017");
+    expect(shown).toContain("40006 2 1,204 0.80");
   });
 
   it("folds a hidden group but keeps its size", () => {

@@ -64,7 +64,7 @@ const ADVICE: Advice = {
   best_reason: "Exact search misses nothing.",
 };
 
-const use = (fast: AdviceSetting, params = PARAMS) => settingsFrom(fast, 10, params, LIMITS, 39);
+const use = (fast: AdviceSetting, searched = 3_193) => settingsFrom(fast, 10, PARAMS, LIMITS, 39, searched);
 
 describe("settingsFrom", () => {
   it("sets the index, its parameters and the k they were measured for", () => {
@@ -75,8 +75,14 @@ describe("settingsFrom", () => {
   it("refuses what the playground cannot search with", () => {
     expect(use({ ...HNSW, hnsw: { m: 64, ef_construction: 40 } })).toBeNull();
     expect(use({ ...IVF, ivf: { nlist: 1_024 } })).toBeNull();
-    // 64 cells need 64 x 39 = 2,496 points: a smaller sample would silently get fewer cells.
-    expect(use(IVF, { ...PARAMS, n_points: 2_400 })).toBeNull();
+    // 64 cells need 64 x 39 = 2,496 vectors: a smaller dataset would silently get fewer cells.
+    expect(use(IVF, 2_400)).toBeNull();
+  });
+
+  it("counts the vectors that the search reads, not the dots on the map", () => {
+    const cells = { ...IVF, ivf: { nlist: 256 } };
+    expect(PARAMS.n_points).toBeLessThan(256 * 39);
+    expect(use(cells, 20_000)).toMatchObject({ nlist: 256, n_points: PARAMS.n_points });
   });
 });
 

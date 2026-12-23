@@ -122,7 +122,7 @@ Each result stores what it ran on (`dataset`: description, source, size, and for
 
 - One seeded random sample of 3,000 GloVe-100 database vectors (seed 7, the playground's default sample), L2-normalized. The stored dataset's SHA-256 is checked first.
 - Every configuration maps the same 3,000 rows, and every row is a query (Q = N = 3,000).
-- The map shows 3,000 of 1,183,514 vectors (0.25%). The playground searches the same sample, so every search result is a dot on the map.
+- The map shows 3,000 of 1,183,514 vectors (0.25%). The playground draws the same sample. Its searches read up to 100,000 vectors, so a result can lie outside the sample; it is then placed on the finished map, which this benchmark does not measure.
 
 ### Metrics
 

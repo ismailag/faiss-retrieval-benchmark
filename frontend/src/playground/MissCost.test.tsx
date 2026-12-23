@@ -18,6 +18,8 @@ const RESULT: SearchResponse = {
   incorrect_ids: [11],
   recall: 2 / 3,
   map_recall: 0,
+  n_searched: 5,
+  positions: null,
   empty_slots: 0,
   ivf: null,
   embed_ms: null,
