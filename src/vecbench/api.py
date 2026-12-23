@@ -354,6 +354,7 @@ class StoredDatasetOut(BaseModel):
     dim: int = Field(description="Dimension of the vectors.")
     n_base: int
     n_queries: int
+    has_text: bool = Field(description="The text behind its vectors was stored with them.")
     can_ask: bool = Field(
         description="Its vectors are from the server's embedding model, so a question can be "
         "searched."
@@ -593,6 +594,7 @@ def datasets(data_dir: DataDir) -> list[StoredDatasetOut]:
                 dim=manifest.dim,
                 n_base=manifest.n_base,
                 n_queries=manifest.n_queries,
+                has_text=manifest.text is not None,
                 can_ask=playground.takes_questions(manifest),
             )
         )

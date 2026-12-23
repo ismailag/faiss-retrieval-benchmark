@@ -181,6 +181,8 @@ def test_datasets_say_which_of_them_take_questions(client: TestClient) -> None:
     listed = client.get("/api/playground/datasets").json()
 
     assert {d["name"]: d["can_ask"] for d in listed} == {"docs": False, "docs-tiny": True}
+    # "docs" holds the text, so `vecbench data embed` can make a dataset that takes questions.
+    assert {d["name"]: d["has_text"] for d in listed} == {"docs": True, "docs-tiny": True}
 
 
 def test_vectors_of_another_embedding_model_take_no_questions(

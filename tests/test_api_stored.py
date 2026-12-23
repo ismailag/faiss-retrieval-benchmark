@@ -57,9 +57,10 @@ def test_datasets_lists_stored_datasets_without_their_origin(stored_client: Test
     response = stored_client.get("/api/playground/datasets")
 
     assert response.status_code == 200
+    sizes = {"dim": 12, "n_base": 1_500, "n_queries": 30}
     assert response.json() == [
-        {"name": "glove-like", "dim": 12, "n_base": 1_500, "n_queries": 30, "can_ask": False},
-        {"name": "mine", "dim": 12, "n_base": 1_500, "n_queries": 30, "can_ask": False},
+        {**sizes, "name": "glove-like", "has_text": False, "can_ask": False},
+        {**sizes, "name": "mine", "has_text": False, "can_ask": False},
     ]
     assert "private-host" not in response.text
 

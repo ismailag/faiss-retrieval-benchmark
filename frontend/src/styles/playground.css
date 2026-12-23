@@ -220,6 +220,12 @@
   font: 14px var(--font);
 }
 
+.ask input:disabled {
+  border-color: var(--line);
+  background: transparent;
+  cursor: not-allowed;
+}
+
 .ask input::placeholder {
   color: var(--ink-3);
 }
@@ -230,6 +236,18 @@
   border-radius: var(--radius-small);
   background: var(--surface-2);
   cursor: pointer;
+}
+
+.ask .ask-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.ask-switch button {
+  padding: 6px 14px;
+  border-color: var(--accent);
 }
 
 .ask button:hover:not(:disabled) {

@@ -48,7 +48,7 @@ function controls(source: string | null, projection = false): string {
       minPointsPerCell={39}
       dimensions={[2, 3]}
       onChange={() => {}}
-      datasets={[{ name: "glove", dim: 100, n_base: 4_800, n_queries: 200, can_ask: false }]}
+      datasets={[{ name: "glove", dim: 100, n_base: 4_800, n_queries: 200, has_text: false, can_ask: false }]}
       source={source}
       onSource={() => {}}
       projection={projection}
