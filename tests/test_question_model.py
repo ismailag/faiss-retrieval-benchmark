@@ -380,11 +380,12 @@ def test_a_key_that_cannot_be_sent_is_not_shown() -> None:
     assert "s3cret" not in str(raised.value)
 
 
-def test_a_redirect_is_not_followed() -> None:
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_a_redirect_is_not_followed(status: int) -> None:
     """It would send the key and the texts to a host that the user did not name."""
     with (
         serve_model() as other,
-        serve_model(answer=(307, b""), location=f"{other.url}/embeddings") as server,
+        serve_model(answer=(status, b""), location=f"{other.url}/embeddings") as server,
         pytest.raises(EmbeddingError, match="another address"),
     ):
         WebEmbedder(server.url, "tiny", api_key=KEY).embed(["river"])
