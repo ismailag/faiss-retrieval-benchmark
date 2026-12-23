@@ -49,12 +49,9 @@ function hits(list: SearchResponse["exact"], kind: (id: number) => Kind): Hit[] 
 export function MissCost({
   result,
   loading,
-  embedFrom,
 }: {
   result: SearchResponse;
   loading: boolean;
-  /** Set for a dataset with text that takes no questions yet: the dataset to embed. */
-  embedFrom?: string;
 }) {
   if (result.passages === null) return null;
   const texts = new Map(result.passages.map((p) => [p.row, p.text]));
@@ -102,18 +99,7 @@ export function MissCost({
           </div>
         )}
       </div>
-      <p className="note">
-        The number after each mark is the cosine similarity.
-        {embedFrom && (
-          <>
-            {" "}
-            To ask questions in words, make BGE-M3 vectors from these texts:{" "}
-            <code>
-              vecbench data embed --from {embedFrom} --name {embedFrom}-bge
-            </code>
-          </>
-        )}
-      </p>
+      <p className="note">The number after each mark is the cosine similarity.</p>
     </section>
   );
 }

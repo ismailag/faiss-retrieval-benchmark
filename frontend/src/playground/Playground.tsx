@@ -243,14 +243,17 @@ export function Playground({ config }: { config: ConfigResponse }) {
           camera={camera}
         />
       )}
-      {!projecting && stored?.can_ask && (
+      {!projecting && stored && (
         <AskBox
           key={stored.name}
+          dataset={stored}
+          askable={(datasets.data ?? []).filter((d) => d.can_ask).map((d) => d.name)}
           asked={asked}
           state={askState}
           warning={result && weakMatch(result)}
           outcome={result && missSentence(result)}
           onAsk={(question) => setStart({ question })}
+          onSwitch={choose}
         />
       )}
       {!projecting && !shown && !error && <SpaceSkeleton message={loadingMessage(stored?.name)} />}
@@ -323,7 +326,6 @@ export function Playground({ config }: { config: ConfigResponse }) {
         <MissCost
           result={result}
           loading={search.loading || points.loading}
-          embedFrom={stored.can_ask ? undefined : stored.name}
         />
       )}
       {!projecting && result && <NeighborTable result={result} />}

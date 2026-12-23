@@ -102,12 +102,6 @@ describe("MissCost", () => {
     expect(panel({ ...RESULT, passages: null })).toBe("");
   });
 
-  it("gives the command that makes questions possible, only where they are not", () => {
-    const html = renderToStaticMarkup(<MissCost result={RESULT} loading={false} embedFrom="docs" />);
-    expect(text(html)).toContain("vecbench data embed --from docs --name docs-bge");
-    expect(panel(RESULT)).not.toContain("data embed");
-  });
-
   it("says that the empty slots of IVF brought no text", () => {
     const empty = { ...RESULT, approx_index: "ivf" as const, approx: { ids: [5], scores: [0.91] }, incorrect_ids: [], empty_slots: 2 };
     expect(text(panel(empty))).toContain("2 result slots stayed empty");

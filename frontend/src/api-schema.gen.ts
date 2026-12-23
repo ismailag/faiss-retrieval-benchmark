@@ -900,6 +900,11 @@ export interface components {
              * @description Dimension of the vectors.
              */
             dim: number;
+            /**
+             * Has Text
+             * @description The text behind its vectors was stored with them.
+             */
+            has_text: boolean;
             /** N Base */
             n_base: number;
             /** N Queries */
