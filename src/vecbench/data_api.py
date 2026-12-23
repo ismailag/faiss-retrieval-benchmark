@@ -1,11 +1,12 @@
-"""HTTP routes that change the data folder: look at a source, import, measure, remove.
+"""HTTP routes that change the data folder: look at a source, import, measure, check, remove.
 
 They start programs, open connections to the hosts a request names, and write files, while the API
 has no login. So they work only when the server listens on this computer, and only for the page
 that the server itself serves: another website that the user visits must not reach them.
 
-An API key comes with a request, goes to the source or to the job's process, and is then gone: it
-is never written, logged or sent back.
+An API key comes with a request and goes to the source or to the job's process. It is never
+written, logged or sent back. The key of the user's own question model also stays in the memory of
+the server, because every later question needs it.
 """
 
 from datetime import datetime
@@ -25,6 +26,7 @@ from vecbench.databases import (
     list_s3vectors_indexes,
 )
 from vecbench.jobs import Job, JobKind, JobRunner, JobRunningError, JobStatus
+from vecbench.question_model import KEY_VARIABLE, model_url, question_model_path
 from vecbench.retrieval import close_dataset
 from vecbench.sources import SourceError
 from vecbench.store import (
@@ -46,8 +48,8 @@ def only_own_page(request: Request) -> None:
     if not request.app.state.local:
         raise HTTPException(
             403,
-            "connecting, importing, measuring and removing work only when the server listens on "
-            "this computer (`vecbench serve` without --host)",
+            "connecting, importing, measuring, removing and questions to your own model work "
+            "only when the server listens on this computer (`vecbench serve` without --host)",
         )
     origin = request.headers.get("origin")
     own = f"{request.url.scheme}://{request.headers.get('host')}"
@@ -84,7 +86,13 @@ def _jobs(request: Request) -> JobRunner:
     return jobs
 
 
+def _model_keys(request: Request) -> dict[str, str]:
+    keys: dict[str, str] = request.app.state.model_keys
+    return keys
+
+
 DataDir = Annotated[Path, Depends(_data_dir)]
+ModelKeys = Annotated[dict[str, str], Depends(_model_keys)]
 Jobs = Annotated[JobRunner, Depends(_jobs)]
 
 
@@ -95,6 +103,7 @@ def _qdrant_url(url: str) -> str:
 
 Text = Annotated[str, Field(min_length=1, max_length=1_024)]
 QdrantUrl = Annotated[Text, AfterValidator(_qdrant_url)]
+ModelUrl = Annotated[Text, AfterValidator(model_url)]
 DatasetName = Annotated[str, Field(pattern=f"^{NAME_PATTERN.pattern}$")]
 
 
@@ -222,7 +231,54 @@ class AdviseJob(BaseModel):
     dataset: DatasetName = Field(description="The stored dataset to measure.")
 
 
-NewJob = Annotated[QdrantImport | S3VectorsImport | AdviseJob, Body(discriminator="kind")]
+class CheckModelJob(BaseModel):
+    """Check a question model against the stored vectors, and use it if it passes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["check_model"]
+    dataset: DatasetName = Field(description="A stored dataset with text.")
+    url: ModelUrl | None = Field(
+        default=None,
+        description="Address of an OpenAI-style API. Some stored texts, and later every "
+        "question, are sent there. Without it, the model is BGE-M3 on the server's computer.",
+    )
+    model: Text | None = Field(default=None, description="Name of the model at that address.")
+    api_key: SecretStr | None = Field(
+        default=None,
+        description="Default: the key given before for this address, then the server's "
+        "QUESTION_MODEL_API_KEY environment variable.",
+    )
+    text_prefix: Text | None = Field(
+        default=None, description="What stood in front of each text when its vector was made."
+    )
+    question_prefix: Text | None = Field(
+        default=None, description="What the model wants in front of each question."
+    )
+
+    @model_validator(mode="after")
+    def _address_and_name_together(self) -> Self:
+        if (self.url is None) != (self.model is None):
+            raise ValueError("url and model belong together")
+        if self.api_key is not None and self.url is None:
+            raise ValueError("a key needs the address of its model")
+        return self
+
+
+class EmbedJob(BaseModel):
+    """Make BGE-M3 vectors from the text of a stored dataset."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["embed"]
+    source: DatasetName = Field(description="A stored dataset with text. It does not change.")
+    name: DatasetName = Field(description="Name of the new stored dataset.")
+
+
+NewJob = Annotated[
+    QdrantImport | S3VectorsImport | AdviseJob | CheckModelJob | EmbedJob,
+    Body(discriminator="kind"),
+]
 
 
 class JobResponse(BaseModel):
@@ -317,28 +373,56 @@ def inspect_s3vectors(source: S3VectorsSource) -> S3VectorsSourceResponse:
         },
     },
 )
-def start_job(new: NewJob, data_dir: DataDir, jobs: Jobs) -> JobResponse:
-    """Start an import or the index advice. It runs on; ask for the job to follow it."""
-    # Each option and its value are one argument, so a value can never be read as an option.
+def start_job(new: NewJob, data_dir: DataDir, jobs: Jobs, model_keys: ModelKeys) -> JobResponse:
+    """Start an import, the index advice, the check of a question model, or new vectors.
+
+    It runs on; ask for the job to follow it.
+    """
+    root = str(data_dir)
+    kind: JobKind
+    options: dict[str, str | None]
+    secrets: dict[str, str] = {}
     try:
-        if isinstance(new, AdviseJob):
-            read_manifest(data_dir, new.dataset)
-            job = jobs.start(
-                kind="advice",
-                dataset=new.dataset,
-                args=["advise", f"--dataset={new.dataset}", f"--data-dir={data_dir}"],
-            )
-            return JobResponse.of(job)
-        check_new_dataset(data_dir, new.name)
-        source, key = "s3vectors", None
-        if isinstance(new, QdrantImport):
-            source, key = "qdrant", new.api_key
-        given = [f"{option}={value}" for option, value in new.options().items() if value]
+        match new:
+            case AdviseJob():
+                read_manifest(data_dir, new.dataset)
+                kind, dataset, command = "advice", new.dataset, ["advise"]
+                options = {"--dataset": dataset, "--data-dir": root}
+            case CheckModelJob():
+                read_manifest(data_dir, new.dataset)
+                kind, dataset, command = "model_check", new.dataset, ["model", "check"]
+                options = {
+                    "--dataset": dataset,
+                    "--data-dir": root,
+                    "--url": new.url,
+                    "--model": new.model,
+                    "--text-prefix": new.text_prefix,
+                    "--question-prefix": new.question_prefix,
+                }
+                if new.url is not None:
+                    if new.api_key is not None:
+                        model_keys[new.url] = new.api_key.get_secret_value()
+                    if key := model_keys.get(new.url):
+                        secrets = {KEY_VARIABLE: key}
+            case EmbedJob():
+                read_manifest(data_dir, new.source)
+                check_new_dataset(data_dir, new.name)
+                kind, dataset, command = "embedding", new.name, ["data", "embed"]
+                options = {"--from": new.source, "--name": dataset, "--data-dir": root}
+            case QdrantImport() | S3VectorsImport():
+                check_new_dataset(data_dir, new.name)
+                source = "qdrant" if isinstance(new, QdrantImport) else "s3vectors"
+                kind, dataset, command = "import", new.name, ["data", "import", source]
+                options = {"--name": dataset, "--data-dir": root, **new.options()}
+                if isinstance(new, QdrantImport) and new.api_key is not None:
+                    secrets = {"QDRANT_API_KEY": new.api_key.get_secret_value()}
+        # An option and its value are one argument, so a value can never be read as an option.
+        given = [f"{option}={value}" for option, value in options.items() if value]
         job = jobs.start(
-            kind="import",
-            dataset=new.name,
-            args=["data", "import", source, f"--name={new.name}", f"--data-dir={data_dir}", *given],
-            secrets={} if key is None else {"QDRANT_API_KEY": key.get_secret_value()},
+            kind=kind,
+            dataset=dataset,
+            args=[*command, *given],
+            secrets=secrets,
         )
     except FileNotFoundError as error:
         raise HTTPException(404, str(error)) from error
@@ -373,7 +457,7 @@ def stop_job(job_id: str, jobs: Jobs) -> JobResponse:
     },
 )
 def remove(name: DatasetName, data_dir: DataDir, jobs: Jobs) -> None:
-    """Delete a stored dataset and the advice for it. The source it came from does not change."""
+    """Delete a stored dataset, its advice and its question model. The source does not change."""
     busy = jobs.running()
     if busy is not None and busy.dataset == name:
         raise HTTPException(409, f"a job on {name!r} is running: wait for its end or stop it")
@@ -383,3 +467,4 @@ def remove(name: DatasetName, data_dir: DataDir, jobs: Jobs) -> None:
         raise HTTPException(404, str(error)) from error
     close_dataset(data_dir, name)
     advice_path(data_dir, name).unlink(missing_ok=True)
+    question_model_path(data_dir, name).unlink(missing_ok=True)

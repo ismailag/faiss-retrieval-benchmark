@@ -50,7 +50,7 @@ export interface paths {
         post?: never;
         /**
          * Remove
-         * @description Delete a stored dataset and the advice for it. The source it came from does not change.
+         * @description Delete a stored dataset, its advice and its question model. The source does not change.
          */
         delete: operations["remove_api_datasets__name__delete"];
         options?: never;
@@ -86,7 +86,9 @@ export interface paths {
         put?: never;
         /**
          * Start Job
-         * @description Start an import or the index advice. It runs on; ask for the job to follow it.
+         * @description Start an import, the index advice, the check of a question model, or new vectors.
+         *
+         *     It runs on; ask for the job to follow it.
          */
         post: operations["start_job_api_jobs_post"];
         delete?: never;
@@ -439,6 +441,47 @@ export interface components {
             /** Min */
             min: number;
         };
+        /**
+         * CheckModelJob
+         * @description Check a question model against the stored vectors, and use it if it passes.
+         */
+        CheckModelJob: {
+            /**
+             * Api Key
+             * @description Default: the key given before for this address, then the server's QUESTION_MODEL_API_KEY environment variable.
+             */
+            api_key?: string | null;
+            /**
+             * Dataset
+             * @description A stored dataset with text.
+             */
+            dataset: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "check_model";
+            /**
+             * Model
+             * @description Name of the model at that address.
+             */
+            model?: string | null;
+            /**
+             * Question Prefix
+             * @description What the model wants in front of each question.
+             */
+            question_prefix?: string | null;
+            /**
+             * Text Prefix
+             * @description What stood in front of each text when its vector was made.
+             */
+            text_prefix?: string | null;
+            /**
+             * Url
+             * @description Address of an OpenAI-style API. Some stored texts, and later every question, are sent there. Without it, the model is BGE-M3 on the server's computer.
+             */
+            url?: string | null;
+        };
         /** ConfigResponse */
         ConfigResponse: {
             /** @description For synthetic data: a weak graph. */
@@ -514,6 +557,27 @@ export interface components {
             seed: number;
             /** Spread */
             spread: number;
+        };
+        /**
+         * EmbedJob
+         * @description Make BGE-M3 vectors from the text of a stored dataset.
+         */
+        EmbedJob: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "embed";
+            /**
+             * Name
+             * @description Name of the new stored dataset.
+             */
+            name: string;
+            /**
+             * Source
+             * @description A stored dataset with text. It does not change.
+             */
+            source: string;
         };
         /** Environment */
         Environment: {
@@ -675,7 +739,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "import" | "advice";
+            kind: "import" | "advice" | "model_check" | "embedding";
             /**
              * Message
              * @description The last progress while the job runs; then its summary, or why it failed.
@@ -940,6 +1004,16 @@ export interface components {
              */
             name: string | null;
         };
+        /** QuestionModelOut */
+        QuestionModelOut: {
+            /**
+             * Host
+             * @description Where every question is sent; null when it stays on the server's computer.
+             */
+            host: string | null;
+            /** Name */
+            name: string;
+        };
         /** RankedNeighborsOut */
         RankedNeighborsOut: {
             /**
@@ -1112,7 +1186,7 @@ export interface components {
             approx_index: "hnsw" | "ivf";
             /**
              * Embed Ms
-             * @description A question only: the milliseconds the model took to turn it into its vector, measured once; not a benchmark result.
+             * @description A question only: the milliseconds the model took to turn it into its vector, measured once and with the network for a model at a web address; not a benchmark result.
              */
             embed_ms: number | null;
             /**
@@ -1239,11 +1313,6 @@ export interface components {
         /** StoredDatasetOut */
         StoredDatasetOut: {
             /**
-             * Can Ask
-             * @description Its vectors are from the server's embedding model, so a question can be searched.
-             */
-            can_ask: boolean;
-            /**
              * Dim
              * @description Dimension of the vectors.
              */
@@ -1269,6 +1338,8 @@ export interface components {
             n_vectors: number;
             /** Name */
             name: string;
+            /** @description The model that embeds typed questions to it; null when no model is known to have made its vectors, so it takes no questions. */
+            question_model: components["schemas"]["QuestionModelOut"] | null;
             /** @description The build settings of the HNSW index that the source searches with, when it tells them (Qdrant). */
             source_hnsw: components["schemas"]["SourceHnsw"] | null;
         };
@@ -1345,7 +1416,7 @@ export interface components {
             query?: number[] | null;
             /**
              * Question
-             * @description A question or any other text, for a dataset with can_ask. The server embeds it with the model that made the dataset's vectors.
+             * @description A question or any other text, for a dataset with a question_model. That model embeds it: on the server, or at the web address that the user checked.
              */
             question?: string | null;
         };
@@ -1573,7 +1644,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["QdrantImport"] | components["schemas"]["S3VectorsImport"] | components["schemas"]["AdviseJob"];
+                "application/json": components["schemas"]["QdrantImport"] | components["schemas"]["S3VectorsImport"] | components["schemas"]["AdviseJob"] | components["schemas"]["CheckModelJob"] | components["schemas"]["EmbedJob"];
             };
         };
         responses: {
@@ -2118,7 +2189,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The embedding model for questions is not installed on the server. */
+            /** @description The model for questions cannot be used: it is not installed on the server, or its web address gives no answer. */
             503: {
                 headers: {
                     [name: string]: unknown;

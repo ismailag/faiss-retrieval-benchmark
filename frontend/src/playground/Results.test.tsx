@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { SearchResponse } from "../api";
+import type { QuestionModel, SearchResponse } from "../api";
 import { MetricsBar, NeighborTable } from "./Results";
 
 const timing = { median: 12.34, min: 10, max: 150 };
@@ -72,10 +72,15 @@ describe("MetricsBar", () => {
 
 describe("the time to embed a question", () => {
   it("is shown next to the search times, and only for a question", () => {
-    const asked = text(renderToStaticMarkup(<MetricsBar result={{ ...HNSW, embed_ms: 45.67 }} loading={false} />));
-    expect(asked).toContain("Question to vector (BGE-M3) 45.7 ms");
-    const clicked = text(renderToStaticMarkup(<MetricsBar result={HNSW} loading={false} />));
-    expect(clicked).not.toContain("Question to vector");
+    const bar = (result: SearchResponse, model: QuestionModel) =>
+      text(renderToStaticMarkup(<MetricsBar result={result} loading={false} model={model} />));
+    const bge = { name: "bge-m3-int8", host: null };
+    const own = { name: "my-model", host: "localhost:11434" };
+
+    expect(bar({ ...HNSW, embed_ms: 45.67 }, bge)).toContain("Question to vector (BGE-M3) 45.7 ms");
+    expect(bar({ ...HNSW, embed_ms: 45.67 }, bge)).not.toContain("with the network");
+    expect(bar({ ...HNSW, embed_ms: 45.67 }, own)).toContain("(my-model) 45.7 ms measured once, with the network");
+    expect(bar(HNSW, bge)).not.toContain("Question to vector");
   });
 });
 

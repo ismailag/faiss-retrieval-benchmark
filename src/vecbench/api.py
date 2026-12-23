@@ -50,6 +50,7 @@ from vecbench.playground import (
     PlaygroundLimits,
     StoredPlayground,
 )
+from vecbench.question_model import BUILT_IN, Question, find_question_model
 from vecbench.results import (
     PUBLICATIONS,
     ApproxKind,
@@ -243,8 +244,8 @@ class StoredSearchRequest(BaseModel):
     question: str | None = Field(
         default=None,
         max_length=MAX_QUESTION_CHARS,
-        description="A question or any other text, for a dataset with can_ask. The server "
-        "embeds it with the model that made the dataset's vectors.",
+        description="A question or any other text, for a dataset with a question_model. That "
+        "model embeds it: on the server, or at the web address that the user checked.",
     )
     k: int = _bounded(STORED_LIMITS.k)
     hnsw: StoredHnswSettings | None = None
@@ -375,7 +376,8 @@ class SearchResponse(BaseModel):
     ivf: IvfCellsOut | None = Field(description="The IVF cells; null for HNSW.")
     embed_ms: float | None = Field(
         description="A question only: the milliseconds the model took to turn it into its "
-        "vector, measured once; not a benchmark result."
+        "vector, measured once and with the network for a model at a web address; not a "
+        "benchmark result."
     )
     passages: list[ResultPassageOut] | None = Field(
         description="The text of every vector in either result list, by row; null when the "
@@ -389,6 +391,13 @@ class SearchResponse(BaseModel):
 class PointsResponse(BaseModel):
     points: list[list[float]] = Field(description="One coordinate per dimension per point.")
     cluster_ids: list[int]
+
+
+class QuestionModelOut(BaseModel):
+    name: str
+    host: str | None = Field(
+        description="Where every question is sent; null when it stays on the server's computer."
+    )
 
 
 class StoredDatasetOut(BaseModel):
@@ -409,9 +418,9 @@ class StoredDatasetOut(BaseModel):
         "tells them (Qdrant)."
     )
     has_text: bool = Field(description="The text behind its vectors was stored with them.")
-    can_ask: bool = Field(
-        description="Its vectors are from the server's embedding model, so a question can be "
-        "searched."
+    question_model: QuestionModelOut | None = Field(
+        description="The model that embeds typed questions to it; null when no model is known to "
+        "have made its vectors, so it takes no questions."
     )
 
 
@@ -638,7 +647,7 @@ def search(request: SearchRequest) -> SearchResponse:
 
 
 @router.get("/api/playground/datasets")
-def datasets(data_dir: DataDir) -> list[StoredDatasetOut]:
+def datasets(request: Request, data_dir: DataDir) -> list[StoredDatasetOut]:
     """Stored datasets, by name. Never their origin: a private source names a host or bucket."""
     found: list[StoredDatasetOut] = []
     if not data_dir.is_dir():
@@ -651,6 +660,9 @@ def datasets(data_dir: DataDir) -> list[StoredDatasetOut]:
         except StoredDatasetError as error:
             logger.error("skipping stored dataset %s: %s", folder.name, error)
             continue
+        model = find_question_model(data_dir, manifest)
+        if model is not None and model.url is not None and not request.app.state.local:
+            model = None  # like _question: it takes none here, and its host is private
         found.append(
             StoredDatasetOut(
                 name=manifest.name,
@@ -661,7 +673,9 @@ def datasets(data_dir: DataDir) -> list[StoredDatasetOut]:
                 n_searched=searched_count(manifest),
                 source_hnsw=manifest.source_hnsw,
                 has_text=manifest.text is not None,
-                can_ask=playground.takes_questions(manifest),
+                question_model=None
+                if model is None
+                else QuestionModelOut(name=model.name, host=model.host),
             )
         )
     return found
@@ -773,24 +787,43 @@ def stored_neighborhood(
     )
 
 
+def _question(http: Request, data_dir: Path, name: str, text: str) -> Question:
+    """The question with its model. One for a web address may come only from the own page: it
+    leaves this computer, with the user's key."""
+    model = find_question_model(data_dir, read_manifest(data_dir, name))
+    if model is None:
+        raise ValueError(
+            f"as far as this tool knows, the vectors of {name!r} are not from {BUILT_IN.name} or "
+            "another model it can use, so a question cannot be compared with them: check a model "
+            f"with `vecbench model check --dataset {name}`, or make new vectors with `vecbench "
+            f"data embed --from {name}`"
+        )
+    if model.url is None:
+        return Question(text, model)
+    data_api.only_own_page(http)
+    return Question(text, model, http.app.state.model_keys.get(model.url))
+
+
 @router.post(
     "/api/playground/stored/{name}/search",
     responses={
         **STORED_ERRORS,
         503: {
             "model": ErrorResponse,
-            "description": "The embedding model for questions is not installed on the server.",
+            "description": "The model for questions cannot be used: it is not installed on the "
+            "server, or its web address gives no answer.",
         },
     },
 )
 def stored_search(
-    name: DatasetName, request: StoredSearchRequest, data_dir: DataDir
+    name: DatasetName, request: StoredSearchRequest, data_dir: DataDir, http: Request
 ) -> SearchResponse:
     _use_request_faiss_threads()
     try:
+        start = request.start()
         result = playground.compare_stored(
             _stored(data_dir, name, request.dataset),
-            request.start(),
+            _question(http, data_dir, name, start) if isinstance(start, str) else start,
             k=request.k,
             approx=request.approx(),
         )
@@ -967,6 +1000,8 @@ def create_app(
     app.state.data_dir = data_dir
     app.state.local = local
     app.state.jobs = JobRunner()
+    # The keys that users typed for their own models, by its address: in memory only.
+    app.state.model_keys = {}
     app.include_router(router)
     app.include_router(data_api.router)
     if web_dir is not None and (web_dir / "index.html").is_file():

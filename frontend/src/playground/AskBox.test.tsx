@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { StoredDataset } from "../api";
 import { AskBox, type AskState } from "./AskBox";
 
-const DOCS: StoredDataset = { name: "docs-bge", dim: 1_024, n_base: 900, n_queries: 100, n_vectors: 1_000, n_searched: 1_000, source_hnsw: null, has_text: true, can_ask: true };
-const OTHER_MODEL: StoredDataset = { ...DOCS, name: "docs", dim: 384, can_ask: false };
-const NO_TEXT: StoredDataset = { ...DOCS, name: "glove", dim: 100, source_hnsw: null, has_text: false, can_ask: false };
+const DOCS: StoredDataset = { name: "docs-bge", dim: 1_024, n_base: 900, n_queries: 100, n_vectors: 1_000, n_searched: 1_000, source_hnsw: null, has_text: true, question_model: { name: "bge-m3-int8", host: null } };
+const OTHER_MODEL: StoredDataset = { ...DOCS, name: "docs", dim: 384, question_model: null };
+const NO_TEXT: StoredDataset = { ...DOCS, name: "glove", dim: 100, source_hnsw: null, has_text: false, question_model: null };
 const COMMON = { dataset: DOCS, askable: ["docs-bge"], onAsk: () => {}, onSwitch: () => {} };
 
 const box = (asked: string | null, state: AskState) =>
@@ -56,6 +56,25 @@ describe("AskBox", () => {
   });
 });
 
+describe("AskBox with the user's own model", () => {
+  const OWN: StoredDataset = { ...DOCS, question_model: { name: "my-model", host: "llm.example:8443" } };
+  const own = (state: AskState) =>
+    text(renderToStaticMarkup(<AskBox {...COMMON} dataset={OWN} asked="Who?" state={state} />));
+
+  it("says where the question goes, before and while it is sent", () => {
+    expect(own("idle")).toContain("Your question goes to llm.example:8443, where my-model turns it into a vector");
+    expect(own("searching")).toContain("Your question went to llm.example:8443");
+  });
+
+  it("never says that nothing leaves this computer", () => {
+    for (const state of ["idle", "searching", "answered"] as const) {
+      expect(own(state)).not.toContain("Nothing leaves");
+      expect(own(state)).not.toContain("BGE-M3");
+    }
+    expect(text(box(null, "idle"))).toContain("Nothing leaves this computer");
+  });
+});
+
 describe("AskBox on a dataset that takes no questions", () => {
   it("stays on screen, but the field and the Ask button are off", () => {
     const html = blocked(OTHER_MODEL);
@@ -66,9 +85,10 @@ describe("AskBox on a dataset that takes no questions", () => {
     expect(box(null, "idle")).not.toMatch(/<input[^>]* disabled/);
   });
 
-  it("says that vectors of another model are the reason, and how to make the right ones", () => {
+  it("says that the unknown model is the reason, and how to check it or make new vectors", () => {
     const shown = text(blocked(OTHER_MODEL));
-    expect(shown).toContain("vectors are not from BGE-M3");
+    expect(shown).toContain("not known which model made its vectors");
+    expect(shown).toContain("vecbench model check --dataset docs");
     expect(shown).toContain("vecbench data embed --from docs --name docs-bge");
   });
 

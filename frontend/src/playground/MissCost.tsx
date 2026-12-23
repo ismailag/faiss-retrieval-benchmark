@@ -1,4 +1,4 @@
-import type { SearchResponse } from "../api";
+import type { QuestionModel, SearchResponse } from "../api";
 import { INDEX } from "./Results";
 
 /** What the approximate search lost, in one line: how many texts, and how good the best one was. */
@@ -12,14 +12,15 @@ export function missSentence(result: SearchResponse): string {
 /**
  * Below this cosine similarity, the best text is seldom an answer. BGE-M3 gives any two texts some
  * similarity, so there is no exact limit: chosen in a probe with typed questions on one set of
- * texts, and used only for a hint.
+ * texts, and used only for a hint. Other models have other similarities, so they get no hint.
  */
 const WEAK_SIMILARITY = 0.5;
 
 /** A hint that the texts may hold no answer to the question; undefined when one is close to it. */
-export function weakMatch(result: SearchResponse): string | undefined {
+export function weakMatch(result: SearchResponse, model: QuestionModel | null): string | undefined {
   const best = result.exact.scores[0];
-  if (result.embed_ms === null || best === undefined || best >= WEAK_SIMILARITY) return undefined;
+  const own = model !== null && model.host !== null;
+  if (own || result.embed_ms === null || best === undefined || best >= WEAK_SIMILARITY) return undefined;
   return (
     `No text is close to this question (best similarity ${best.toFixed(2)}). The texts may hold no answer to it, ` +
     "and then a lost text costs little."

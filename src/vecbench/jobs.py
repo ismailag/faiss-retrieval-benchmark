@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-JobKind = Literal["import", "advice"]
+JobKind = Literal["import", "advice", "model_check", "embedding"]
 JobStatus = Literal["running", "succeeded", "failed", "cancelled"]
 
 # -P: a file in the current folder never replaces a module of the command.

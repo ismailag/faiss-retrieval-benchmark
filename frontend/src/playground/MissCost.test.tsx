@@ -59,6 +59,7 @@ describe("missSentence", () => {
 });
 
 describe("weakMatch", () => {
+  const BGE = { name: "bge-m3-int8", host: null };
   const asked = (best: number): SearchResponse => ({
     ...RESULT,
     embed_ms: 45,
@@ -66,17 +67,21 @@ describe("weakMatch", () => {
   });
 
   it("warns when no text is close to the question", () => {
-    expect(weakMatch(asked(0.49))).toContain("No text is close to this question (best similarity 0.49)");
-    expect(weakMatch(asked(0.49))).toContain("may hold no answer");
+    expect(weakMatch(asked(0.49), BGE)).toContain("No text is close to this question (best similarity 0.49)");
+    expect(weakMatch(asked(0.49), BGE)).toContain("may hold no answer");
   });
 
   it("says nothing when a text is close", () => {
-    expect(weakMatch(asked(0.5))).toBeUndefined();
-    expect(weakMatch(asked(0.75))).toBeUndefined();
+    expect(weakMatch(asked(0.5), BGE)).toBeUndefined();
+    expect(weakMatch(asked(0.75), BGE)).toBeUndefined();
   });
 
   it("judges only questions: a clicked spot has no answer to miss", () => {
-    expect(weakMatch({ ...asked(0.2), embed_ms: null })).toBeUndefined();
+    expect(weakMatch({ ...asked(0.2), embed_ms: null }, BGE)).toBeUndefined();
+  });
+
+  it("does not judge another model by the limit of BGE-M3", () => {
+    expect(weakMatch(asked(0.2), { name: "mine", host: "localhost:11434" })).toBeUndefined();
   });
 });
 

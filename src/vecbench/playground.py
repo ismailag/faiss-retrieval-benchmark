@@ -17,9 +17,9 @@ Vectors of 64 or 100 dimensions do not fit into 2 or 3 without loss, so the map 
 of each vector's nearest neighbors among its nearest dots, and reports that share: near on the
 map is a hint, not the search. The user clicks any spot on the map; the query is a full vector
 built from the dots around that spot (``query_vector_at``), so it is a guess at what lies there,
-and the search from it is exact. On a dataset whose text was embedded here (``vecbench data
-embed``), the user can also type a question: the same model embeds it, so its vector is no guess,
-and the map only shows about where it lies.
+and the search from it is exact. On a dataset whose model is known (``vecbench.question_model``),
+the user can also type a question: that model embeds it, so its vector is no guess, and the map
+only shows about where it lies.
 """
 
 import dataclasses
@@ -35,7 +35,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from vecbench.datasets import SyntheticVectors, make_dataset
-from vecbench.embed import BGE_M3, MODELS_FOLDER, load_embedder
+from vecbench.embed import EmbeddingError
 from vecbench.metrics import Summary, summarize
 from vecbench.projection import FittedMap, TsneProjection
 from vecbench.projection_quality import (
@@ -47,6 +47,7 @@ from vecbench.projection_quality import (
     neighbourhood,
     preservation,
 )
+from vecbench.question_model import Question, open_model
 from vecbench.retrieval import ONE_THREAD_BUILD, SearchedVectors, open_dataset, searched_rows
 from vecbench.search import (
     MIN_POINTS_PER_CELL,
@@ -61,7 +62,6 @@ from vecbench.search import (
     prepare,
 )
 from vecbench.store import (
-    Manifest,
     Passage,
     check_dataset,
     read_manifest,
@@ -445,22 +445,18 @@ def query_vector_at(
     return prepare((weights @ np.asarray(vectors, dtype=np.float64)[near])[None, :], Metric.COSINE)
 
 
-def takes_questions(manifest: Manifest) -> bool:
-    """Whether a stored dataset holds vectors of the model that embeds the questions."""
-    return manifest.embedding is not None and manifest.embedding.sha256 == BGE_M3.model.sha256
-
-
-def _question_vector(spec: StoredPlayground, question: str) -> tuple[Vectors, float]:
+def _question_vector(spec: StoredPlayground, question: Question) -> tuple[Vectors, float]:
     """The question's vector as one normalized row, and the milliseconds the model took."""
-    if not takes_questions(read_manifest(spec.root, spec.name)):
-        raise ValueError(
-            f"the vectors of {spec.name!r} are not from {BGE_M3.name}, so a question cannot be "
-            f"compared with them: make new ones with `vecbench data embed --from {spec.name}`"
-        )
-    embedder = load_embedder(spec.root / MODELS_FOLDER, BGE_M3)
+    model, dim = question.model, read_manifest(spec.root, spec.name).dim
+    embedder = open_model(spec.root, model, question.api_key)
     start = time.perf_counter()
-    vector = embedder.embed([question]).vectors
+    vector = embedder.embed([model.question_prefix + question.text]).vectors
     embed_ms = (time.perf_counter() - start) * 1_000
+    if vector.shape[1] != dim:
+        raise EmbeddingError(
+            f"{model.name} gave {vector.shape[1]:,} numbers for the question, but the vectors of "
+            f"{spec.name!r} have {dim:,}: check the model again"
+        )
     return prepare(vector, Metric.COSINE), embed_ms
 
 
@@ -487,7 +483,7 @@ def _place(
 
 def compare_stored(
     spec: StoredPlayground,
-    query: Sequence[float] | str,
+    query: Sequence[float] | Question,
     *,
     k: int,
     approx: HnswSearch | IvfSearch,
@@ -495,14 +491,14 @@ def compare_stored(
     """Search all vectors of a stored dataset from a spot on its map or for a question.
 
     A spot (map coordinates) gets a vector built from the dots around it (``query_vector_at``)
-    and is returned as clicked. A question (a string) gets its own vector from the embedding
-    model and is returned where the map puts that vector. Exact and approximate search run in
+    and is returned as clicked. A question gets its own vector from its model and is returned
+    where the map puts that vector. Exact and approximate search run in
     the vectors' full dimension with cosine similarity (``vecbench.retrieval``: up to
     ``MAX_SEARCHED`` vectors). The results and the IVF cell centers are returned with their
     places on the map.
     """
-    if isinstance(query, str):
-        # Before the map, which can take a minute: a question may be impossible here.
+    if isinstance(query, Question):
+        # Before the map, which can take a minute: the model may not answer.
         point, embed_ms = _question_vector(spec, query)
         result = _compare_on_map(spec, _stored_map(spec), point, None, k=k, approx=approx)
         return dataclasses.replace(result, embed_ms=embed_ms)
