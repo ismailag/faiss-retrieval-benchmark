@@ -3,10 +3,16 @@
 Both are data sources only: their vectors are read once, sorted by key or point id so that the
 same content always gives the same stored dataset, and a seeded sample is held out as queries
 (``vecbench.sources.held_out_split``). Their own search is never timed. Their client libraries
-are optional extras, imported only by their importer.
+are optional extras, imported only when a source is opened.
+
+The ``list_`` and ``describe_`` functions say what a source holds, so that a user can pick from
+lists. They return names, sizes and settings, never a text or a vector.
 """
 
 import os
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -20,12 +26,16 @@ from vecbench.sources import (
     SourceError,
     write_held_out,
 )
-from vecbench.store import Manifest, Passage, Source
+from vecbench.store import Manifest, Passage, Source, SourceHnsw
 
 if TYPE_CHECKING:
     from qdrant_client import QdrantClient
-    from qdrant_client.http.models import VectorParams, VectorsConfig
+    from qdrant_client.http.models import HnswConfig, VectorParams, VectorsConfig
 
+DESCRIBED_ITEMS = 20
+"""Points or vectors whose field names a description of the source is read from."""
+LOOK_UP_TIMEOUT_S = 10
+"""A user waits for a look-up; an import may wait longer for a page of vectors."""
 S3VECTORS_PAGE = 1000
 """ListVectors page size: the largest the API accepts."""
 _NO_AWS_CREDENTIALS = (
@@ -43,11 +53,115 @@ def _text_of(item: str, fields: dict[str, Any] | None, field: str) -> str | None
     return text
 
 
+def _text_fields(items: Iterable[dict[str, Any] | None]) -> list[str]:
+    """The names of the fields that hold text, the longest text first: most likely the passage."""
+    lengths: dict[str, int] = {}
+    for fields in items:
+        for name, value in (fields or {}).items():
+            if isinstance(value, str):
+                lengths[name] = lengths.get(name, 0) + len(value)
+    return sorted(lengths, key=lambda name: (-lengths[name], name))
+
+
 def _note_metric(metric: str, origin: str, progress: Progress) -> None:
     if metric.lower() != "cosine":
         progress(
             f"note: {origin} uses {metric} distance; the benchmark measures cosine similarity "
             "on the normalized vectors"
+        )
+
+
+@contextmanager
+def _s3vectors(
+    origin: str, *, region: str | None, profile: str | None, client: Any, look_up: bool = False
+) -> Iterator[Any]:
+    """An S3 Vectors client, or ``client`` if given. Its errors become a ``SourceError``."""
+    try:
+        from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
+    except ImportError as error:
+        raise SourceError(
+            "the s3vectors extra is not installed: run `uv sync --extra s3vectors`"
+        ) from error
+    try:
+        if client is None:
+            import boto3
+            from botocore.config import Config
+
+            quick = Config(
+                connect_timeout=LOOK_UP_TIMEOUT_S,
+                read_timeout=LOOK_UP_TIMEOUT_S,
+                retries={"total_max_attempts": 2},
+            )
+            session = boto3.session.Session(profile_name=profile, region_name=region)
+            client = session.client("s3vectors", config=quick if look_up else None)
+        yield client
+    except NoCredentialsError as error:
+        raise SourceError(_NO_AWS_CREDENTIALS) from error
+    except (BotoCoreError, ClientError) as error:
+        raise SourceError(f"cannot read {origin}: {error}") from error
+
+
+def list_s3vectors_buckets(
+    *, region: str | None = None, profile: str | None = None, client: Any = None
+) -> list[str]:
+    """The names of the vector buckets in the region. Needs ``s3vectors:ListVectorBuckets``."""
+    with _s3vectors(
+        "the vector buckets", region=region, profile=profile, client=client, look_up=True
+    ) as s3:
+        pages = s3.get_paginator("list_vector_buckets").paginate()
+        return sorted(b["vectorBucketName"] for page in pages for b in page["vectorBuckets"])
+
+
+def list_s3vectors_indexes(
+    *, bucket: str, region: str | None = None, profile: str | None = None, client: Any = None
+) -> list[str]:
+    """The names of the indexes in a vector bucket. Needs ``s3vectors:ListIndexes``."""
+    with _s3vectors(
+        f"s3vectors://{bucket}", region=region, profile=profile, client=client, look_up=True
+    ) as s3:
+        pages = s3.get_paginator("list_indexes").paginate(vectorBucketName=bucket)
+        return sorted(i["indexName"] for page in pages for i in page["indexes"])
+
+
+@dataclass(frozen=True)
+class S3VectorsIndex:
+    """What an S3 Vectors index holds. The service does not tell the number of vectors."""
+
+    name: str
+    dim: int
+    distance: str
+    text_keys: list[str]
+    """Metadata keys that hold text in the first vectors, the longest text first."""
+
+
+def describe_s3vectors_index(
+    *,
+    bucket: str,
+    index: str,
+    region: str | None = None,
+    profile: str | None = None,
+    client: Any = None,
+) -> S3VectorsIndex:
+    """One index, with the metadata keys of its first vectors. Needs the import's permissions."""
+    with _s3vectors(
+        f"s3vectors://{bucket}/{index}",
+        region=region,
+        profile=profile,
+        client=client,
+        look_up=True,
+    ) as s3:
+        info = s3.get_index(vectorBucketName=bucket, indexName=index)["index"]
+        first = s3.list_vectors(
+            vectorBucketName=bucket,
+            indexName=index,
+            returnMetadata=True,
+            maxResults=DESCRIBED_ITEMS,
+        )
+        return S3VectorsIndex(
+            name=index,
+            dim=int(info["dimension"]),
+            distance=str(info["distanceMetric"]),
+            text_keys=_text_fields(vector.get("metadata") for vector in first["vectors"]),
         )
 
 
@@ -77,30 +191,13 @@ def import_s3vectors(
     ``text_key`` no metadata is read.
     """
     origin = f"s3vectors://{bucket}/{index}"
-    try:
-        from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
-    except ImportError as error:
-        raise SourceError(
-            "the s3vectors extra is not installed: run `uv sync --extra s3vectors`"
-        ) from error
-    try:
-        if client is None:
-            import boto3
-
-            session = boto3.session.Session(profile_name=profile, region_name=region)
-            client = session.client("s3vectors")
-        info = client.get_index(vectorBucketName=bucket, indexName=index)["index"]
+    with _s3vectors(origin, region=region, profile=profile, client=client) as s3:
+        info = s3.get_index(vectorBucketName=bucket, indexName=index)["index"]
         dim, metric = int(info["dimension"]), str(info["distanceMetric"])
         if info.get("dataType", "float32") != "float32":
             raise SourceError(f"{origin} stores {info['dataType']} vectors, not float32")
         _note_metric(metric, origin, progress)
-        passages, pages, keys = _read_s3vectors(
-            client, bucket, index, text_key, dim, origin, progress
-        )
-    except NoCredentialsError as error:
-        raise SourceError(_NO_AWS_CREDENTIALS) from error
-    except (BotoCoreError, ClientError) as error:
-        raise SourceError(f"cannot read {origin}: {error}") from error
+        passages, pages, keys = _read_s3vectors(s3, bucket, index, text_key, dim, origin, progress)
     if not passages:
         raise SourceError(f"{origin} holds no vectors")
     if text_key is not None and all(p.text is None for p in passages):
@@ -169,6 +266,139 @@ QDRANT_PAGE = 1000
 """Points per scroll request."""
 
 
+@contextmanager
+def _qdrant(
+    url: str,
+    origin: str,
+    *,
+    api_key: str | None,
+    client: "QdrantClient | None",
+    timeout: int,
+) -> "Iterator[QdrantClient]":
+    """A Qdrant client, or ``client`` if given. Its errors become a one-line ``SourceError``.
+
+    ``api_key`` None reads the ``QDRANT_API_KEY`` environment variable. No message shows the key,
+    not even when the server repeats it. The URL may hold no secret, because the import stores it.
+    """
+    if any(mark in url for mark in "@?#"):
+        raise SourceError(
+            "the Qdrant URL may hold only a host, a port and a path, because the import stores "
+            "it: put the key in QDRANT_API_KEY, not in the URL"
+        )
+    try:
+        from qdrant_client.http.exceptions import ApiException, UnexpectedResponse
+    except ImportError as error:
+        raise SourceError(
+            "the qdrant extra is not installed: run `uv sync --extra qdrant`"
+        ) from error
+    key = api_key or os.environ.get("QDRANT_API_KEY")
+
+    def shown(reason: object) -> str:
+        text = " ".join(str(reason).split())
+        return text.replace(key, "***") if key else text
+
+    try:
+        if client is None:
+            import qdrant_client
+
+            client = qdrant_client.QdrantClient(url=url, api_key=key, timeout=timeout)
+        yield client
+    except UnexpectedResponse as error:
+        if error.status_code in (401, 403):
+            raise SourceError(
+                f"the Qdrant server at {url} refused the request ({error.status_code}): it needs "
+                "an API key that may read the collection (QDRANT_API_KEY)"
+            ) from error
+        try:
+            reason = error.structured()["status"]["error"]
+        except (ValueError, KeyError, TypeError):  # not the server's own JSON: a proxy's page
+            reason = error.reason_phrase
+        raise SourceError(f"cannot read {origin}: {error.status_code} {shown(reason)}") from error
+    except SourceError:
+        raise
+    # The in-memory client raises ValueError for a missing collection, the server ApiException.
+    except (ApiException, ValueError) as error:
+        raise SourceError(f"cannot read {origin}: {shown(error)}") from error
+
+
+def list_qdrant_collections(
+    *, url: str, api_key: str | None = None, client: "QdrantClient | None" = None
+) -> list[str]:
+    """The names of the collections that the key may see."""
+    with _qdrant(url, url, api_key=api_key, client=client, timeout=LOOK_UP_TIMEOUT_S) as qdrant:
+        return sorted(c.name for c in qdrant.get_collections().collections)
+
+
+@dataclass(frozen=True)
+class QdrantVector:
+    """One dense vector that every point of a collection has."""
+
+    name: str | None
+    """None for the unnamed vector."""
+    dim: int
+    distance: str
+    hnsw: SourceHnsw | None
+    """None when the collection builds no HNSW index."""
+
+
+@dataclass(frozen=True)
+class QdrantCollection:
+    """What a Qdrant collection holds."""
+
+    name: str
+    n_points: int | None
+    """The server's own count, which can be approximate."""
+    vectors: list[QdrantVector]
+    """The vectors that can be imported: dense, one per point."""
+    text_fields: list[str]
+    """Payload fields that hold text in the first points, the longest text first."""
+
+
+def describe_qdrant_collection(
+    *,
+    url: str,
+    collection: str,
+    api_key: str | None = None,
+    client: "QdrantClient | None" = None,
+) -> QdrantCollection:
+    """One collection, with the payload field names of its first points."""
+    origin = f"{url}/collections/{collection}"
+    with _qdrant(url, origin, api_key=api_key, client=client, timeout=LOOK_UP_TIMEOUT_S) as qdrant:
+        info = qdrant.get_collection(collection)
+        config = info.config.params.vectors or {}
+        named: dict[str | None, VectorParams] = (
+            {name: params for name, params in config.items()}
+            if isinstance(config, dict)
+            else {None: config}
+        )
+        first, _ = qdrant.scroll(
+            collection, limit=DESCRIBED_ITEMS, with_payload=True, with_vectors=False
+        )
+        return QdrantCollection(
+            name=collection,
+            n_points=info.points_count,
+            vectors=[
+                QdrantVector(
+                    name=name,
+                    dim=int(params.size),
+                    distance=str(params.distance.value),
+                    hnsw=_source_hnsw(info.config.hnsw_config, params),
+                )
+                for name, params in named.items()
+                if params.multivector_config is None
+            ],
+            text_fields=_text_fields(point.payload for point in first),
+        )
+
+
+def _source_hnsw(collection: "HnswConfig", vector: "VectorParams") -> SourceHnsw | None:
+    """The settings of a vector's HNSW index: its own ones, else those of the collection."""
+    own = vector.hnsw_config
+    m = collection.m if own is None or own.m is None else own.m
+    ef = collection.ef_construct if own is None or own.ef_construct is None else own.ef_construct
+    return SourceHnsw(m=m, ef_construction=ef) if m else None  # m 0 turns the graph off
+
+
 def _dense_params(
     config: "VectorsConfig | None", vector_name: str | None, collection: str
 ) -> "VectorParams":
@@ -226,24 +456,12 @@ def import_qdrant(
     ``text_field`` no payload is read.
     """
     origin = f"{url}/collections/{collection}" + (f"#{vector_name}" if vector_name else "")
-    try:
-        from qdrant_client.http.exceptions import ApiException, UnexpectedResponse
-    except ImportError as error:
-        raise SourceError(
-            "the qdrant extra is not installed: run `uv sync --extra qdrant`"
-        ) from error
-    if client is None:
-        import qdrant_client
-
-        client = qdrant_client.QdrantClient(
-            url=url, api_key=os.environ.get("QDRANT_API_KEY"), timeout=60
-        )
-    try:
-        info = client.get_collection(collection)
+    with _qdrant(url, origin, api_key=None, client=client, timeout=60) as qdrant:
+        info = qdrant.get_collection(collection)
         params = _dense_params(info.config.params.vectors, vector_name, collection)
         _note_metric(str(params.distance.value), origin, progress)
         passages, pages = _read_qdrant(
-            client,
+            qdrant,
             collection,
             vector_name,
             text_field,
@@ -253,19 +471,7 @@ def import_qdrant(
             page_size,
         )
         if text_field is not None and passages and all(p.text is None for p in passages):
-            raise SourceError(_no_such_field(client, collection, text_field))
-    except UnexpectedResponse as error:
-        if error.status_code in (401, 403):
-            raise SourceError(
-                f"the Qdrant server at {url} refused the request ({error.status_code}): set "
-                "QDRANT_API_KEY to a key that may read the collection"
-            ) from error
-        raise SourceError(f"cannot read {origin}: {error}") from error
-    except SourceError:
-        raise
-    # The in-memory client raises ValueError for a missing collection, the server ApiException.
-    except (ApiException, ValueError) as error:
-        raise SourceError(f"cannot read {origin}: {error}") from error
+            raise SourceError(_no_such_field(qdrant, collection, text_field))
     if not passages:
         raise SourceError(f"{origin} holds no points")
     # Integer ids first, then UUIDs as text.
@@ -281,6 +487,7 @@ def import_qdrant(
         source=Source(kind="qdrant", origin=origin, public=False),
         text_field=text_field,
         passages=[passages[i] for i in order],
+        source_hnsw=_source_hnsw(info.config.hnsw_config, params),
     )
 
 

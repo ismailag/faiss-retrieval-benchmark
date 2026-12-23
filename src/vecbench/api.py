@@ -61,6 +61,7 @@ from vecbench.store import (
     MANIFEST_FILE,
     NAME_PATTERN,
     Passage,
+    SourceHnsw,
     StoredDatasetError,
     read_manifest,
     source_vector_count,
@@ -399,6 +400,10 @@ class StoredDatasetOut(BaseModel):
         description="The vectors that a search reads: all n_vectors, or a seeded sample above "
         "the search limit."
     )
+    source_hnsw: SourceHnsw | None = Field(
+        description="The build settings of the HNSW index that the source searches with, when it "
+        "tells them (Qdrant)."
+    )
     has_text: bool = Field(description="The text behind its vectors was stored with them.")
     can_ask: bool = Field(
         description="Its vectors are from the server's embedding model, so a question can be "
@@ -650,6 +655,7 @@ def datasets(data_dir: DataDir) -> list[StoredDatasetOut]:
                 n_queries=manifest.n_queries,
                 n_vectors=source_vector_count(manifest),
                 n_searched=searched_count(manifest),
+                source_hnsw=manifest.source_hnsw,
                 has_text=manifest.text is not None,
                 can_ask=playground.takes_questions(manifest),
             )

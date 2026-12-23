@@ -21,7 +21,7 @@ from numpy.typing import NDArray
 from vecbench.files import CHUNK_BYTES, sha256_of
 from vecbench.metrics import recall_at_k
 from vecbench.search import Metric, build_index, make_searcher, prepare
-from vecbench.store import Manifest, Passage, Source, SourceText, write_dataset
+from vecbench.store import Manifest, Passage, Source, SourceHnsw, SourceText, write_dataset
 
 DOWNLOAD_TIMEOUT_S = 60
 """Per read: a stalled connection fails instead of hanging."""
@@ -220,6 +220,7 @@ def write_held_out(
     source: Source,
     text_field: str | None = None,
     passages: Sequence[Passage] = (),
+    source_hnsw: SourceHnsw | None = None,
 ) -> Manifest:
     """Hold out ``n_queries`` of ``vectors`` as queries and write the stored dataset.
 
@@ -247,6 +248,7 @@ def write_held_out(
         query_split="held_out",
         split_seed=seed,
         text=text,
+        source_hnsw=source_hnsw,
     )
 
 

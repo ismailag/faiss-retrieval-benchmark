@@ -900,6 +900,16 @@ export interface components {
             /** Size Bytes */
             size_bytes: number;
         };
+        /**
+         * SourceHnsw
+         * @description The build settings of the HNSW index that the source searches the vectors with.
+         */
+        SourceHnsw: {
+            /** Ef Construction */
+            ef_construction: number;
+            /** M */
+            m: number;
+        };
         /** StoredDataset */
         StoredDataset: {
             /**
@@ -951,6 +961,8 @@ export interface components {
             n_vectors: number;
             /** Name */
             name: string;
+            /** @description The build settings of the HNSW index that the source searches with, when it tells them (Qdrant). */
+            source_hnsw: components["schemas"]["SourceHnsw"] | null;
         };
         /** StoredHnswSettings */
         StoredHnswSettings: {

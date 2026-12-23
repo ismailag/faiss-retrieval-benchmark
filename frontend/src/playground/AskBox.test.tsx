@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { StoredDataset } from "../api";
 import { AskBox, type AskState } from "./AskBox";
 
-const DOCS: StoredDataset = { name: "docs-bge", dim: 1_024, n_base: 900, n_queries: 100, n_vectors: 1_000, n_searched: 1_000, has_text: true, can_ask: true };
+const DOCS: StoredDataset = { name: "docs-bge", dim: 1_024, n_base: 900, n_queries: 100, n_vectors: 1_000, n_searched: 1_000, source_hnsw: null, has_text: true, can_ask: true };
 const OTHER_MODEL: StoredDataset = { ...DOCS, name: "docs", dim: 384, can_ask: false };
-const NO_TEXT: StoredDataset = { ...DOCS, name: "glove", dim: 100, has_text: false, can_ask: false };
+const NO_TEXT: StoredDataset = { ...DOCS, name: "glove", dim: 100, source_hnsw: null, has_text: false, can_ask: false };
 const COMMON = { dataset: DOCS, askable: ["docs-bge"], onAsk: () => {}, onSwitch: () => {} };
 
 const box = (asked: string | null, state: AskState) =>
