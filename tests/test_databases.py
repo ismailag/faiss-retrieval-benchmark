@@ -737,3 +737,15 @@ def test_s3vectors_look_up_reports_a_denied_request() -> None:
 
     with stub, pytest.raises(SourceError, match="AccessDeniedException"):
         list_s3vectors_buckets(client=client)
+
+
+def test_a_qdrant_client_that_cannot_start_is_a_source_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(**_: Any) -> None:
+        raise PermissionError(13, "Permission denied", "ca.pem")
+
+    monkeypatch.setattr("qdrant_client.QdrantClient", broken)
+
+    with pytest.raises(SourceError, match="Permission denied"):
+        list_qdrant_collections(url=QDRANT_URL)

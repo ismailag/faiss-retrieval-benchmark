@@ -4,8 +4,9 @@ Handlers are plain ``def`` functions, so FastAPI runs the CPU-bound FAISS work i
 pool instead of on the event loop. A search on synthetic points builds its own indexes from a
 seed. A search on a stored dataset in the data folder (``vecbench data import``) uses the indexes
 that ``vecbench.retrieval`` keeps in memory; they do not change after they are built, so
-concurrent requests can share them. The API reads stored datasets and never writes them.
-There is no authentication: this is a local, single-user demo, served on 127.0.0.1 by default.
+concurrent requests can share them. The routes in this module only read. Those that change the
+data folder are in ``vecbench.data_api``, with their own rules on who may use them.
+There is no authentication: this is a local, single-user tool, served on 127.0.0.1 by default.
 
 Model names: a whole response body ends in ``Response``, an object inside a body (a list
 item or a nested field) ends in ``Out``, and request bodies and parameters have neither.
@@ -13,6 +14,8 @@ item or a nested field) ends in ``Out``, and request bodies and parameters have 
 
 import base64
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
@@ -26,9 +29,10 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
-from vecbench import playground
+from vecbench import data_api, playground
 from vecbench.advice import DEFAULT_TARGET_RECALL, Advice, advice_path, advise
 from vecbench.embed import EmbeddingError
+from vecbench.jobs import JobRunner
 from vecbench.metrics import Summary
 from vecbench.playground import (
     DEFAULTS,
@@ -927,13 +931,24 @@ def benchmark(name: str, results_dir: ResultsDir) -> BenchmarkResult:
         ) from error
 
 
-def create_app(*, results_dir: Path, data_dir: Path, web_dir: Path | None = None) -> FastAPI:
+@asynccontextmanager
+async def _stop_jobs_at_the_end(app: FastAPI) -> AsyncIterator[None]:
+    yield
+    app.state.jobs.close()
+
+
+def create_app(
+    *, results_dir: Path, data_dir: Path, web_dir: Path | None = None, local: bool = False
+) -> FastAPI:
     """Build the API. Every request that runs FAISS uses ``REQUEST_FAISS_THREADS`` OpenMP threads.
 
     Only the published results (``vecbench.results.PUBLICATIONS``) in ``results_dir`` are
     served; a request names one by its preset and never names a file. The playground reads the
     stored datasets in ``data_dir``; a request names one by its dataset name, which cannot
     name a path.
+
+    ``local`` says that only this computer can reach the server. Without it, the routes that look
+    at a source, start a job or change the data folder refuse every request.
 
     When ``web_dir`` holds a built frontend (``index.html``), it is served at ``/`` after the
     API routes, so ``/api/...`` always reaches the API.
@@ -946,10 +961,14 @@ def create_app(*, results_dir: Path, data_dir: Path, web_dir: Path | None = None
             "on synthetic data or on stored datasets, and benchmark results."
         ),
         exception_handlers={RequestValidationError: _validation_error},
+        lifespan=_stop_jobs_at_the_end,
     )
     app.state.results_dir = results_dir
     app.state.data_dir = data_dir
+    app.state.local = local
+    app.state.jobs = JobRunner()
     app.include_router(router)
+    app.include_router(data_api.router)
     if web_dir is not None and (web_dir / "index.html").is_file():
         app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")
     return app

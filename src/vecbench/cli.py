@@ -4,6 +4,7 @@ import argparse
 import ipaddress
 import json
 import math
+import signal
 import sys
 import time
 from collections.abc import Sequence
@@ -418,14 +419,17 @@ def _serve(args: argparse.Namespace) -> int:
             "(build it with `npm run build` in frontend/)",
             file=sys.stderr,
         )
-    if not _is_loopback(args.host):
+    local = _is_loopback(args.host)
+    if not local:
         print(
             f"warning: the API has no authentication; listening on {args.host} exposes it to "
-            "that network",
+            "that network, so it can only be read: connecting and importing data are off",
             file=sys.stderr,
         )
-    app = create_app(results_dir=args.results_dir, data_dir=args.data_dir, web_dir=args.web)
-    if _is_loopback(args.host):
+    app = create_app(
+        results_dir=args.results_dir, data_dir=args.data_dir, web_dir=args.web, local=local
+    )
+    if local:
         # A web page can point its own name at 127.0.0.1 (DNS rebinding) and then read this API,
         # which may hold private text. Its requests still carry that name.
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*LOCAL_HOST_NAMES, args.host])
@@ -628,7 +632,7 @@ def _add_serve_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPar
         "--data-dir",
         type=Path,
         default=DEFAULT_DATA_ROOT,
-        help="stored datasets the playground may use (read only)",
+        help="folder of stored datasets: read by the playground, written by its imports",
     )
     serve.add_argument("--web", type=Path, default=DEFAULT_WEB, help="built frontend folder")
     serve.set_defaults(handler=_serve)
@@ -727,4 +731,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # The server runs its jobs this way (``vecbench.jobs``) and stops them with SIGTERM. End then
+    # as after Ctrl+C, so that a half-written dataset is removed.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     sys.exit(main())

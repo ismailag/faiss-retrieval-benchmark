@@ -266,6 +266,15 @@ QDRANT_PAGE = 1000
 """Points per scroll request."""
 
 
+def check_qdrant_url(url: str) -> None:
+    """Refuse a URL that can hold a user name, a password or a key: the import stores the URL."""
+    if any(mark in url for mark in "@?#"):
+        raise SourceError(
+            "the Qdrant URL may hold only a host, a port and a path, because the import stores "
+            "it: put the key in QDRANT_API_KEY, not in the URL"
+        )
+
+
 @contextmanager
 def _qdrant(
     url: str,
@@ -278,13 +287,9 @@ def _qdrant(
     """A Qdrant client, or ``client`` if given. Its errors become a one-line ``SourceError``.
 
     ``api_key`` None reads the ``QDRANT_API_KEY`` environment variable. No message shows the key,
-    not even when the server repeats it. The URL may hold no secret, because the import stores it.
+    not even when the server repeats it.
     """
-    if any(mark in url for mark in "@?#"):
-        raise SourceError(
-            "the Qdrant URL may hold only a host, a port and a path, because the import stores "
-            "it: put the key in QDRANT_API_KEY, not in the URL"
-        )
+    check_qdrant_url(url)
     try:
         from qdrant_client.http.exceptions import ApiException, UnexpectedResponse
     except ImportError as error:
@@ -317,7 +322,8 @@ def _qdrant(
     except SourceError:
         raise
     # The in-memory client raises ValueError for a missing collection, the server ApiException.
-    except (ApiException, ValueError) as error:
+    # OSError: the client cannot start, for example because it cannot read the certificates.
+    except (ApiException, ValueError, OSError) as error:
         raise SourceError(f"cannot read {origin}: {shown(error)}") from error
 
 

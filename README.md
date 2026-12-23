@@ -282,7 +282,8 @@ flowchart LR
         retrieval["retrieval.py<br/>indexes over a whole<br/>stored dataset"]
         playground["playground.py<br/>exact vs HNSW or IVF,<br/>2-D/3-D or t-SNE map"]
         projection["projection.py, projection_quality.py,<br/>projection_bench.py<br/>t-SNE, UMAP, PCA maps, map quality"]
-        api["api.py<br/>FastAPI"]
+        api["api.py, data_api.py<br/>FastAPI"]
+        jobs["jobs.py<br/>one vecbench command<br/>at a time"]
         cli["cli.py<br/>vecbench command"]
         datasets --> bench & playground
         sources --> store --> bench
@@ -296,6 +297,9 @@ flowchart LR
         search --> retrieval --> playground
         projection --> playground
         playground --> api
+        databases --> api
+        jobs --> api
+        jobs -- "starts" --> cli
         cli --> bench & report & advice & sources & databases & embed & api & projection
     end
     data[("data/<br/>stored datasets, git-ignored")]
@@ -310,11 +314,11 @@ flowchart LR
     api -- "/api + built web app" --> web
 ```
 
-The benchmarks run only from the command line, in their own process, and are the only writers of the result files; the API and the report only read them. `vecbench advise` runs the same benchmark and keeps its result next to the data, in `data/.advice/`. A benchmark never reads the network: a public dataset is downloaded and checked once by `vecbench data import`, and every run checks the stored files against their SHA-256. A playground request on synthetic points builds its own indexes from a seed, so such requests share nothing. Between requests the API keeps the embedding model, loaded with the first question, the exact index and the last 2 fast indexes of the stored dataset in use, the SHA-256 of each stored dataset's files, recomputed when a file's device, inode, modification time or size changes, and up to 4 fitted t-SNE maps with the neighborhoods measured on them, each keyed by its dataset's SHA-256, sample and map dimension. It reads stored datasets and never writes them. The frontend's request and response types are generated from the API's OpenAPI schema, and CI fails if they drift apart.
+The benchmarks run only as a command, in their own process, and are the only writers of the result files; the API and the report only read them. `vecbench advise` runs the same benchmark and keeps its result next to the data, in `data/.advice/`. The server can start two of these commands for the web app, an import and `vecbench advise`: one at a time, each in its own process, which gives its memory back at the end and can be stopped. A benchmark never reads the network: a public dataset is downloaded and checked once by `vecbench data import`, and every run checks the stored files against their SHA-256. A playground request on synthetic points builds its own indexes from a seed, so such requests share nothing. Between requests the API keeps the embedding model, loaded with the first question, the exact index and the last 2 fast indexes of the stored dataset in use, the SHA-256 of each stored dataset's files, recomputed when a file's device, inode, modification time or size changes, and up to 4 fitted t-SNE maps with the neighborhoods measured on them, each keyed by its dataset's SHA-256, sample and map dimension. A stored dataset is never changed, only written once. The frontend's request and response types are generated from the API's OpenAPI schema, and CI fails if they drift apart.
 
 ## API
 
-`uv run vecbench serve` starts the API on `http://127.0.0.1:8000` (FastAPI's interactive docs at `/docs` load Swagger UI from a public CDN). It is a local, single-user demo: there is no authentication, and it listens on localhost unless you pass `--host`.
+`uv run vecbench serve` starts the API on `http://127.0.0.1:8000` (FastAPI's interactive docs at `/docs` load Swagger UI from a public CDN). It is a local, single-user demo: there is no authentication, and it listens on localhost unless you pass `--host`. The endpoints that look at a source, or start or stop a job, work only while it listens on this computer, and refuse a request that another website's page sends. A key in such a request goes to the job through its environment; it is never written to disk, logged or returned.
 
 | Endpoint | Purpose |
 |---|---|
@@ -327,6 +331,10 @@ The benchmarks run only from the command line, in their own process, and are the
 | `GET /api/playground/stored/{name}/preservation` | For the same map (same parameters): how many of every vector's k nearest neighbors are also among its k nearest dots, for every k up to 200 (less than half of a smaller sample), the mean recall at each k, and each dot's 15 nearest dots; the two tables are base64 bytes |
 | `GET /api/playground/stored/{name}/neighborhood` | One sampled vector (`row`) on the same map: its nearest vectors and its nearest dots, each with its rank in the other space and its cosine similarity |
 | `POST /api/playground/stored/{name}/search` | From a spot picked on the map (`query`, map coordinates; the server builds its full vector from the dots nearest to it) or from a typed `question` (the server embeds it with BGE-M3; `embed_ms` is the time it took), exactly one of them. It searches all vectors of the dataset (`n_searched`: up to 100,000), in their full dimension with cosine similarity: exact (`IndexFlatIP`) and HNSW or IVF, same response as `POST /api/playground/search`, ids are dataset rows, scores are cosine similarities, and `positions` gives the place of every result on the map, also of one without a dot; IVF cell centers are on the map; `map_recall` is the share of the exact top k that are among the k dots nearest the spot, or null when the map does not draw every searched vector; `passages` holds the text of every result when the dataset has text |
+| `POST /api/sources/qdrant/inspect` | What a Qdrant server (`url`, `api_key`) holds: its collections, or for one `collection` the number of points, the vectors with their HNSW settings, and the names of the payload fields with text |
+| `POST /api/sources/s3vectors/inspect` | The same for Amazon S3 Vectors (`region`, `profile`): the vector buckets, the indexes of one `bucket`, or for one `index` its dimension and the metadata keys with text |
+| `POST /api/jobs` | Starts an import (`import_qdrant`, `import_s3vectors`) or the index advice (`advise`) as a `vecbench` command and answers at once; 409 while another job runs |
+| `GET`, `DELETE /api/jobs/{id}` | How far a job is, then its summary or why it failed; `DELETE` stops it, and a stopped import leaves nothing behind |
 | `GET /api/playground/stored/{name}/advice` | The last `vecbench advise` run on this dataset: the best fast index at `target_recall` (default 0.95) and the best index overall, with their reasons; 404 before the first run |
 | `GET /api/benchmarks` | The published results (GloVe-100, synthetic) and whether each is available |
 | `GET /api/benchmarks/{name}` | One published result, validated; only published names are served |
@@ -408,7 +416,9 @@ src/vecbench/
   projection.py t-SNE, UMAP and PCA maps behind one interface
   projection_quality.py neighborhood recall, trustworthiness and continuity of a map, and the recall of each vector
   projection_bench.py the projection benchmark: presets, runner, result file
-  api.py        FastAPI app: playground and benchmark endpoints
+  api.py        FastAPI app: playground and benchmark endpoints, which only read
+  data_api.py   endpoints that look at a source, start and stop a job
+  jobs.py       long work for the web app: one vecbench command at a time, in its own process
   cli.py        vecbench bench | advise | report | serve | openapi | data import | data embed | projection bench | projection report
 frontend/       React + TypeScript web app (Vite, ECharts, three.js); src/api-schema.gen.ts is generated
 stubs/          type declarations for h5py, boto3, botocore, onnxruntime, openTSNE and umap-learn, whose own are missing or incomplete

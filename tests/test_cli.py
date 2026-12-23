@@ -275,6 +275,20 @@ def test_serve_warns_when_it_listens_beyond_this_machine(
     assert ("no authentication" in capsys.readouterr().err) == warned
 
 
+@pytest.mark.parametrize(("host", "status"), [("127.0.0.1", 404), ("0.0.0.0", 403)])
+def test_serve_changes_data_only_for_this_machine(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, host: str, status: int
+) -> None:
+    apps: list[Any] = []
+    monkeypatch.setattr("vecbench.cli.uvicorn.run", lambda app, **kwargs: apps.append(app))
+
+    assert main(["serve", "--host", host, "--data-dir", str(tmp_path)]) == 0
+    client = TestClient(apps[0], base_url="http://127.0.0.1:8000")
+
+    # 404: allowed, but there is no such job.
+    assert client.get("/api/jobs/absent").status_code == status
+
+
 def test_bench_rejects_unknown_preset(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as exit_info:
         main(["bench", "--preset", "huge", "--out", str(tmp_path / "x.json")])
