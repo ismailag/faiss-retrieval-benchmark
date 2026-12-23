@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Params } from "./Controls";
-import { approxLabel, approxRequest, loadingMessage, mapQuery, method } from "./Playground";
+import { approxLabel, approxRequest, loadingMessage, mapQuery, method, queryPoint, searchFrom } from "./Playground";
 
 const PARAMS: Params = {
   approx: "hnsw",
@@ -59,6 +59,33 @@ describe("stored-dataset query", () => {
 
   it("is empty while the map has no dots", () => {
     expect(mapQuery(null, "glove:2", [])).toEqual([]);
+  });
+});
+
+describe("typed question", () => {
+  const dots = [
+    [4, 5],
+    [1, 0],
+  ];
+
+  it("replaces the spot in the request, never both", () => {
+    expect(searchFrom({ question: "Who?" }, "glove:2", dots)).toEqual({ question: "Who?" });
+    expect(searchFrom({ map: "glove:2", spot: [0.3, -7] }, "glove:2", dots)).toEqual({ query: [0.3, -7] });
+    expect(searchFrom(null, "glove:2", dots)).toEqual({ query: [4, 5] });
+  });
+
+  it("stays the same on every map, unlike a spot", () => {
+    expect(searchFrom({ question: "Who?" }, "glove:3", [[1, 2, 3]])).toEqual({ question: "Who?" });
+  });
+
+  it("is drawn where the server's answer puts it", () => {
+    expect(queryPoint({ question: "Who?" }, [2, 2], dots)).toEqual([2, 2]);
+    // No answer on this map yet: the first dot, dimmed as a result that is still loading.
+    expect(queryPoint({ question: "Who?" }, undefined, dots)).toEqual([4, 5]);
+  });
+
+  it("leaves a picked spot where the user put it, whatever was answered before", () => {
+    expect(queryPoint({ query: [0.3, -7] }, [2, 2], dots)).toEqual([0.3, -7]);
   });
 });
 

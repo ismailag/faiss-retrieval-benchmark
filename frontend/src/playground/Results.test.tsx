@@ -19,6 +19,8 @@ const HNSW: SearchResponse = {
   map_recall: null,
   empty_slots: 0,
   ivf: null,
+  embed_ms: null,
+  passages: null,
   timing_us: { exact: timing, approx: timing, repeats: 25 },
 };
 
@@ -63,6 +65,15 @@ describe("MetricsBar", () => {
     expect(shown).toContain("empty slots 2");
     expect(shown).toContain("IVF distances computed 4 exact search: 5");
     expect(shown).toContain("every cell center (2) plus every point in the 1 scanned cells");
+  });
+});
+
+describe("the time to embed a question", () => {
+  it("is shown next to the search times, and only for a question", () => {
+    const asked = text(renderToStaticMarkup(<MetricsBar result={{ ...HNSW, embed_ms: 45.67 }} loading={false} />));
+    expect(asked).toContain("Question to vector (BGE-M3) 45.7 ms");
+    const clicked = text(renderToStaticMarkup(<MetricsBar result={HNSW} loading={false} />));
+    expect(clicked).not.toContain("Question to vector");
   });
 });
 

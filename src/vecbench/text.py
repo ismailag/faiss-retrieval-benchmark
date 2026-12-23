@@ -1,6 +1,8 @@
-"""Words and numbers shared by the charts and the README block of a benchmark result."""
+"""Words and numbers shared by the charts, the README block and the advice of a benchmark result."""
 
-from vecbench.results import BenchmarkResult, SearchCase
+from collections.abc import Callable
+
+from vecbench.results import BenchmarkResult, Measured, SearchCase
 
 TIMES = "\N{MULTIPLICATION SIGN}"
 DASH = "\N{EN DASH}"
@@ -23,3 +25,24 @@ def search_setting_label(case: SearchCase) -> str:
 def format_seconds(value: float) -> str:
     """Three decimals below one second, one decimal from one second on."""
     return f"{value:.3f}" if value < 1 else f"{value:.1f}"
+
+
+def num(value: float) -> str:
+    return f"{value:.1f}" if value < 100 else f"{value:,.0f}"
+
+
+def ranged(m: Measured, fmt: Callable[[float], str] = num) -> str:
+    return f"{fmt(m.median)} ({fmt(m.min)}{DASH}{fmt(m.max)})"
+
+
+def ratio(r: float) -> str:
+    return f"{r:.1f}{TIMES}" if r < 10 else f"{r:,.0f}{TIMES}"
+
+
+def versus(value: Measured, other: Measured) -> str:
+    """How ``value`` compares with ``other``; overlapping run-to-run ranges are no difference."""
+    if value.overlaps(other):
+        return "no measurable difference: the run-to-run ranges overlap"
+    if value.median < other.median:
+        return f"{ratio(other.median / value.median)} lower; the ranges do not overlap"
+    return f"{ratio(value.median / other.median)} higher; the ranges do not overlap"

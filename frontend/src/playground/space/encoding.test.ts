@@ -39,6 +39,8 @@ const RESULT: SearchResponse = {
     searched_cells: [0],
     points_compared: 6,
   },
+  embed_ms: null,
+  passages: null,
   timing_us: {
     exact: { median: 1, min: 1, max: 1 },
     approx: { median: 1, min: 1, max: 1 },

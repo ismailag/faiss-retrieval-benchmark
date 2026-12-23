@@ -90,6 +90,8 @@ export interface MapInfo {
   /** Sampled vectors the quality is measured over. */
   qualityQueries: number;
   quality: readonly { k: number; recall: number; trustworthiness: number; continuity: number }[];
+  /** The query is a typed question, not a spot on the map. */
+  asked?: boolean;
 }
 
 const count = (n: number) => n.toLocaleString("en-US");
@@ -154,11 +156,14 @@ export function mapStats(map: MapInfo, clicked?: { k: number; mapRecall: number 
 /** Under the numbers for a stored dataset: what the map is, and what the search and query are. */
 export function mapNote(map: MapInfo): string {
   const dim = map.datasetDim;
+  const query = map.asked
+    ? "The query is your question's own vector; the map shows only about where it lies."
+    : "The query is the average of the vectors of the 5 dots nearest to it, nearer dots counting " +
+      "more: a guess at what lies there. The search from it is exact.";
   return (
     `A t-SNE map of the ${dim}-D vectors: near on the map often means near in ${dim}-D, but not ` +
     `always, and the axes have no units. The search runs in all ${dim} dimensions with cosine ` +
-    `similarity. The query is the average of the vectors of the 5 dots nearest to it, nearer ` +
-    "dots counting more: a guess at what lies there. The search from it is exact."
+    `similarity. ${query}`
   );
 }
 

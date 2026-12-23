@@ -2,7 +2,7 @@ import type { SearchResponse } from "../api";
 
 const micro = (v: number) => (v < 100 ? v.toFixed(1) : v.toFixed(0));
 
-const INDEX = {
+export const INDEX = {
   hnsw: { name: "HNSW", faiss: "IndexHNSWFlat" },
   ivf: { name: "IVF", faiss: "IndexIVFFlat" },
 } as const;
@@ -71,6 +71,13 @@ export function MetricsBar({ result, loading }: { result: SearchResponse; loadin
           {micro(approx.min)}–{micro(approx.max)} µs
         </div>
       </div>
+      {result.embed_ms !== null && (
+        <div className="metric">
+          <div className="label">Question to vector (BGE-M3)</div>
+          <div className="value">{result.embed_ms.toFixed(1)} ms</div>
+          <div className="range">measured once</div>
+        </div>
+      )}
       <p className="note" style={{ flexBasis: "100%", margin: 0 }}>
         Latency: one query on the server, median and min–max of {repeats} alternating repeats.
         {cosine

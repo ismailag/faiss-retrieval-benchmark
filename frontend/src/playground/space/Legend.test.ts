@@ -23,6 +23,13 @@ describe("t-SNE map note", () => {
     expect(note).toContain("The search from it is exact.");
   });
 
+  it("does not call a typed question a guess", () => {
+    const note = mapNote({ ...MAP, asked: true });
+    expect(note).toContain("your question's own vector");
+    expect(note).not.toContain("a guess");
+    expect(note.length).toBeLessThan(400);
+  });
+
   it("keeps the numbers out of the text", () => {
     const note = mapNote(MAP);
     expect(note).not.toContain("1,183,514");

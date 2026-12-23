@@ -23,7 +23,7 @@ Vectors are always L2-normalized before indexing; similarity is the inner produc
 
 `vecbench data import` also stores vectors from a local file, an Amazon S3 Vectors index or a Qdrant collection, and `vecbench bench --dataset NAME` runs any preset's sweeps on them. These sources have no query set, so a seeded random sample of their vectors is held out as queries and removed from the base; the manifest records the seed. Vectors are sorted by key or point id before the split, so the same content gives the same stored dataset. The services are read once; their own search is never timed. A result names only the dataset and the kind of source. A Qdrant import can keep each point's text (`--text-field`) in a separate file with its own SHA-256; the benchmark never reads it.
 
-`vecbench data embed` makes a new stored dataset from the text of another one with BGE-M3 (int8 ONNX, pinned by SHA-256; the vector of the first token, scaled to unit length; texts cut at 512 tokens). It keeps the split into base and held-out queries, so the held-out queries are passages, not questions. The manifest records the model, the SHA-256 of its file and how many texts were cut.
+`vecbench data embed` makes a new stored dataset from the text of another one with BGE-M3 (int8 ONNX, pinned by SHA-256; the vector of the first token, scaled to unit length; texts cut at 512 tokens). It keeps the split into base and held-out queries, so the held-out queries are passages, not questions. A question typed in the playground is embedded the same way, with no instruction in front of it. The manifest records the model, the SHA-256 of its file and how many texts were cut.
 
 ### Synthetic clusters (`full` preset)
 
@@ -104,6 +104,15 @@ Each result stores what it ran on (`dataset`: description, source, size, and for
 - **Tail percentiles.** p99 over 1,000 queries rests on the slowest 10 queries of each run.
 - **Memory.** Size is the serialized index, not process memory (RSS); allocator overhead and Python objects are not included.
 - **Single-threaded search.** Throughput is measured on one thread. Multi-threaded batch search scales differently for the two index types and is not part of the published run.
+
+## Index advice
+
+`vecbench advise --dataset NAME` runs the protocol above (5 alternating runs, one build thread, single-query latency on one thread, k = 10) on every vector of a stored dataset, and reads the advice from the result. It is not published: it describes one dataset on one machine.
+
+- **Sweep** ([`bench.sweep_for`](../src/vecbench/bench.py)): HNSW with the four builds of the published presets (`M` 16 and 32, `efConstruction` 40 and 200) and `efSearch` 10 to 512. IVF with L and L / 4 cells, where L is the largest power of 2 that is at most 4·√n and leaves 39 vectors per cell (n vectors), and `nprobe` in powers of 2 up to L / 4. For the published sizes this gives the published cells.
+- **Best fast index** ([`advice.advise`](../src/vecbench/advice.py)): of all HNSW and IVF cases whose median recall@10 reaches the target, the one with the lowest median p50 latency. Cases whose p50 range over the runs overlaps with its range are not measurably slower; among all of these the smallest index wins, then the shortest median build time.
+- **Best overall**: exact search if its median p50 is at most 10 ms, if no fast index reaches the target, or if the best fast index is not measurably faster. Else the best fast index. The 10 ms limit is a choice, not a measurement: making a question's vector with BGE-M3 on the same CPU takes about 45 ms, so a faster search would not change what a user notices.
+- **Limits**: a setting outside the sweep can be better. The queries are the dataset's own, for an import without a query set vectors held out from it, so for text they are passages, not questions. The recall is a mean over the queries: single queries fall below it, most of all queries with no close vector, such as a question the texts do not answer. With few queries, a recall close to the target can fall on either side of it.
 
 ## Projection benchmark (the playground's map)
 

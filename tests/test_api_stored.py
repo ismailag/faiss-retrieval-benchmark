@@ -58,8 +58,8 @@ def test_datasets_lists_stored_datasets_without_their_origin(stored_client: Test
 
     assert response.status_code == 200
     assert response.json() == [
-        {"name": "glove-like", "dim": 12, "n_base": 1_500, "n_queries": 30},
-        {"name": "mine", "dim": 12, "n_base": 1_500, "n_queries": 30},
+        {"name": "glove-like", "dim": 12, "n_base": 1_500, "n_queries": 30, "can_ask": False},
+        {"name": "mine", "dim": 12, "n_base": 1_500, "n_queries": 30, "can_ask": False},
     ]
     assert "private-host" not in response.text
 
@@ -261,13 +261,51 @@ def test_neighborhood_of_a_vector_without_text(tmp_path: Path) -> None:
     assert body["passage"] == {"id": "point-7", "text": None}
 
 
-def test_changed_text_is_a_server_error(tmp_path: Path) -> None:
+def _weak_search(n_points: int) -> dict[str, Any]:
+    """A search whose two result lists differ: IVF scans 1 of 2 cells and k is large."""
+    return {
+        "dataset": {**VIEW, "n_points": n_points},
+        "query": [0.0, 0.0],
+        "k": 50,
+        "ivf": {"nlist": 2, "nprobe": 1},
+    }
+
+
+def test_search_gives_the_text_of_every_result(tmp_path: Path) -> None:
+    client = _text_client(tmp_path)
+    ids = sample_dataset(
+        tmp_path / "data", "docs", n_base=100, n_queries=0, seed=VIEW["seed"]
+    ).base_ids.tolist()
+
+    body = client.post("/api/playground/stored/docs/search", json=_weak_search(100)).json()
+
+    rows = sorted({*body["exact"]["ids"], *body["approx"]["ids"]})
+    assert body["missed_ids"], "the search must miss, or the exact ids alone would do"
+    assert [p["row"] for p in body["passages"]] == rows
+    for passage in body["passages"]:
+        stored = ids[passage["row"]]
+        text = None if stored == 7 else f"text {stored}\n\n  of <b> {'x' * 500}"
+        assert (passage["id"], passage["text"]) == (f"point-{stored}", text)
+
+
+def test_search_of_a_dataset_without_text_has_no_passages(stored_client: TestClient) -> None:
+    response = stored_client.post("/api/playground/stored/mine/search", json=SEARCH)
+
+    assert response.status_code == 200
+    assert response.json()["passages"] is None
+
+
+@pytest.mark.parametrize("action", ["neighborhood", "search"])
+def test_changed_text_is_a_server_error(tmp_path: Path, action: str) -> None:
     client = _text_client(tmp_path)
     (tmp_path / "data" / "docs" / "text.jsonl").write_text("{}\n")
 
-    response = client.get(
-        "/api/playground/stored/docs/neighborhood", params={**VIEW, "n_points": 100, "row": 0}
-    )
+    if action == "search":
+        response = client.post("/api/playground/stored/docs/search", json=_weak_search(100))
+    else:
+        response = client.get(
+            "/api/playground/stored/docs/neighborhood", params={**VIEW, "n_points": 100, "row": 0}
+        )
 
     assert response.status_code == 500
     assert "import it again" in response.json()["detail"]

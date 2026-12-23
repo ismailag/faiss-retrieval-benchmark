@@ -16,14 +16,16 @@ Vectors of 64 or 100 dimensions do not fit into 2 or 3 without loss, so the map 
 of each vector's nearest neighbors among its nearest dots, and reports that share: near on the
 map is a hint, not the search. The user clicks any spot on the map; the query is a full vector
 built from the dots around that spot (``query_vector_at``), so it is a guess at what lies there,
-and the search from it is exact.
+and the search from it is exact. On a dataset whose text was embedded here (``vecbench data
+embed``), the user can also type a question: the same model embeds it, so its vector is no guess,
+and the map only shows about where it lies.
 """
 
 import dataclasses
 import functools
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -32,6 +34,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from vecbench.datasets import SyntheticVectors, make_dataset
+from vecbench.embed import BGE_M3, MODELS_FOLDER, load_embedder
 from vecbench.metrics import Summary, summarize
 from vecbench.projection import FittedMap, TsneProjection
 from vecbench.projection_quality import (
@@ -44,6 +47,7 @@ from vecbench.projection_quality import (
     preservation,
 )
 from vecbench.search import (
+    MIN_POINTS_PER_CELL,
     HnswParams,
     IvfParams,
     Metric,
@@ -54,12 +58,17 @@ from vecbench.search import (
     make_searcher,
     prepare,
 )
-from vecbench.store import Passage, StoredSample, read_passages, sample_dataset
+from vecbench.store import (
+    Manifest,
+    Passage,
+    StoredSample,
+    read_manifest,
+    read_passages,
+    sample_dataset,
+)
 
 TIMING_REPEATS = 25
 DIMENSIONS = (2, 3)
-MIN_POINTS_PER_CELL = 39
-"""FAISS k-means asks for at least this many training points per IVF cell."""
 TSNE_PERPLEXITY = 30
 """t-SNE's neighborhood size (openTSNE's default). t-SNE weighs about three times as many
 neighbors of each vector, so a map needs more vectors than ``3 * TSNE_PERPLEXITY``."""
@@ -242,8 +251,8 @@ class IvfCells:
 class Comparison:
     metric: Metric
     query: tuple[float, ...]
-    """The query on the view: itself for synthetic data, the clicked spot on the map for a stored
-    dataset."""
+    """The query on the view: itself for synthetic data; for a stored dataset the clicked spot on
+    the map, or the place where the map puts a question."""
     exact: Neighbors
     approx: Neighbors
     """Only the filled result slots: IVF returns fewer than k when the scanned cells hold
@@ -261,7 +270,11 @@ class Comparison:
     """Set for IVF only."""
     map_recall: float | None
     """Stored datasets only: the share of the exact neighbors among the k dots drawn nearest the
-    clicked spot (``projection_quality.map_recall``). Synthetic points are their own view."""
+    query (``projection_quality.map_recall``). Synthetic points are their own view."""
+    embed_ms: float | None
+    """Questions only: the time the model took to turn the question into its vector, once."""
+    passages: dict[int, Passage] | None
+    """Stored datasets with text only: the text of every vector in either result list."""
     exact_us: Summary
     approx_us: Summary
     repeats: int
@@ -350,12 +363,17 @@ def stored_neighbourhood(spec: StoredPlayground, row: int) -> StoredNeighbourhoo
     sha256 = _sample(spec).manifest.sha256
     stored = _tsne_map(spec, sha256)
     near = neighbourhood(stored.base, stored.view.points, _map_preservation(spec, sha256), row)
-    rows = sorted({row, *near.space_ids.tolist(), *near.map_ids.tolist()})
+    rows = {row, *near.space_ids.tolist(), *near.map_ids.tolist()}
+    return StoredNeighbourhood(near=near, passages=_passages(spec, stored, rows))
+
+
+def _passages(
+    spec: StoredPlayground, stored: _StoredMap, rows: Iterable[int]
+) -> dict[int, Passage] | None:
+    """The text of each of these sampled vectors, by row; None if the dataset has no text."""
+    rows = sorted(rows)
     passages = read_passages(spec.root, spec.name, stored.sample.base_ids[rows].tolist())
-    return StoredNeighbourhood(
-        near=near,
-        passages=None if passages is None else dict(zip(rows, passages, strict=True)),
-    )
+    return None if passages is None else dict(zip(rows, passages, strict=True))
 
 
 @functools.lru_cache(maxsize=MAP_CACHE_SIZE)
@@ -386,40 +404,87 @@ def query_vector_at(
     return prepare((weights @ np.asarray(vectors, dtype=np.float64)[near])[None, :], Metric.COSINE)
 
 
+def takes_questions(manifest: Manifest) -> bool:
+    """Whether a stored dataset holds vectors of the model that embeds the questions."""
+    return manifest.embedding is not None and manifest.embedding.sha256 == BGE_M3.model.sha256
+
+
+def _question_vector(spec: StoredPlayground, question: str) -> tuple[Vectors, float]:
+    """The question's vector as one normalized row, and the milliseconds the model took."""
+    if not takes_questions(read_manifest(spec.root, spec.name)):
+        raise ValueError(
+            f"the vectors of {spec.name!r} are not from {BGE_M3.name}, so a question cannot be "
+            f"compared with them: make new ones with `vecbench data embed --from {spec.name}`"
+        )
+    embedder = load_embedder(spec.root / MODELS_FOLDER, BGE_M3)
+    start = time.perf_counter()
+    vector = embedder.embed([question]).vectors
+    embed_ms = (time.perf_counter() - start) * 1_000
+    return prepare(vector, Metric.COSINE), embed_ms
+
+
+def _place(stored: _StoredMap, vectors: NDArray[np.float32]) -> list[tuple[float, ...]]:
+    """Where the fitted map draws new vectors."""
+    with stored.lock:
+        placed = stored.fitted.transform(vectors)
+    return [tuple(float(v) for v in point) for point in placed]
+
+
 def compare_stored(
     spec: StoredPlayground,
-    query: Sequence[float],
+    query: Sequence[float] | str,
     *,
     k: int,
     approx: HnswSearch | IvfSearch,
 ) -> Comparison:
-    """Search from a clicked spot on a stored dataset's map over the sampled base vectors.
+    """Search a stored dataset's sampled base vectors from a spot on its map or for a question.
 
-    The query vector is built for ``query``, the spot on the map (``query_vector_at``). Exact
-    and approximate search run in the vectors' full dimension with cosine similarity. The query
-    is returned as clicked, and the IVF cell centers at their places on the map.
+    A spot (map coordinates) gets a vector built from the dots around it (``query_vector_at``)
+    and is returned as clicked. A question (a string) gets its own vector from the embedding
+    model and is returned where the map puts that vector. Exact and approximate search run in
+    the vectors' full dimension with cosine similarity; the IVF cell centers are returned at
+    their places on the map.
     """
+    if isinstance(query, str):
+        # Before the map, which can take a minute: a question may be impossible here.
+        point, embed_ms = _question_vector(spec, query)
+        stored = _stored_map(spec)
+        (spot,) = _place(stored, point)
+        result = _compare_on_map(spec, stored, point, spot, k=k, approx=approx)
+        return dataclasses.replace(result, embed_ms=embed_ms)
     if len(query) != spec.dim:
         raise ValueError(f"the query has {len(query)} coordinates; the map has {spec.dim}")
     stored = _stored_map(spec)
+    point = query_vector_at(stored.view.points, stored.base, query)
+    return _compare_on_map(spec, stored, point, query, k=k, approx=approx)
+
+
+def _compare_on_map(
+    spec: StoredPlayground,
+    stored: _StoredMap,
+    point: Vectors,
+    spot: Sequence[float],
+    *,
+    k: int,
+    approx: HnswSearch | IvfSearch,
+) -> Comparison:
+    """Search for ``point``, which the map draws at ``spot``."""
     base = stored.base
     if isinstance(approx, IvfSearch) and approx.params.nlist * MIN_POINTS_PER_CELL > len(base):
         raise ValueError(
             f"nlist {approx.params.nlist} needs at least {MIN_POINTS_PER_CELL} points per cell; "
             f"the sample has {len(base)} points"
         )
-    point = query_vector_at(stored.view.points, base, query)
-    result = _compare(base, point, Metric.COSINE, k=k, approx=approx, on_view=query)
+    result = _compare(base, point, Metric.COSINE, k=k, approx=approx, on_view=spot)
     result = dataclasses.replace(
-        result, map_recall=map_recall(result.exact.ids, stored.view.points, query)
+        result,
+        map_recall=map_recall(result.exact.ids, stored.view.points, spot),
+        passages=_passages(spec, stored, {*result.exact.ids, *result.approx.ids}),
     )
     if result.cells is None:
         return result
-    with stored.lock:
-        centroids = stored.fitted.transform(np.array(result.cells.centroids, dtype=np.float32))
-    cells = dataclasses.replace(
-        result.cells, centroids=[tuple(float(v) for v in c) for c in centroids]
-    )
+    centroids = _place(stored, np.array(result.cells.centroids, dtype=np.float32))
+    cells = dataclasses.replace(result.cells, centroids=centroids)
     return dataclasses.replace(result, cells=cells)
 
 
@@ -497,6 +562,8 @@ def _compare(
         if isinstance(approx, IvfSearch)
         else None,
         map_recall=None,
+        embed_ms=None,
+        passages=None,
         exact_us=exact_us,
         approx_us=approx_us,
         repeats=TIMING_REPEATS,

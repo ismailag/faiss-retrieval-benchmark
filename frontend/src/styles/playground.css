@@ -195,3 +195,201 @@
 .controls[data-projection] {
   grid-template-columns: minmax(150px, 0.4fr) minmax(0, 2fr);
 }
+
+/* --- the question field ---------------------------------------------------------------- */
+
+.ask label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.ask-row {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.ask input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 14px var(--font);
+}
+
+.ask input::placeholder {
+  color: var(--ink-3);
+}
+
+.ask button {
+  padding: 0 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.ask button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.ask button:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.ask p {
+  margin: 0;
+}
+
+.ask .ask-warning {
+  margin-bottom: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--approx-only);
+}
+
+.ask a {
+  color: var(--accent);
+}
+
+/* --- the index advisor --------------------------------------------------------------------- */
+
+.advice header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.advice-target {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.advice-answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 14px 32px;
+  margin: 12px 0;
+}
+
+.advice-answers button {
+  margin-top: 8px;
+  padding: 6px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.advice-answers button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.advice-answers button:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.advice-name {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.advice .note {
+  margin: 0;
+}
+
+/* --- the texts behind a search ----------------------------------------------------------- */
+
+.miss-sentence {
+  margin: 4px 0 14px;
+  font-size: 16px;
+}
+
+.miss-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 16px 32px;
+}
+
+.advice-answers h4,
+.miss-lists h4 {
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.texts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.texts li {
+  border-top: 1px solid var(--line);
+  border-left: 2px solid transparent;
+}
+
+.texts li[data-kind="lost"] {
+  border-left-color: var(--missed);
+  background: color-mix(in srgb, var(--missed) 7%, transparent);
+}
+
+.texts li[data-kind="approx-only"] {
+  border-left-color: var(--approx-only);
+  background: color-mix(in srgb, var(--approx-only) 6%, transparent);
+}
+
+.texts summary {
+  display: grid;
+  grid-template-columns: 22px 92px 36px minmax(0, 1fr);
+  gap: 0 8px;
+  align-items: baseline;
+  padding: 7px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.texts-rank,
+.texts-score {
+  font: 11.5px var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink-2);
+}
+
+.texts-body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.texts details[open] .texts-body {
+  display: block;
+  white-space: pre-wrap;
+}
+
+.miss-cost > .note {
+  margin: 12px 0 0;
+}
+
+@media (max-width: 760px) {
+  .texts summary {
+    grid-template-columns: 22px 92px 1fr;
+  }
+
+  .texts-body {
+    grid-column: 1 / -1;
+  }
+}
