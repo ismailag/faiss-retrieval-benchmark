@@ -347,16 +347,17 @@ def _data_embed(args: argparse.Namespace) -> int:
 def _add_stored_dataset_args(parser: argparse.ArgumentParser, *, npy_only: bool) -> None:
     """The arguments of every import that writes a stored dataset with held-out queries.
 
-    With ``npy_only`` the split options default to None, so the importer can tell an option
-    that was given from its default and refuse it for a file with its own queries.
+    With ``npy_only`` the seed defaults to None, like the query count always does, so the
+    importer can tell an option that was given from its default and refuse it for a file with
+    its own queries.
     """
     only = ".npy only: " if npy_only else ""
     parser.add_argument("--name", required=True, help="name of the stored dataset")
     parser.add_argument(
         "--n-queries",
         type=int,
-        default=None if npy_only else DEFAULT_HELD_OUT_QUERIES,
-        help=f"{only}vectors to hold out as queries (default {DEFAULT_HELD_OUT_QUERIES:,})",
+        help=f"{only}vectors to hold out as queries (default {DEFAULT_HELD_OUT_QUERIES:,}, "
+        "at most a fifth of the vectors)",
     )
     parser.add_argument(
         "--seed",

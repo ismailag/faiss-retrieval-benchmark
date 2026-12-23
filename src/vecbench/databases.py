@@ -15,7 +15,6 @@ import numpy as np
 from numpy.typing import NDArray
 
 from vecbench.sources import (
-    DEFAULT_HELD_OUT_QUERIES,
     DEFAULT_SPLIT_SEED,
     Progress,
     SourceError,
@@ -61,7 +60,7 @@ def import_s3vectors(
     text_key: str | None = None,
     root: Path,
     name: str,
-    n_queries: int = DEFAULT_HELD_OUT_QUERIES,
+    n_queries: int | None = None,
     seed: int = DEFAULT_SPLIT_SEED,
     progress: Progress = lambda _: None,
     client: Any = None,
@@ -207,7 +206,7 @@ def import_qdrant(
     text_field: str | None = None,
     root: Path,
     name: str,
-    n_queries: int = DEFAULT_HELD_OUT_QUERIES,
+    n_queries: int | None = None,
     seed: int = DEFAULT_SPLIT_SEED,
     progress: Progress = lambda _: None,
     client: "QdrantClient | None" = None,

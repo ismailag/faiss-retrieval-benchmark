@@ -325,13 +325,14 @@ def _import_q(client: Any, root: Path, **changes: Any) -> Any:
 
 
 def test_qdrant_holds_out_the_default_sample_without_split_options(tmp_path: Path) -> None:
-    client = _qdrant(_rows(1_020), list(range(1_020)))
+    client = _qdrant(_rows(40), list(range(40)))
 
     manifest = import_qdrant(
         url=QDRANT_URL, collection="docs", vector_name=None, root=tmp_path, name="q", client=client
     )
 
-    assert (manifest.n_queries, manifest.split_seed) == (1_000, 0)
+    # A fifth: 1,000 queries would be more vectors than this small collection has.
+    assert (manifest.n_base, manifest.n_queries, manifest.split_seed) == (32, 8, 0)
 
 
 def test_qdrant_reads_every_page_and_orders_points_by_id(tmp_path: Path) -> None:
