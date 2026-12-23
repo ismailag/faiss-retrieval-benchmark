@@ -6,6 +6,8 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [react()],
   server: {
-    proxy: { "/api": "http://127.0.0.1:8000" },
+    // The API starts imports only for its own page: it compares the page's origin with the host
+    // the request names, so the proxy must not change that host.
+    proxy: { "/api": { target: "http://127.0.0.1:8000", changeOrigin: false } },
   },
 });

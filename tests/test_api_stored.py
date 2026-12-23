@@ -21,7 +21,7 @@ from vecbench.playground import (
     stored_view,
 )
 from vecbench.search import HnswParams
-from vecbench.store import Passage, Source, SourceText, read_manifest, write_dataset
+from vecbench.store import Passage, Source, SourceHnsw, SourceText, read_manifest, write_dataset
 
 PRIVATE = Source(kind="qdrant", origin="http://private-host:6333/collections/secret", public=False)
 PUBLIC = Source(
@@ -43,7 +43,8 @@ def data_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
         vectors = make_dataset(
             n_base=1_500, n_queries=30, dim=12, n_clusters=8, spread=0.6, seed=seed
         )
-        write_dataset(root, name, vectors.base, vectors.queries, source=source)
+        hnsw = SourceHnsw(m=24, ef_construction=128) if name == "mine" else None
+        write_dataset(root, name, vectors.base, vectors.queries, source=source, source_hnsw=hnsw)
     (root / ".downloads").mkdir()
     (root / "not-a-dataset").mkdir()
     return root
@@ -60,9 +61,10 @@ def test_datasets_lists_stored_datasets_without_their_origin(stored_client: Test
     assert response.status_code == 200
     # The queries came with the source, so they are not among the vectors to find.
     sizes = {"dim": 12, "n_base": 1_500, "n_queries": 30, "n_vectors": 1_500, "n_searched": 1_500}
+    no_text = {"has_text": False, "can_ask": False}
     assert response.json() == [
-        {**sizes, "name": "glove-like", "has_text": False, "can_ask": False},
-        {**sizes, "name": "mine", "has_text": False, "can_ask": False},
+        {**sizes, "name": "glove-like", "source_hnsw": None, **no_text},
+        {**sizes, "name": "mine", "source_hnsw": {"m": 24, "ef_construction": 128}, **no_text},
     ]
     assert "private-host" not in response.text
 

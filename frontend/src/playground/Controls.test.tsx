@@ -57,7 +57,7 @@ const stored = (name: string, n_searched: number): StoredDataset => ({
   n_queries: 10,
   n_vectors: n_searched,
   n_searched,
-  has_text: true,
+  source_hnsw: null, has_text: true,
   can_ask: true,
 });
 
@@ -69,6 +69,13 @@ describe("paramsFor", () => {
     const next = paramsFor(glove, undefined, { ...synthetic, dim: 2, seed: 9, k: 20 }, CONFIG);
     expect(next).toMatchObject({ m: 16, ef_construction: 100, ef_search: 100, nlist: 64, nprobe: 8 });
     expect(next).toMatchObject({ dim: 2, seed: 9, k: 20, n_points: 3_000 });
+  });
+
+  it("starts on the settings of the user's own database, within the limits", () => {
+    const own = { ...glove, source_hnsw: { m: 24, ef_construction: 128 } };
+    expect(paramsFor(own, undefined, synthetic, CONFIG)).toMatchObject({ m: 24, ef_construction: 128, ef_search: 100 });
+    const high = { ...glove, source_hnsw: { m: 100, ef_construction: 4_000 } };
+    expect(paramsFor(high, undefined, synthetic, CONFIG)).toMatchObject({ m: 32, ef_construction: 200 });
   });
 
   it("goes back to the weak graph for synthetic data", () => {
@@ -105,7 +112,7 @@ function controls(source: string | null, projection = false, approx: "hnsw" | "i
       minPointsPerCell={39}
       dimensions={[2, 3]}
       onChange={() => {}}
-      datasets={[{ name: "glove", dim: 100, n_base: 4_600, n_queries: 200, n_vectors: 4_800, n_searched: 4_800, has_text: false, can_ask: false }]}
+      datasets={[{ name: "glove", dim: 100, n_base: 4_600, n_queries: 200, n_vectors: 4_800, n_searched: 4_800, source_hnsw: null, has_text: false, can_ask: false }]}
       source={source}
       onSource={() => {}}
       projection={projection}
@@ -149,7 +156,7 @@ describe("rebuild button", () => {
 });
 
 describe("searchedVectors", () => {
-  const big = { name: "big", dim: 8, n_base: 149_000, n_queries: 1_000, n_vectors: 150_000, has_text: true, can_ask: false };
+  const big = { name: "big", dim: 8, n_base: 149_000, n_queries: 1_000, n_vectors: 150_000, source_hnsw: null, has_text: true, can_ask: false };
 
   it("says all only when the search reads all", () => {
     expect(searchedVectors({ ...big, n_searched: 150_000 })).toBe("all 150,000 vectors");

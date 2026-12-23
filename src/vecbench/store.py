@@ -97,6 +97,15 @@ class StoredEmbedding(BaseModel):
     """Texts longer than the model reads: their vectors stand for their start only."""
 
 
+class SourceHnsw(BaseModel):
+    """The build settings of the HNSW index that the source searches the vectors with."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    m: int = Field(ge=1)
+    ef_construction: int = Field(ge=1)
+
+
 class Manifest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -123,6 +132,8 @@ class Manifest(BaseModel):
     """Set when the import kept the text behind each vector."""
     embedding: StoredEmbedding | None = None
     """Set when ``vecbench data embed`` made the vectors; None when a source provided them."""
+    source_hnsw: SourceHnsw | None = None
+    """Set when the source has an HNSW index and tells its settings (Qdrant)."""
     created_at: datetime
 
     @model_validator(mode="after")
@@ -248,6 +259,7 @@ def write_dataset(
     ground_truth_agreement: float | None = None,
     text: SourceText | None = None,
     embedding: StoredEmbedding | None = None,
+    source_hnsw: SourceHnsw | None = None,
 ) -> Manifest:
     """Validate the vectors and write them as the stored dataset ``name`` under ``root``.
 
@@ -293,6 +305,7 @@ def write_dataset(
                 else _write_text(tmp / TEXT_FILE, text.field, passages)
             ),
             embedding=embedding,
+            source_hnsw=source_hnsw,
             created_at=datetime.now(UTC),
         )
         (tmp / MANIFEST_FILE).write_text(manifest.model_dump_json(indent=2) + "\n")
@@ -301,6 +314,22 @@ def write_dataset(
         shutil.rmtree(tmp, ignore_errors=True)
         raise
     return manifest
+
+
+def remove_dataset(root: Path, name: str) -> None:
+    """Delete a stored dataset. The folder disappears at once: it is moved away, then deleted.
+
+    A dataset with an unreadable manifest can be removed too. Raises ``FileNotFoundError`` for a
+    folder without a manifest: it is not a stored dataset. A link is removed, not its target.
+    """
+    _check_name(name)
+    if not (root / name / MANIFEST_FILE).is_file():
+        raise FileNotFoundError(f"no stored dataset {name!r} in {root}")
+    tmp = Path(tempfile.mkdtemp(prefix=f".{name}.", suffix=".tmp", dir=root))
+    try:
+        os.rename(root / name, tmp / name)
+    finally:
+        shutil.rmtree(tmp)
 
 
 def read_manifest(root: Path, name: str) -> Manifest:

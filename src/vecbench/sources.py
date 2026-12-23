@@ -21,7 +21,7 @@ from numpy.typing import NDArray
 from vecbench.files import CHUNK_BYTES, sha256_of
 from vecbench.metrics import recall_at_k
 from vecbench.search import Metric, build_index, make_searcher, prepare
-from vecbench.store import Manifest, Passage, Source, SourceText, write_dataset
+from vecbench.store import Manifest, Passage, Source, SourceHnsw, SourceText, write_dataset
 
 DOWNLOAD_TIMEOUT_S = 60
 """Per read: a stalled connection fails instead of hanging."""
@@ -30,7 +30,8 @@ GROUND_TRUTH_K = 10
 MIN_GROUND_TRUTH_AGREEMENT = 0.99
 """Exact search and the published neighbors may differ only on near-equal scores."""
 DEFAULT_HELD_OUT_QUERIES = 1_000
-"""Vectors held out as queries when a source has no query set of its own."""
+"""Vectors held out as queries when a source has no query set of its own: at most a fifth of
+them, so that a small source keeps most of its vectors as the base."""
 DEFAULT_SPLIT_SEED = 0
 
 _REPORT_EVERY = 50 << 20
@@ -214,16 +215,20 @@ def write_held_out(
     *,
     root: Path,
     name: str,
-    n_queries: int,
+    n_queries: int | None,
     seed: int,
     source: Source,
     text_field: str | None = None,
     passages: Sequence[Passage] = (),
+    source_hnsw: SourceHnsw | None = None,
 ) -> Manifest:
     """Hold out ``n_queries`` of ``vectors`` as queries and write the stored dataset.
 
+    ``n_queries`` None holds out ``DEFAULT_HELD_OUT_QUERIES``, or a fifth of a smaller source.
     With ``text_field``, ``passages[i]`` is the text behind ``vectors[i]`` and stays with it.
     """
+    if n_queries is None:
+        n_queries = max(1, min(DEFAULT_HELD_OUT_QUERIES, len(vectors) // 5))
     base, queries = held_out_split(vectors, n_queries, seed=seed)
     text = None
     if text_field is not None:
@@ -243,6 +248,7 @@ def write_held_out(
         query_split="held_out",
         split_seed=seed,
         text=text,
+        source_hnsw=source_hnsw,
     )
 
 
@@ -300,11 +306,11 @@ def import_file(
     """Import a local file as the stored dataset ``name`` under ``root``.
 
     ``.npy``: one 2-D array of vectors, loaded without pickle support; ``n_queries`` rows
-    (default ``DEFAULT_HELD_OUT_QUERIES``) are held out as queries with ``seed`` (default
-    ``DEFAULT_SPLIT_SEED``). ``.hdf5`` or ``.h5``: the ann-benchmarks layout, with its own
-    query split, so ``n_queries`` and ``seed`` must be left out; it gets the same check against
-    its published neighbors as a public download. The path stays in the local manifest only;
-    results never name it.
+    (default ``DEFAULT_HELD_OUT_QUERIES``, at most a fifth) are held out as queries with
+    ``seed`` (default ``DEFAULT_SPLIT_SEED``). ``.hdf5`` or ``.h5``: the ann-benchmarks layout,
+    with its own query split, so ``n_queries`` and ``seed`` must be left out; it gets the same
+    check against its published neighbors as a public download. The path stays in the local
+    manifest only; results never name it.
     """
     source = Source(kind="file", origin=str(path), public=False)
     suffix = path.suffix.lower()
@@ -314,7 +320,7 @@ def import_file(
             np.load(path, allow_pickle=False),
             root=root,
             name=name,
-            n_queries=DEFAULT_HELD_OUT_QUERIES if n_queries is None else n_queries,
+            n_queries=n_queries,
             seed=DEFAULT_SPLIT_SEED if seed is None else seed,
             source=source,
         )

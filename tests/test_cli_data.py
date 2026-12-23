@@ -143,12 +143,17 @@ def test_data_import_s3vectors_through_the_cli(
         index,
     )
     vectors = [
-        {"key": f"k{i:02d}", "data": {"float32": list(map(float, r))}} for i, r in enumerate(rows)
+        {
+            "key": f"k{i:02d}",
+            "data": {"float32": list(map(float, r))},
+            "metadata": {"chunk": f"text {i}"},
+        }
+        for i, r in enumerate(rows)
     ]
     stub.add_response(
         "list_vectors",
         {"vectors": vectors},
-        {**index, "returnData": True, "returnMetadata": False, "maxResults": 1000},
+        {**index, "returnData": True, "returnMetadata": True, "maxResults": 1000},
     )
     monkeypatch.setattr(
         "vecbench.cli.import_s3vectors", lambda **kwargs: import_s3vectors(**kwargs, client=client)
@@ -159,6 +164,7 @@ def test_data_import_s3vectors_through_the_cli(
             [
                 *("data", "import", "s3vectors", "--bucket", "my-bucket", "--index", "my-index"),
                 *("--region", "eu-west-1", "--name", "from-s3", "--n-queries", "5"),
+                *("--text-key", "chunk"),
                 *("--data-dir", str(tmp_path)),
             ]
         )
@@ -166,6 +172,7 @@ def test_data_import_s3vectors_through_the_cli(
     assert code == 0
     out = capsys.readouterr().out
     assert "imported from-s3: 25 base vectors, 5 queries, 4-d (queries held out with seed 0)" in out
+    assert "text kept from the field 'chunk' (0 vectors have none)" in out
     assert (
         load_dataset(tmp_path, "from-s3").manifest.source.origin == "s3vectors://my-bucket/my-index"
     )

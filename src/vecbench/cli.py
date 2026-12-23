@@ -4,6 +4,7 @@ import argparse
 import ipaddress
 import json
 import math
+import signal
 import sys
 import time
 from collections.abc import Sequence
@@ -288,6 +289,8 @@ def _import_s3vectors(args: argparse.Namespace) -> int:
             bucket=args.bucket,
             index=args.index,
             region=args.region,
+            profile=args.profile,
+            text_key=args.text_key,
             root=args.data_dir,
             name=args.name,
             n_queries=args.n_queries,
@@ -345,16 +348,17 @@ def _data_embed(args: argparse.Namespace) -> int:
 def _add_stored_dataset_args(parser: argparse.ArgumentParser, *, npy_only: bool) -> None:
     """The arguments of every import that writes a stored dataset with held-out queries.
 
-    With ``npy_only`` the split options default to None, so the importer can tell an option
-    that was given from its default and refuse it for a file with its own queries.
+    With ``npy_only`` the seed defaults to None, like the query count always does, so the
+    importer can tell an option that was given from its default and refuse it for a file with
+    its own queries.
     """
     only = ".npy only: " if npy_only else ""
     parser.add_argument("--name", required=True, help="name of the stored dataset")
     parser.add_argument(
         "--n-queries",
         type=int,
-        default=None if npy_only else DEFAULT_HELD_OUT_QUERIES,
-        help=f"{only}vectors to hold out as queries (default {DEFAULT_HELD_OUT_QUERIES:,})",
+        help=f"{only}vectors to hold out as queries (default {DEFAULT_HELD_OUT_QUERIES:,}, "
+        "at most a fifth of the vectors)",
     )
     parser.add_argument(
         "--seed",
@@ -415,14 +419,17 @@ def _serve(args: argparse.Namespace) -> int:
             "(build it with `npm run build` in frontend/)",
             file=sys.stderr,
         )
-    if not _is_loopback(args.host):
+    local = _is_loopback(args.host)
+    if not local:
         print(
             f"warning: the API has no authentication; listening on {args.host} exposes it to "
-            "that network",
+            "that network, so it can only be read: connecting and importing data are off",
             file=sys.stderr,
         )
-    app = create_app(results_dir=args.results_dir, data_dir=args.data_dir, web_dir=args.web)
-    if _is_loopback(args.host):
+    app = create_app(
+        results_dir=args.results_dir, data_dir=args.data_dir, web_dir=args.web, local=local
+    )
+    if local:
         # A web page can point its own name at 127.0.0.1 (DNS rebinding) and then read this API,
         # which may hold private text. Its requests still carry that name.
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*LOCAL_HOST_NAMES, args.host])
@@ -625,7 +632,7 @@ def _add_serve_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPar
         "--data-dir",
         type=Path,
         default=DEFAULT_DATA_ROOT,
-        help="stored datasets the playground may use (read only)",
+        help="folder of stored datasets: read by the playground, written by its imports",
     )
     serve.add_argument("--web", type=Path, default=DEFAULT_WEB, help="built frontend folder")
     serve.set_defaults(handler=_serve)
@@ -658,6 +665,12 @@ def _add_data_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPars
     s3.add_argument("--bucket", required=True, help="vector bucket name")
     s3.add_argument("--index", required=True, help="vector index name")
     s3.add_argument("--region", help="AWS region (default: from your AWS configuration)")
+    s3.add_argument("--profile", help="AWS profile to use (default: from your AWS configuration)")
+    s3.add_argument(
+        "--text-key",
+        help="metadata key that holds each vector's text: also keep that text and the vector's "
+        "key in the stored dataset (default: no metadata is read)",
+    )
     _add_stored_dataset_args(s3, npy_only=False)
     s3.set_defaults(handler=_import_s3vectors)
     qdrant = sources.add_parser(
@@ -718,4 +731,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # The server runs its jobs this way (``vecbench.jobs``) and stops them with SIGTERM. End then
+    # as after Ctrl+C, so that a half-written dataset is removed.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     sys.exit(main())

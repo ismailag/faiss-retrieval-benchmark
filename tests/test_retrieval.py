@@ -1,5 +1,6 @@
 """Search over every vector of a stored dataset, and the indexes kept in memory."""
 
+import os
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -149,7 +150,12 @@ def test_an_open_dataset_is_read_once_until_another_is_opened(tmp_path: Path) ->
 def test_changed_files_are_refused_even_when_open(tmp_path: Path) -> None:
     everything = write(tmp_path)
     open_dataset(tmp_path, "mine")
-    np.save(tmp_path / "mine" / "queries.npy", everything[:N_QUERIES])
+    queries = tmp_path / "mine" / "queries.npy"
+    later = queries.stat().st_mtime_ns + 1_000_000_000
+    np.save(queries, everything[:N_QUERIES])
+    # The file clock ticks every few milliseconds, so a write right after the import can carry the
+    # same time. A real change comes later.
+    os.utime(queries, ns=(later, later))
 
     with pytest.raises(StoredDatasetError, match="import it again"):
         open_dataset(tmp_path, "mine")

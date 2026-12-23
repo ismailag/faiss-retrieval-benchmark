@@ -1,0 +1,385 @@
+"""HTTP routes that change the data folder: look at a source, import, measure, remove.
+
+They start programs, open connections to the hosts a request names, and write files, while the API
+has no login. So they work only when the server listens on this computer, and only for the page
+that the server itself serves: another website that the user visits must not reach them.
+
+An API key comes with a request, goes to the source or to the job's process, and is then gone: it
+is never written, logged or sent back.
+"""
+
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated, Any, Literal, Self
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, model_validator
+
+from vecbench.advice import advice_path
+from vecbench.databases import (
+    check_qdrant_url,
+    describe_qdrant_collection,
+    describe_s3vectors_index,
+    list_qdrant_collections,
+    list_s3vectors_buckets,
+    list_s3vectors_indexes,
+)
+from vecbench.jobs import Job, JobKind, JobRunner, JobRunningError, JobStatus
+from vecbench.retrieval import close_dataset
+from vecbench.sources import SourceError
+from vecbench.store import (
+    NAME_PATTERN,
+    SourceHnsw,
+    check_new_dataset,
+    read_manifest,
+    remove_dataset,
+)
+
+
+def only_own_page(request: Request) -> None:
+    """Refuse a request unless this server's own page, or a program on this computer, sent it.
+
+    A browser names the page that sent a request in ``Origin`` and ``Sec-Fetch-Site``, and a page
+    cannot change them. A program such as curl sends neither. ``vecbench serve`` checks the host
+    name as well, so a page cannot pretend by pointing its own name at this computer.
+    """
+    if not request.app.state.local:
+        raise HTTPException(
+            403,
+            "connecting, importing, measuring and removing work only when the server listens on "
+            "this computer (`vecbench serve` without --host)",
+        )
+    origin = request.headers.get("origin")
+    own = f"{request.url.scheme}://{request.headers.get('host')}"
+    site = request.headers.get("sec-fetch-site", "same-origin")
+    if origin not in (None, own) or site not in ("same-origin", "none"):
+        raise HTTPException(403, "only this server's own page may use this")
+
+
+class DataErrorResponse(BaseModel):
+    detail: str
+
+
+Responses = dict[int | str, dict[str, Any]]
+
+
+router = APIRouter(
+    dependencies=[Depends(only_own_page)],
+    responses={
+        403: {
+            "model": DataErrorResponse,
+            "description": "The server listens on a network, or another website sent the request.",
+        }
+    },
+)
+
+
+def _data_dir(request: Request) -> Path:
+    path: Path = request.app.state.data_dir
+    return path
+
+
+def _jobs(request: Request) -> JobRunner:
+    jobs: JobRunner = request.app.state.jobs
+    return jobs
+
+
+DataDir = Annotated[Path, Depends(_data_dir)]
+Jobs = Annotated[JobRunner, Depends(_jobs)]
+
+
+def _qdrant_url(url: str) -> str:
+    check_qdrant_url(url)
+    return url
+
+
+Text = Annotated[str, Field(min_length=1, max_length=1_024)]
+QdrantUrl = Annotated[Text, AfterValidator(_qdrant_url)]
+DatasetName = Annotated[str, Field(pattern=f"^{NAME_PATTERN.pattern}$")]
+
+
+class QdrantSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: QdrantUrl
+    api_key: SecretStr | None = Field(
+        default=None, description="Default: the server's QDRANT_API_KEY environment variable."
+    )
+    collection: Text | None = Field(
+        default=None, description="Describe this collection; without it, list the collections."
+    )
+
+    def key(self) -> str | None:
+        return None if self.api_key is None else self.api_key.get_secret_value()
+
+
+class QdrantVectorOut(BaseModel):
+    name: str | None = Field(description="Null for the collection's unnamed vector.")
+    dim: int
+    distance: str
+    hnsw: SourceHnsw | None
+
+
+class QdrantCollectionOut(BaseModel):
+    name: str
+    n_points: int | None = Field(description="The server's count, which can be approximate.")
+    vectors: list[QdrantVectorOut] = Field(description="The vectors that can be imported.")
+    text_fields: list[str] = Field(
+        description="Payload fields that hold text in the first points, the longest text first."
+    )
+
+
+class QdrantSourceResponse(BaseModel):
+    """``collections`` for a request without a collection, else ``collection``."""
+
+    collections: list[str] | None
+    collection: QdrantCollectionOut | None
+
+
+class S3VectorsSource(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    region: Text | None = Field(default=None, description="Default: from the AWS configuration.")
+    profile: Text | None = Field(default=None, description="Default: from the AWS configuration.")
+    bucket: Text | None = Field(
+        default=None, description="List the indexes of this bucket; without it, list the buckets."
+    )
+    index: Text | None = Field(default=None, description="Describe this index of the bucket.")
+
+    @model_validator(mode="after")
+    def _index_has_a_bucket(self) -> Self:
+        if self.index is not None and self.bucket is None:
+            raise ValueError("an index needs its bucket")
+        return self
+
+
+class S3VectorsIndexOut(BaseModel):
+    name: str
+    dim: int
+    distance: str
+    text_keys: list[str] = Field(
+        description="Metadata keys that hold text in the first vectors, the longest text first."
+    )
+
+
+class S3VectorsSourceResponse(BaseModel):
+    """One of the three: what the request asked for."""
+
+    buckets: list[str] | None = None
+    indexes: list[str] | None = None
+    index: S3VectorsIndexOut | None = None
+
+
+class QdrantImport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["import_qdrant"]
+    name: DatasetName = Field(description="Name of the new stored dataset.")
+    url: QdrantUrl
+    api_key: SecretStr | None = None
+    collection: Text
+    vector_name: Text | None = None
+    text_field: Text | None = Field(
+        default=None, description="Keep the text in this payload field with the vectors."
+    )
+
+    def options(self) -> dict[str, str | None]:
+        return {
+            "--url": self.url,
+            "--collection": self.collection,
+            "--vector-name": self.vector_name,
+            "--text-field": self.text_field,
+        }
+
+
+class S3VectorsImport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["import_s3vectors"]
+    name: DatasetName = Field(description="Name of the new stored dataset.")
+    bucket: Text
+    index: Text
+    region: Text | None = None
+    profile: Text | None = None
+    text_key: Text | None = Field(
+        default=None, description="Keep the text in this metadata key with the vectors."
+    )
+
+    def options(self) -> dict[str, str | None]:
+        return {
+            "--bucket": self.bucket,
+            "--index": self.index,
+            "--region": self.region,
+            "--profile": self.profile,
+            "--text-key": self.text_key,
+        }
+
+
+class AdviseJob(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["advise"]
+    dataset: DatasetName = Field(description="The stored dataset to measure.")
+
+
+NewJob = Annotated[QdrantImport | S3VectorsImport | AdviseJob, Body(discriminator="kind")]
+
+
+class JobResponse(BaseModel):
+    id: str
+    kind: JobKind
+    dataset: str = Field(description="The stored dataset that the job writes or measures.")
+    status: JobStatus
+    message: str = Field(
+        description="The last progress while the job runs; then its summary, or why it failed."
+    )
+    started_at: datetime
+    finished_at: datetime | None
+
+    @classmethod
+    def of(cls, job: Job) -> Self:
+        return cls(
+            id=job.id,
+            kind=job.kind,
+            dataset=job.dataset,
+            status=job.status,
+            message=job.message,
+            started_at=job.started_at,
+            finished_at=job.finished_at,
+        )
+
+
+UNREADABLE: Responses = {
+    502: {"model": DataErrorResponse, "description": "The source cannot be read, and why."}
+}
+NO_JOB: Responses = {404: {"model": DataErrorResponse, "description": "No job has this id."}}
+
+
+@router.post("/api/sources/qdrant/inspect", responses=UNREADABLE)
+def inspect_qdrant(source: QdrantSource) -> QdrantSourceResponse:
+    """The collections of a Qdrant server, or what one collection holds. Never a text."""
+    try:
+        if source.collection is None:
+            names = list_qdrant_collections(url=source.url, api_key=source.key())
+            return QdrantSourceResponse(collections=names, collection=None)
+        found = describe_qdrant_collection(
+            url=source.url, collection=source.collection, api_key=source.key()
+        )
+    except SourceError as error:
+        raise HTTPException(502, str(error)) from error
+    return QdrantSourceResponse(
+        collections=None,
+        collection=QdrantCollectionOut(
+            name=found.name,
+            n_points=found.n_points,
+            vectors=[
+                QdrantVectorOut(name=v.name, dim=v.dim, distance=v.distance, hnsw=v.hnsw)
+                for v in found.vectors
+            ],
+            text_fields=found.text_fields,
+        ),
+    )
+
+
+@router.post("/api/sources/s3vectors/inspect", responses=UNREADABLE)
+def inspect_s3vectors(source: S3VectorsSource) -> S3VectorsSourceResponse:
+    """The vector buckets, the indexes of one bucket, or what one index holds. Never a text."""
+    region, profile = source.region, source.profile
+    try:
+        if source.bucket is None:
+            return S3VectorsSourceResponse(
+                buckets=list_s3vectors_buckets(region=region, profile=profile)
+            )
+        if source.index is None:
+            return S3VectorsSourceResponse(
+                indexes=list_s3vectors_indexes(region=region, profile=profile, bucket=source.bucket)
+            )
+        found = describe_s3vectors_index(
+            region=region, profile=profile, bucket=source.bucket, index=source.index
+        )
+    except SourceError as error:
+        raise HTTPException(502, str(error)) from error
+    return S3VectorsSourceResponse(
+        index=S3VectorsIndexOut(
+            name=found.name, dim=found.dim, distance=found.distance, text_keys=found.text_keys
+        )
+    )
+
+
+@router.post(
+    "/api/jobs",
+    status_code=202,
+    responses={
+        404: {"model": DataErrorResponse, "description": "No stored dataset has this name."},
+        409: {
+            "model": DataErrorResponse,
+            "description": "Another job runs, or the name of the new dataset is taken.",
+        },
+    },
+)
+def start_job(new: NewJob, data_dir: DataDir, jobs: Jobs) -> JobResponse:
+    """Start an import or the index advice. It runs on; ask for the job to follow it."""
+    # Each option and its value are one argument, so a value can never be read as an option.
+    try:
+        if isinstance(new, AdviseJob):
+            read_manifest(data_dir, new.dataset)
+            job = jobs.start(
+                kind="advice",
+                dataset=new.dataset,
+                args=["advise", f"--dataset={new.dataset}", f"--data-dir={data_dir}"],
+            )
+            return JobResponse.of(job)
+        check_new_dataset(data_dir, new.name)
+        source, key = "s3vectors", None
+        if isinstance(new, QdrantImport):
+            source, key = "qdrant", new.api_key
+        given = [f"{option}={value}" for option, value in new.options().items() if value]
+        job = jobs.start(
+            kind="import",
+            dataset=new.name,
+            args=["data", "import", source, f"--name={new.name}", f"--data-dir={data_dir}", *given],
+            secrets={} if key is None else {"QDRANT_API_KEY": key.get_secret_value()},
+        )
+    except FileNotFoundError as error:
+        raise HTTPException(404, str(error)) from error
+    except (JobRunningError, FileExistsError) as error:
+        raise HTTPException(409, str(error)) from error
+    return JobResponse.of(job)
+
+
+@router.get("/api/jobs/{job_id}", responses=NO_JOB)
+def job(job_id: str, jobs: Jobs) -> JobResponse:
+    try:
+        return JobResponse.of(jobs.get(job_id))
+    except KeyError as error:
+        raise HTTPException(404, "no job has this id") from error
+
+
+@router.delete("/api/jobs/{job_id}", responses=NO_JOB)
+def stop_job(job_id: str, jobs: Jobs) -> JobResponse:
+    """Stop a job. The answer comes when its process has ended; an import leaves nothing behind."""
+    try:
+        return JobResponse.of(jobs.cancel(job_id))
+    except KeyError as error:
+        raise HTTPException(404, "no job has this id") from error
+
+
+@router.delete(
+    "/api/datasets/{name}",
+    status_code=204,
+    responses={
+        404: {"model": DataErrorResponse, "description": "No stored dataset has this name."},
+        409: {"model": DataErrorResponse, "description": "A job works on this dataset."},
+    },
+)
+def remove(name: DatasetName, data_dir: DataDir, jobs: Jobs) -> None:
+    """Delete a stored dataset and the advice for it. The source it came from does not change."""
+    busy = jobs.running()
+    if busy is not None and busy.dataset == name:
+        raise HTTPException(409, f"a job on {name!r} is running: wait for its end or stop it")
+    try:
+        remove_dataset(data_dir, name)
+    except FileNotFoundError as error:
+        raise HTTPException(404, str(error)) from error
+    close_dataset(data_dir, name)
+    advice_path(data_dir, name).unlink(missing_ok=True)

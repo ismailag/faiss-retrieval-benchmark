@@ -42,8 +42,8 @@ export function paramsFrom(defaults: ConfigResponse["defaults"]): Params {
 /**
  * The parameters after the dataset changed from `before` to `chosen` (undefined: synthetic
  * clusters). The index settings start again when the kind of data changes: synthetic points start
- * on a weak graph that shows misses, and real data on normal settings. Between two stored datasets
- * they stay, so the datasets can be compared.
+ * on a weak graph that shows misses, and real data on the settings of its own database, or else on
+ * normal ones. Between two stored datasets they stay, so the datasets can be compared.
  */
 export function paramsFor(
   chosen: StoredDataset | undefined,
@@ -57,9 +57,19 @@ export function paramsFor(
     : chosen
       ? config.stored_defaults
       : config.defaults;
+  const own = sameKind ? null : chosen?.source_hnsw;
+  const within = (value: number, { min, max }: { min: number; max: number }) => Math.min(max, Math.max(min, value));
   const n_points = Math.min(params.n_points, chosen?.n_searched ?? params.n_points);
   return consistent(
-    { ...params, n_points, m, ef_construction, ef_search, nlist, nprobe },
+    {
+      ...params,
+      n_points,
+      m: own ? within(own.m, config.stored_limits.m) : m,
+      ef_construction: own ? within(own.ef_construction, config.stored_limits.ef_construction) : ef_construction,
+      ef_search,
+      nlist,
+      nprobe,
+    },
     config.min_points_per_cell,
     chosen?.n_searched,
   );

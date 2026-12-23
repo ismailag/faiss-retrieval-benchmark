@@ -15,6 +15,7 @@ from vecbench.store import (
     StoredDatasetError,
     load_dataset,
     read_passages,
+    remove_dataset,
     sample_dataset,
     write_dataset,
 )
@@ -408,3 +409,37 @@ def test_text_file_missing_after_the_import_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(StoredDatasetError, match="import it again"):
         read_passages(tmp_path, "gone", [0])
+
+
+def test_remove_deletes_the_link_and_not_what_it_points_to(tmp_path: Path) -> None:
+    base = np.random.default_rng(0).standard_normal((10, 3))
+    source = Source(kind="file", origin="x.npy", public=False)
+    write_dataset(tmp_path / "elsewhere", "mine", base, base[:2], source=source)
+    root = tmp_path / "data"
+    root.mkdir()
+    (root / "mine").symlink_to(tmp_path / "elsewhere" / "mine")
+
+    remove_dataset(root, "mine")
+
+    assert list(root.iterdir()) == []
+    assert (tmp_path / "elsewhere" / "mine" / "base.npy").is_file()
+
+
+def test_a_dataset_with_a_broken_manifest_can_be_removed(tmp_path: Path) -> None:
+    folder = tmp_path / "mine"
+    folder.mkdir()
+    (folder / "manifest.json").write_text("not json")
+
+    remove_dataset(tmp_path, "mine")
+
+    assert not folder.exists()
+
+
+def test_remove_refuses_what_is_no_dataset(tmp_path: Path) -> None:
+    (tmp_path / "folder").mkdir()
+
+    with pytest.raises(FileNotFoundError, match="no stored dataset 'folder'"):
+        remove_dataset(tmp_path, "folder")
+    with pytest.raises(ValueError, match="invalid dataset name"):
+        remove_dataset(tmp_path / "folder", "..")
+    assert (tmp_path / "folder").is_dir()

@@ -225,13 +225,21 @@ def test_import_file_rejects_held_out_options_for_an_hdf5_file(
     assert not (tmp_path / "data").exists()
 
 
-def test_import_a_npy_file_holds_out_the_default_sample(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("rows", "n_queries"),
+    [(6_000, 1_000), (5_000, 1_000), (1_050, 210), (12, 2), (3, 1)],
+)
+def test_import_a_npy_file_holds_out_the_default_sample(
+    tmp_path: Path, rows: int, n_queries: int
+) -> None:
     path = tmp_path / "vectors.npy"
-    np.save(path, _rows(1_050))
+    np.save(path, _rows(rows))
 
     manifest = import_file(path, root=tmp_path / "data", name="mine")
 
-    assert (manifest.n_base, manifest.n_queries, manifest.split_seed) == (50, 1_000, 0)
+    # 1,000, but at most a fifth: a small source must keep most of its vectors as the base.
+    assert (manifest.n_base, manifest.n_queries) == (rows - n_queries, n_queries)
+    assert manifest.split_seed == 0
 
 
 def test_import_file_reports_progress(tmp_path: Path, ann_file: AnnFileWriter) -> None:

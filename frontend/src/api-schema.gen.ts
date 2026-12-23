@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/datasets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove
+         * @description Delete a stored dataset and the advice for it. The source it came from does not change.
+         */
+        delete: operations["remove_api_datasets__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -50,6 +70,47 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Job
+         * @description Start an import or the index advice. It runs on; ask for the job to follow it.
+         */
+        post: operations["start_job_api_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Job */
+        get: operations["job_api_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Stop Job
+         * @description Stop a job. The answer comes when its process has ended; an import leaves nothing behind.
+         */
+        delete: operations["stop_job_api_jobs__job_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -214,6 +275,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sources/qdrant/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inspect Qdrant
+         * @description The collections of a Qdrant server, or what one collection holds. Never a text.
+         */
+        post: operations["inspect_qdrant_api_sources_qdrant_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sources/s3vectors/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inspect S3Vectors
+         * @description The vector buckets, the indexes of one bucket, or what one index holds. Never a text.
+         */
+        post: operations["inspect_s3vectors_api_sources_s3vectors_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -249,6 +350,19 @@ export interface components {
             n_queries: number;
             /** Target Recall */
             target_recall: number;
+        };
+        /** AdviseJob */
+        AdviseJob: {
+            /**
+             * Dataset
+             * @description The stored dataset to measure.
+             */
+            dataset: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "advise";
         };
         /** BenchConfig */
         BenchConfig: {
@@ -350,6 +464,11 @@ export interface components {
             stored_limits: components["schemas"]["PlaygroundLimits"];
             /** Timing Repeats */
             timing_repeats: number;
+        };
+        /** DataErrorResponse */
+        DataErrorResponse: {
+            /** Detail */
+            detail: string;
         };
         /**
          * DatasetInfo
@@ -541,6 +660,38 @@ export interface components {
             /** Nprobe */
             nprobe: number;
         };
+        /** JobResponse */
+        JobResponse: {
+            /**
+             * Dataset
+             * @description The stored dataset that the job writes or measures.
+             */
+            dataset: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "import" | "advice";
+            /**
+             * Message
+             * @description The last progress while the job runs; then its summary, or why it failed.
+             */
+            message: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "succeeded" | "failed" | "cancelled";
+        };
         /** LatencyResult */
         LatencyResult: {
             mean: components["schemas"]["Measured"];
@@ -706,6 +857,89 @@ export interface components {
             /** Smoothing Dots */
             smoothing_dots: number;
         };
+        /** QdrantCollectionOut */
+        QdrantCollectionOut: {
+            /**
+             * N Points
+             * @description The server's count, which can be approximate.
+             */
+            n_points: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Text Fields
+             * @description Payload fields that hold text in the first points, the longest text first.
+             */
+            text_fields: string[];
+            /**
+             * Vectors
+             * @description The vectors that can be imported.
+             */
+            vectors: components["schemas"]["QdrantVectorOut"][];
+        };
+        /** QdrantImport */
+        QdrantImport: {
+            /** Api Key */
+            api_key?: string | null;
+            /** Collection */
+            collection: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "import_qdrant";
+            /**
+             * Name
+             * @description Name of the new stored dataset.
+             */
+            name: string;
+            /**
+             * Text Field
+             * @description Keep the text in this payload field with the vectors.
+             */
+            text_field?: string | null;
+            /** Url */
+            url: string;
+            /** Vector Name */
+            vector_name?: string | null;
+        };
+        /** QdrantSource */
+        QdrantSource: {
+            /**
+             * Api Key
+             * @description Default: the server's QDRANT_API_KEY environment variable.
+             */
+            api_key?: string | null;
+            /**
+             * Collection
+             * @description Describe this collection; without it, list the collections.
+             */
+            collection?: string | null;
+            /** Url */
+            url: string;
+        };
+        /**
+         * QdrantSourceResponse
+         * @description ``collections`` for a request without a collection, else ``collection``.
+         */
+        QdrantSourceResponse: {
+            collection: components["schemas"]["QdrantCollectionOut"] | null;
+            /** Collections */
+            collections: string[] | null;
+        };
+        /** QdrantVectorOut */
+        QdrantVectorOut: {
+            /** Dim */
+            dim: number;
+            /** Distance */
+            distance: string;
+            hnsw: components["schemas"]["SourceHnsw"] | null;
+            /**
+             * Name
+             * @description Null for the collection's unnamed vector.
+             */
+            name: string | null;
+        };
         /** RankedNeighborsOut */
         RankedNeighborsOut: {
             /**
@@ -767,6 +1001,80 @@ export interface components {
             nprobe: number | null;
             /** Round */
             round: number;
+        };
+        /** S3VectorsImport */
+        S3VectorsImport: {
+            /** Bucket */
+            bucket: string;
+            /** Index */
+            index: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "import_s3vectors";
+            /**
+             * Name
+             * @description Name of the new stored dataset.
+             */
+            name: string;
+            /** Profile */
+            profile?: string | null;
+            /** Region */
+            region?: string | null;
+            /**
+             * Text Key
+             * @description Keep the text in this metadata key with the vectors.
+             */
+            text_key?: string | null;
+        };
+        /** S3VectorsIndexOut */
+        S3VectorsIndexOut: {
+            /** Dim */
+            dim: number;
+            /** Distance */
+            distance: string;
+            /** Name */
+            name: string;
+            /**
+             * Text Keys
+             * @description Metadata keys that hold text in the first vectors, the longest text first.
+             */
+            text_keys: string[];
+        };
+        /** S3VectorsSource */
+        S3VectorsSource: {
+            /**
+             * Bucket
+             * @description List the indexes of this bucket; without it, list the buckets.
+             */
+            bucket?: string | null;
+            /**
+             * Index
+             * @description Describe this index of the bucket.
+             */
+            index?: string | null;
+            /**
+             * Profile
+             * @description Default: from the AWS configuration.
+             */
+            profile?: string | null;
+            /**
+             * Region
+             * @description Default: from the AWS configuration.
+             */
+            region?: string | null;
+        };
+        /**
+         * S3VectorsSourceResponse
+         * @description One of the three: what the request asked for.
+         */
+        S3VectorsSourceResponse: {
+            /** Buckets */
+            buckets?: string[] | null;
+            index?: components["schemas"]["S3VectorsIndexOut"] | null;
+            /** Indexes */
+            indexes?: string[] | null;
         };
         /** SearchCase */
         SearchCase: {
@@ -900,6 +1208,16 @@ export interface components {
             /** Size Bytes */
             size_bytes: number;
         };
+        /**
+         * SourceHnsw
+         * @description The build settings of the HNSW index that the source searches the vectors with.
+         */
+        SourceHnsw: {
+            /** Ef Construction */
+            ef_construction: number;
+            /** M */
+            m: number;
+        };
         /** StoredDataset */
         StoredDataset: {
             /**
@@ -951,6 +1269,8 @@ export interface components {
             n_vectors: number;
             /** Name */
             name: string;
+            /** @description The build settings of the HNSW index that the source searches with, when it tells them (Qdrant). */
+            source_hnsw: components["schemas"]["SourceHnsw"] | null;
         };
         /** StoredHnswSettings */
         StoredHnswSettings: {
@@ -1168,6 +1488,62 @@ export interface operations {
             };
         };
     };
+    remove_api_datasets__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server listens on a network, or another website sent the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description No stored dataset has this name. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description A job works on this dataset. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_health_get: {
         parameters: {
             query?: never;
@@ -1184,6 +1560,164 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
+                };
+            };
+        };
+    };
+    start_job_api_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QdrantImport"] | components["schemas"]["S3VectorsImport"] | components["schemas"]["AdviseJob"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description The server listens on a network, or another website sent the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description No stored dataset has this name. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description Another job runs, or the name of the new dataset is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_api_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description The server listens on a network, or another website sent the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description No job has this id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_job_api_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            /** @description The server listens on a network, or another website sent the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description No job has this id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1591,6 +2125,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    inspect_qdrant_api_sources_qdrant_inspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QdrantSource"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QdrantSourceResponse"];
+                };
+            };
+            /** @description The server listens on a network, or another website sent the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The source cannot be read, and why. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+        };
+    };
+    inspect_s3vectors_api_sources_s3vectors_inspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["S3VectorsSource"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S3VectorsSourceResponse"];
+                };
+            };
+            /** @description The server listens on a network, or another website sent the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The source cannot be read, and why. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
                 };
             };
         };

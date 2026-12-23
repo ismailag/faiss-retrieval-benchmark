@@ -109,6 +109,14 @@ def open_dataset(root: Path, name: str) -> SearchedVectors:
         return _open[1]
 
 
+def close_dataset(root: Path, name: str) -> None:
+    """Free the vectors and indexes of a stored dataset, if they are in memory."""
+    global _open
+    with _opening:
+        if _open is not None and _open[0][:2] == (root, name):
+            _open = None
+
+
 def _read(root: Path, manifest: Manifest) -> SearchedVectors:
     """Read the vectors into an exact index, in chunks, so that only one copy is ever held."""
     rows = searched_rows(manifest)
