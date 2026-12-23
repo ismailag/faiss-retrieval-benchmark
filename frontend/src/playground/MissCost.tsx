@@ -9,6 +9,23 @@ export function missSentence(result: SearchResponse): string {
   return `${name} lost ${result.missed_ids.length} of ${result.k} texts. The best lost text was rank ${best}.`;
 }
 
+/**
+ * Below this cosine similarity, the best text is seldom an answer. BGE-M3 gives any two texts some
+ * similarity, so there is no exact limit: chosen in a probe with typed questions on one set of
+ * texts, and used only for a hint.
+ */
+const WEAK_SIMILARITY = 0.5;
+
+/** A hint that the texts may hold no answer to the question; undefined when one is close to it. */
+export function weakMatch(result: SearchResponse): string | undefined {
+  const best = result.exact.scores[0];
+  if (result.embed_ms === null || best === undefined || best >= WEAK_SIMILARITY) return undefined;
+  return (
+    `No text is close to this question (best similarity ${best.toFixed(2)}). The texts may hold no answer to it, ` +
+    "and then a lost text costs little."
+  );
+}
+
 type Kind = "found" | "lost" | "approx-only";
 
 /** The status chips of the results table: a shape and a word, never color alone. */

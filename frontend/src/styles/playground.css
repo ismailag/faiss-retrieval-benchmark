@@ -245,6 +245,12 @@
   margin: 0;
 }
 
+.ask .ask-warning {
+  margin-bottom: 4px;
+  padding-left: 10px;
+  border-left: 2px solid var(--approx-only);
+}
+
 .ask a {
   color: var(--accent);
 }
@@ -257,6 +263,12 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px 16px;
+}
+
+.advice-target {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .advice-answers {

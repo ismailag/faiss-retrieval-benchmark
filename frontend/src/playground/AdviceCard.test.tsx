@@ -100,6 +100,13 @@ describe("AdviceView", () => {
     expect(text(view(ADVICE))).toContain("all 2,993 vectors with the dataset's own 200 queries");
   });
 
+  it("does not promise the recall for a single question", () => {
+    const shown = text(view(ADVICE));
+    expect(shown).toContain("The recall is an average");
+    expect(shown).toContain("one question can lose more texts");
+    expect(shown).toContain("Only exact search never loses one");
+  });
+
   it("offers the settings only when the playground can use them", () => {
     expect(view(ADVICE)).not.toMatch(/<button[^>]* disabled/);
     expect(view(ADVICE, null)).toMatch(/<button[^>]* disabled/);

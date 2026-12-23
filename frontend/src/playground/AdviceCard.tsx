@@ -66,8 +66,9 @@ export function AdviceView({
       </div>
       <p className="note">
         Measured on this computer over all {advice.n_base.toLocaleString("en-US")} vectors with the dataset's own{" "}
-        {advice.n_queries.toLocaleString("en-US")} queries, one thread per query. Typed questions can reach another
-        recall, and the playground searches only the sampled vectors.
+        {advice.n_queries.toLocaleString("en-US")} queries, one thread per query. The recall is an average: one
+        question can lose more texts, most of all when no text is close to it. Only exact search never loses one. The
+        playground searches only the sampled vectors.
       </p>
     </>
   );
@@ -96,12 +97,15 @@ export function AdviceCard({
     <section className="card advice" aria-label="Index advisor">
       <header>
         <h3>Which index should I use?</h3>
-        <div className="segmented" role="group" aria-label="recall a fast index must reach">
-          {TARGETS.map((t) => (
-            <button key={t} type="button" aria-pressed={t === target} onClick={() => setTarget(t)}>
-              recall ≥ {t.toFixed(2)}
-            </button>
-          ))}
+        <div className="advice-target">
+          <span className="note">Average recall</span>
+          <div className="segmented" role="group" aria-label="average recall a fast index must reach">
+            {TARGETS.map((t) => (
+              <button key={t} type="button" aria-pressed={t === target} onClick={() => setTarget(t)}>
+                ≥ {t.toFixed(2)}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
       {advice.error && <p className="note">{advice.error}</p>}

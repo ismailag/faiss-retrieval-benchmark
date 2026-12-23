@@ -218,8 +218,8 @@ def _advise(args: argparse.Namespace) -> int:
         f"{advice.n_queries:,} queries, target recall@{advice.k} {advice.target_recall:g}\n\n"
         f"Best overall: {best}\n  {advice.best_reason}\n\n"
         f"Best fast index: {fast}\n  {advice.fast_reason}\n\n"
-        "Measured on this machine with the dataset's own queries; other queries, such as typed "
-        "questions, can reach another recall."
+        "Measured on this machine with the dataset's own queries. The recall is an average: one "
+        "query can lose more, most of all when no vector is close to it."
     )
     return 0
 

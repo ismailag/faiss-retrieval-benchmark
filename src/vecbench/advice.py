@@ -95,7 +95,8 @@ def advise(result: BenchmarkResult, target_recall: float) -> Advice:
     """The best fast index and the best index overall at a recall target.
 
     The best fast index is the HNSW or IVF setting with the lowest median p50 latency among
-    those whose median recall reaches the target. Settings whose latency range overlaps with
+    those whose median recall reaches the target. That recall is a mean over the queries, so a
+    single query can fall below it. Settings whose latency range overlaps with
     that one are as fast: the smallest index among them wins, then the shortest build. Overall,
     exact search wins while its p50 latency is at most ``EXACT_IS_FAST_ENOUGH_US``, and when no
     fast index reaches the target or is measurably faster.
@@ -163,7 +164,8 @@ def _fast_reason(
     index, case = chosen
     p50, exact_p50 = case.latency_us.p50, flat_case(result).latency_us.p50
     parts = [
-        f"recall@{result.config.k} {case.recall_at_k.median:.3f} (target {target_recall:g}).",
+        f"recall@{result.config.k} {case.recall_at_k.median:.3f} on average over "
+        f"{result.dataset.n_queries:,} queries (target {target_recall:g}).",
         f"p50 latency {ranged(p50)} µs against {ranged(exact_p50)} µs for exact search: "
         f"{versus(p50, exact_p50)}.",
     ]

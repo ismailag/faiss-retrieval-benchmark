@@ -34,6 +34,7 @@ def test_advise_measures_a_stored_dataset_and_prints_both_answers(
     assert "Best fast index: " in out
     assert "recall@10" in out
     assert "10 queries" in out
+    assert "The recall is an average: one query can lose more" in out
     assert "private-host" not in out
 
 

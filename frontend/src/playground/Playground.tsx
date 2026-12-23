@@ -13,7 +13,7 @@ import { useRequest } from "../useRequest";
 import { AdviceCard } from "./AdviceCard";
 import { AskBox, type AskState } from "./AskBox";
 import { Controls, type Dimension, type Params, consistent, paramsFrom } from "./Controls";
-import { MissCost, missSentence } from "./MissCost";
+import { MissCost, missSentence, weakMatch } from "./MissCost";
 import { MetricsBar, NeighborTable } from "./Results";
 import { NoProjection, ProjectionMode, type ProjectionSettings, START_SETTINGS } from "./projection/ProjectionMode";
 import { Legend } from "./space/Legend";
@@ -248,6 +248,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
           key={stored.name}
           asked={asked}
           state={askState}
+          warning={result && weakMatch(result)}
           outcome={result && missSentence(result)}
           onAsk={(question) => setStart({ question })}
         />

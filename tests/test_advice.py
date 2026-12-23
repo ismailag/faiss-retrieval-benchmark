@@ -209,7 +209,7 @@ def test_the_reasons_hold_the_measured_numbers(measured: BenchmarkResult) -> Non
     advice = advise(result, 0.95)
 
     for part in (
-        "recall@10 0.962",
+        "recall@10 0.962 on average over 10 queries (target 0.95)",
         "120 (115\N{EN DASH}125) µs",
         "250\N{MULTIPLICATION SIGN} lower",
         "3.5 MB",
