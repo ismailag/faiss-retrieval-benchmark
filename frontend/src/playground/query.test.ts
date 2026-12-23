@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Params } from "./Controls";
+import type { Params } from "./params";
 import {
   approxLabel,
   approxRequest,
@@ -9,7 +9,7 @@ import {
   queryPoint,
   searchFrom,
   searchingMessage,
-} from "./Playground";
+} from "./query";
 
 const PARAMS: Params = {
   approx: "hnsw",

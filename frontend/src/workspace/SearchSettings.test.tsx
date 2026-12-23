@@ -1,0 +1,53 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { StoredDataset } from "../api";
+import { CONFIG, DOCS, textOf } from "../playground/fixtures";
+import { type ApproxIndex, storedParams } from "../playground/params";
+import { MapSettings, SearchSettings } from "./SearchSettings";
+
+const props = (dataset: StoredDataset, approx: ApproxIndex = "hnsw") => ({
+  dataset,
+  params: { ...storedParams(dataset, CONFIG), approx },
+  config: CONFIG,
+  onChange: () => {},
+});
+const search = (dataset: StoredDataset, approx?: ApproxIndex) =>
+  renderToStaticMarkup(<SearchSettings {...props(dataset, approx)} />);
+const map = (dataset: StoredDataset) => renderToStaticMarkup(<MapSettings {...props(dataset)} />);
+
+describe("SearchSettings", () => {
+  it("holds back the build settings until the button is pressed", () => {
+    for (const approx of ["hnsw", "ivf"] as const) {
+      expect(search(DOCS, approx)).toMatch(/<button[^>]*disabled[^>]*>Rebuild the index</);
+    }
+  });
+
+  it("offers as many cells as the searched vectors allow, not the dots on the map", () => {
+    expect(search(DOCS, "ivf")).toMatch(/id="nlist"[^>]*max="123"/);
+  });
+
+  it("says how many vectors a search reads", () => {
+    expect(textOf(search(DOCS))).toContain("The search reads all 4,800 vectors of docs, in all 1,024 dimensions");
+    const big = { ...DOCS, n_vectors: 150_000, n_searched: 100_000 };
+    expect(textOf(search(big))).toContain("reads a sample of 100,000 of the 150,000 vectors");
+  });
+
+  it("asks a tiny dataset for no more results than it has vectors, and offers it no cells", () => {
+    const tiny = { ...DOCS, n_vectors: 12, n_searched: 12 };
+    expect(search(tiny)).toMatch(/id="k"[^>]*max="12"/);
+    expect(search(tiny)).toMatch(/<button[^>]*disabled=""[^>]*>IVF</);
+    expect(search(DOCS)).not.toMatch(/<button[^>]*disabled=""[^>]*>IVF</);
+  });
+});
+
+describe("MapSettings", () => {
+  it("offers at most one dot for each searched vector", () => {
+    expect(map(DOCS)).toMatch(/id="n_points"[^>]*max="4800"/);
+  });
+
+  it("has no choice of dots when the map draws them all anyway", () => {
+    const tiny = map({ ...DOCS, n_vectors: 90, n_searched: 90 });
+    expect(tiny).not.toContain('id="n_points"');
+    expect(tiny).toContain("3-D");
+  });
+});

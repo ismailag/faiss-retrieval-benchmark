@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ModeSwitch } from "../Playground";
-import { Headline, NoProjection, ProjectionMode, START_SETTINGS } from "./ProjectionMode";
+import { Headline, ProjectionMode, START_SETTINGS } from "./ProjectionMode";
 import { ScaleLegend } from "./ScaleLegend";
 import type { Scores } from "./scores";
 
@@ -16,14 +15,6 @@ const SCORES: Scores = {
 };
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
-describe("mode switch", () => {
-  it("offers both modes and marks the one in use", () => {
-    const html = renderToStaticMarkup(<ModeSwitch mode="projection" onMode={() => {}} />);
-    expect(html).toMatch(/aria-pressed="false">Retrieval</);
-    expect(html).toMatch(/aria-pressed="true">Projection</);
-  });
-});
-
 describe("headline", () => {
   it("gives the mean, the median, the share that keeps none, and the random level", () => {
     const shown = text(renderToStaticMarkup(<Headline scores={SCORES} k={2} />));
@@ -31,20 +22,6 @@ describe("headline", () => {
     expect(shown).toContain("Median vector 50%");
     expect(shown).toContain("Keep none 25%");
     expect(shown).toContain("Random map 66.7%");
-  });
-});
-
-describe("without a projection", () => {
-  it("offers the stored datasets", () => {
-    const datasets = [{ name: "glove", dim: 100, n_base: 9_000, n_queries: 10, n_vectors: 9_000, n_searched: 9_000, public: false, source_hnsw: null, has_text: false, question_model: null }];
-    const html = renderToStaticMarkup(<NoProjection datasets={datasets} onSource={() => {}} />);
-    expect(text(html)).toContain("glove · 100-D");
-    expect(html).not.toContain("data import");
-  });
-
-  it("gives the import command when there is none", () => {
-    const html = renderToStaticMarkup(<NoProjection datasets={[]} onSource={() => {}} />);
-    expect(html).toContain("uv run vecbench data import");
   });
 });
 
@@ -74,7 +51,7 @@ describe("color scale", () => {
   });
 });
 
-describe("projection mode before its first map", () => {
+describe("map quality before its first map", () => {
   it("shows one view's skeleton with what is loading", () => {
     const html = renderToStaticMarkup(
       <ProjectionMode

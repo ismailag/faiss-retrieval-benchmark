@@ -7,7 +7,7 @@ import type { KeptCamera, ViewElements } from "./stage";
 
 /**
  * Exact and approximate search side by side in one vector space. Loaded with three.js the
- * first time the playground draws it, so the Benchmarks tab alone does not load three.js.
+ * first time a page draws it, so the list of datasets and the benchmarks do not load three.js.
  */
 
 export interface VectorSpaceProps {
@@ -114,7 +114,7 @@ export default function VectorSpace({
     return (
       <div className="banner">
         {failure === "webgl"
-          ? "The vector space needs WebGL, which this browser does not provide. The metrics and the table below still work."
+          ? "The vector space needs WebGL, which this browser does not provide. The question, the texts and the numbers still work."
           : "The vector space stopped: the browser lost its GPU context. Reload the page to draw it again."}
       </div>
     );

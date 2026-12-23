@@ -1,10 +1,4 @@
-/* --- playground ------------------------------------------------------------------------ */
-
-.playground {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
+/* --- settings ------------------------------------------------------------------------- */
 
 .controls {
   display: grid;
@@ -156,6 +150,7 @@
   flex-wrap: wrap;
 }
 
+.toolbar a,
 .toolbar button {
   border: 1px solid var(--line);
   background: transparent;
@@ -163,8 +158,10 @@
   padding: 5px 12px;
   border-radius: var(--radius-small);
   cursor: pointer;
+  text-decoration: none;
 }
 
+.toolbar a:hover,
 .toolbar button:hover:not(:disabled) {
   background: var(--surface-2);
 }
@@ -174,6 +171,7 @@
   cursor: default;
 }
 
+.toolbar a[aria-current="page"],
 .toolbar button[aria-selected="true"] {
   background: var(--surface-2);
   border-color: var(--line-strong);
@@ -186,14 +184,80 @@
   gap: 8px 14px;
 }
 
+.mode-switch .segmented a,
 .mode-switch .segmented button {
   padding: 6px 16px;
   font: 12.5px var(--font);
 }
 
-/* The projection mode has only the dataset to choose. */
-.controls[data-projection] {
-  grid-template-columns: minmax(150px, 0.4fr) minmax(0, 2fr);
+.controls[data-of="search"] {
+  grid-template-columns: minmax(150px, 0.4fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.controls .button {
+  align-self: flex-start;
+}
+
+.map-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 32px;
+}
+
+.map-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+}
+
+.map-settings .control {
+  width: 190px;
+}
+
+.details > summary {
+  padding: 4px 0;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.details > .card {
+  margin-top: 12px;
+}
+
+/* --- the list of datasets ---------------------------------------------------------------- */
+
+.datasets {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.datasets .card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 24px;
+}
+
+.datasets .note {
+  margin: 2px 0 0;
+}
+
+.dataset-name {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  padding: 40px 24px;
+  text-align: center;
 }
 
 /* --- the question field ---------------------------------------------------------------- */
@@ -238,18 +302,6 @@
   cursor: pointer;
 }
 
-.ask .ask-switch {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 8px 0;
-}
-
-.ask-switch button {
-  padding: 6px 14px;
-  border-color: var(--accent);
-}
-
 .ask button:hover:not(:disabled) {
   border-color: var(--accent);
 }
@@ -267,10 +319,6 @@
   margin-bottom: 4px;
   padding-left: 10px;
   border-left: 2px solid var(--approx-only);
-}
-
-.ask a {
-  color: var(--accent);
 }
 
 /* --- the index advisor --------------------------------------------------------------------- */
@@ -296,32 +344,8 @@
   margin: 12px 0;
 }
 
-.advice-answers button {
+.advice-answers .button {
   margin-top: 8px;
-}
-
-.controls-rebuild {
-  align-self: flex-start;
-}
-
-.advice-answers button,
-.controls-rebuild {
-  padding: 6px 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-small);
-  background: var(--surface-2);
-  cursor: pointer;
-}
-
-.advice-answers button:hover:not(:disabled),
-.controls-rebuild:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-
-.advice-answers button:disabled,
-.controls-rebuild:disabled {
-  color: var(--ink-3);
-  cursor: default;
 }
 
 .advice-name {

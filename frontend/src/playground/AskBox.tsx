@@ -1,65 +1,56 @@
 import { useState } from "react";
 import type { QuestionModel, StoredDataset } from "../api";
 
-/** What happens with the question: nothing yet, its search runs, or its answer is on screen. */
-export type AskState = "idle" | "searching" | "answered";
+/**
+ * What happens with the question: nothing yet, it waits for the map it is drawn on, its search
+ * runs, or its answer is on screen.
+ */
+export type AskState = "idle" | "drawing" | "searching" | "answered";
 
 const ANSWERED =
-  "The query point shows about where your question lies. The search uses its full vector, not its place on the map. Click the map to search from a spot again.";
+  "The query point on the map shows about where your question lies. The search uses its full vector, not its place on the map.";
+const DRAWING =
+  "The map of this data is drawn first: about 10 to 40 s the first time. Then your question is searched.";
 
 /** What happens with the question, and where it goes: it can leave this computer. */
 function status(state: AskState, { name, host }: QuestionModel): string {
   if (state === "answered") return ANSWERED;
-  if (host === null) {
-    return state === "idle"
+  const goes =
+    host === null
       ? "The server turns your question into a vector with BGE-M3 and searches the texts. Nothing leaves this computer."
-      : "Searching… The first question takes longer: the server loads the model.";
-  }
-  return state === "idle"
-    ? `Your question goes to ${host}, where ${name} turns it into a vector. The search itself runs on this computer.`
+      : `Your question goes to ${host}, where ${name} turns it into a vector. The search itself runs on this computer.`;
+  if (state === "idle") return goes;
+  if (state === "drawing") return DRAWING;
+  return host === null
+    ? "Searching… The first question takes longer: the server loads the model."
     : `Searching… Your question went to ${host} first.`;
 }
 
-/** Why a dataset takes no questions, and how to get there: a command or another dataset. */
-function Blocked({
-  dataset,
-  askable,
-  onSwitch,
-}: {
-  dataset: StoredDataset;
-  askable: readonly string[];
-  onSwitch: (name: string) => void;
-}) {
+/** Why a dataset takes no questions, and how to get there. */
+function Blocked({ dataset }: { dataset: StoredDataset }) {
+  if (!dataset.has_text) {
+    return (
+      <p className="note">
+        {dataset.name} holds no text, so there is no answer to search for. Click the map to search from a spot.
+      </p>
+    );
+  }
   return (
     <>
       <p>
-        {dataset.has_text
-          ? `${dataset.name} takes no questions yet: it is not known which model made its vectors, and a question can only be compared with vectors of its own model.`
-          : `${dataset.name} takes no questions: it holds no text to search for an answer.`}
+        {dataset.name} takes no questions yet: it is not known which model made its vectors, and a question can only
+        be compared with vectors of its own model.
       </p>
-      {askable.length > 0 && (
-        <p className="ask-switch">
-          {askable.map((name) => (
-            <button key={name} type="button" onClick={() => onSwitch(name)}>
-              Switch to {name}
-            </button>
-          ))}
-        </p>
-      )}
-      {dataset.has_text && (
-        <>
-          <p className="note">
-            If BGE-M3 made them, check it once: <code>vecbench model check --dataset {dataset.name}</code>. For your
-            own model, add <code>--url</code> and <code>--model</code>.
-          </p>
-          <p className="note">
-            To make new BGE-M3 vectors from its texts:{" "}
-            <code>
-              vecbench data embed --from {dataset.name} --name {dataset.name}-bge
-            </code>
-          </p>
-        </>
-      )}
+      <p className="note">
+        If BGE-M3 made them, check it once: <code>vecbench model check --dataset {dataset.name}</code>. For your own
+        model, add <code>--url</code> and <code>--model</code>.
+      </p>
+      <p className="note">
+        To make new BGE-M3 vectors from its texts:{" "}
+        <code>
+          vecbench data embed --from {dataset.name} --name {dataset.name}-bge
+        </code>
+      </p>
     </>
   );
 }
@@ -70,28 +61,20 @@ function Blocked({
  */
 export function AskBox({
   dataset,
-  askable,
-  asked,
   state,
   warning,
-  outcome,
+  error,
   onAsk,
-  onSwitch,
 }: {
   dataset: StoredDataset;
-  /** The names of the datasets that take questions. */
-  askable: readonly string[];
-  /** The question on screen; null while the query is a spot on the map. */
-  asked: string | null;
   state: AskState;
   /** Set when the texts may hold no answer to this question. */
   warning?: string;
-  /** What the approximate search lost for this question, in one line. */
-  outcome?: string;
+  /** Why the last question got no answer. */
+  error?: string;
   onAsk: (question: string) => void;
-  onSwitch: (name: string) => void;
 }) {
-  const [draft, setDraft] = useState(asked ?? "");
+  const [draft, setDraft] = useState("");
   const question = draft.trim();
   const model = dataset.question_model;
   return (
@@ -102,7 +85,7 @@ export function AskBox({
         if (question) onAsk(question);
       }}
     >
-      <label htmlFor="question">Ask the map</label>
+      <label htmlFor="question">Ask your data a question</label>
       <div className="ask-row">
         <input
           id="question"
@@ -118,17 +101,9 @@ export function AskBox({
         </button>
       </div>
       <div role="status">
+        {error && <p className="ask-warning">No answer: {error}</p>}
         {state === "answered" && warning && <p className="ask-warning">{warning}</p>}
-        {state === "answered" && outcome && (
-          <p>
-            {outcome} <a href="#texts">Read the texts</a>
-          </p>
-        )}
-        {model ? (
-          <p className="note">{status(state, model)}</p>
-        ) : (
-          <Blocked dataset={dataset} askable={askable} onSwitch={onSwitch} />
-        )}
+        {model ? <p className="note">{status(state, model)}</p> : <Blocked dataset={dataset} />}
       </div>
     </form>
   );
