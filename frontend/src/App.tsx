@@ -22,17 +22,20 @@ export function App() {
 
   const page = () => {
     if (!config.data || !datasets.data) return <p className="note">{config.error ? "" : "Loading…"}</p>;
+    const taken = datasets.data.map((d) => d.name);
     if (route.page === "learn") {
       return <Learn route={route} datasets={datasets.data.filter((d) => d.public)} config={config.data} jobs={jobs} />;
     }
-    if (route.page === "connect") return <Connect jobs={jobs} taken={datasets.data.map((d) => d.name)} />;
+    if (route.page === "connect") return <Connect jobs={jobs} taken={taken} />;
     if (route.dataset === null) {
       return (
         <DataList datasets={datasets.data.filter((d) => !d.public)} onRemoved={() => setRemoved((n) => n + 1)} />
       );
     }
     const dataset = datasets.data.find((d) => d.name === route.dataset);
-    if (dataset) return <Workspace key={dataset.name} dataset={dataset} config={config.data} jobs={jobs} />;
+    if (dataset) {
+      return <Workspace key={dataset.name} dataset={dataset} config={config.data} jobs={jobs} taken={taken} />;
+    }
     if (datasets.loading) return <p className="note">Loading…</p>;
     return (
       <p>

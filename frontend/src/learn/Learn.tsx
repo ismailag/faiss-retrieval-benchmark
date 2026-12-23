@@ -64,7 +64,13 @@ function PublicData({
           ))}
         </nav>
       )}
-      <Workspace key={dataset.name} dataset={dataset} config={config} jobs={jobs} />
+      <Workspace
+        key={dataset.name}
+        dataset={dataset}
+        config={config}
+        jobs={jobs}
+        taken={datasets.map((d) => d.name)}
+      />
     </>
   );
 }

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { QuestionModel, StoredDataset } from "../api";
+import { type QuestionModel, type StoredDataset, api } from "../api";
+import { TextField } from "../workspace/fields";
 
 /**
  * What happens with the question: nothing yet, it waits for the map it is drawn on, its search
@@ -26,32 +27,42 @@ function status(state: AskState, { name, host }: QuestionModel): string {
     : `Searching… Your question went to ${host} first.`;
 }
 
-/** Why a dataset takes no questions, and how to get there. */
-function Blocked({ dataset }: { dataset: StoredDataset }) {
-  if (!dataset.has_text) {
-    return (
-      <p className="note">
-        {dataset.name} holds no text, so there is no answer to search for. Click the map to search from a spot.
-      </p>
-    );
-  }
+/** Why a dataset takes no questions. */
+function blocked({ name, has_text }: StoredDataset): string {
+  return has_text
+    ? `${name} takes no questions yet. First set the model that made its vectors.`
+    : `${name} holds no text, so there is no answer to search for. Click the map to search from a spot.`;
+}
+
+/** Gives the key of the user's own model again: the server keeps it in memory only. */
+function KeyAgain({ dataset, host, onGiven }: { dataset: string; host: string; onGiven: () => void }) {
+  const [key, setKey] = useState("");
+  const [error, setError] = useState<string>();
   return (
-    <>
-      <p>
-        {dataset.name} takes no questions yet: it is not known which model made its vectors, and a question can only
-        be compared with vectors of its own model.
-      </p>
-      <p className="note">
-        If BGE-M3 made them, check it once: <code>vecbench model check --dataset {dataset.name}</code>. For your own
-        model, add <code>--url</code> and <code>--model</code>.
-      </p>
-      <p className="note">
-        To make new BGE-M3 vectors from its texts:{" "}
-        <code>
-          vecbench data embed --from {dataset.name} --name {dataset.name}-bge
-        </code>
-      </p>
-    </>
+    <form
+      className="fields"
+      onSubmit={(event) => {
+        event.preventDefault();
+        api.giveModelKey(dataset, key.trim()).then(
+          () => {
+            setError(undefined);
+            onGiven();
+          },
+          (reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)),
+        );
+      }}
+    >
+      <TextField
+        label={`API key for ${host}, if it needs one`}
+        value={key}
+        onChange={setKey}
+        secret
+        hint={error ?? "The server forgets the key when it restarts."}
+      />
+      <button type="submit" className="button" disabled={!key.trim()}>
+        Use this key and ask again
+      </button>
+    </form>
   );
 }
 
@@ -65,6 +76,7 @@ export function AskBox({
   warning,
   error,
   onAsk,
+  onChangeModel,
 }: {
   dataset: StoredDataset;
   state: AskState;
@@ -73,38 +85,48 @@ export function AskBox({
   /** Why the last question got no answer. */
   error?: string;
   onAsk: (question: string) => void;
+  onChangeModel: () => void;
 }) {
   const [draft, setDraft] = useState("");
   const question = draft.trim();
   const model = dataset.question_model;
   return (
-    <form
-      className="card ask"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (question) onAsk(question);
-      }}
-    >
-      <label htmlFor="question">Ask your data a question</label>
-      <div className="ask-row">
-        <input
-          id="question"
-          type="text"
-          autoComplete="off"
-          placeholder={model ? "Type a question and press Enter" : "Not available for this dataset"}
-          disabled={!model}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-        />
-        <button type="submit" disabled={!question || !model}>
-          Ask
-        </button>
-      </div>
+    <section className="card ask">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (question) onAsk(question);
+        }}
+      >
+        <label htmlFor="question">Ask your data a question</label>
+        <div className="ask-row">
+          <input
+            id="question"
+            type="text"
+            autoComplete="off"
+            placeholder={model ? "Type a question and press Enter" : "Not available for this dataset"}
+            disabled={!model}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <button type="submit" disabled={!question || !model}>
+            Ask
+          </button>
+        </div>
+      </form>
       <div role="status">
         {error && <p className="ask-warning">No answer: {error}</p>}
         {state === "answered" && warning && <p className="ask-warning">{warning}</p>}
-        {model ? <p className="note">{status(state, model)}</p> : <Blocked dataset={dataset} />}
+        <p className="note">{model ? status(state, model) : blocked(dataset)}</p>
       </div>
-    </form>
+      {error && model && model.host !== null && (
+        <KeyAgain dataset={dataset.name} host={model.host} onGiven={() => onAsk(question)} />
+      )}
+      {model && (
+        <button type="button" className="quiet" onClick={onChangeModel}>
+          Use another question model
+        </button>
+      )}
+    </section>
   );
 }

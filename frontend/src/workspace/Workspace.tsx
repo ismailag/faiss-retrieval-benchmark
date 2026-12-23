@@ -21,6 +21,7 @@ import { SpaceSkeleton } from "../playground/space/SpaceSkeleton";
 import type { KeptCamera } from "../playground/space/stage";
 import { useHidden } from "../playground/useHidden";
 import { useRequest } from "../useRequest";
+import { ModelSetup } from "./ModelSetup";
 import { MapSettings, SearchSettings } from "./SearchSettings";
 import type { Jobs } from "./jobs";
 
@@ -81,10 +82,13 @@ export function Workspace({
   dataset,
   config,
   jobs,
+  taken,
 }: {
   dataset: StoredDataset;
   config: ConfigResponse;
   jobs: Jobs;
+  /** The names of the datasets that are here already. */
+  taken: readonly string[];
 }) {
   const { name } = dataset;
   const [params, setParams] = useState<Params>(() => storedParams(dataset, config));
@@ -95,6 +99,13 @@ export function Workspace({
   const asked = start !== null && "question" in start ? start.question : null;
   // Asking again after an error sends the same question once more.
   const [attempt, setAttempt] = useState(0);
+  // The user looks for another question model, until one passed its check.
+  const [changing, setChanging] = useState(false);
+  const { job } = jobs;
+  const passed = job?.kind === "model_check" && job.dataset === name && job.status === "succeeded" ? job.id : null;
+  useEffect(() => {
+    if (passed !== null) setChanging(false);
+  }, [passed]);
   const [hidden, toggle] = useHidden();
   const [sync, setSync] = useState(true);
 
@@ -156,7 +167,16 @@ export function Workspace({
         warning={result && weakMatch(result, dataset.question_model)}
         error={asked === null ? undefined : searchError}
         onAsk={ask}
+        onChangeModel={() => setChanging(true)}
       />
+      {dataset.has_text && (changing || !dataset.question_model) && (
+        <ModelSetup
+          dataset={dataset}
+          jobs={jobs}
+          taken={taken}
+          onClose={dataset.question_model ? () => setChanging(false) : undefined}
+        />
+      )}
       {asked !== null && texts}
       <SearchSettings dataset={dataset} params={params} config={config} onChange={setParams} />
       <AdviceCard dataset={dataset} params={params} config={config} jobs={jobs} onUse={setParams} />

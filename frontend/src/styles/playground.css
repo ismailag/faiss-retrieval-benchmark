@@ -273,7 +273,7 @@
   margin: 8px 0;
 }
 
-.ask input {
+.ask-row input {
   flex: 1;
   min-width: 0;
   padding: 9px 12px;
@@ -284,17 +284,17 @@
   font: 14px var(--font);
 }
 
-.ask input:disabled {
+.ask-row input:disabled {
   border-color: var(--line);
   background: transparent;
   cursor: not-allowed;
 }
 
-.ask input::placeholder {
+.ask-row input::placeholder {
   color: var(--ink-3);
 }
 
-.ask button {
+.ask-row button {
   padding: 0 20px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
@@ -302,11 +302,11 @@
   cursor: pointer;
 }
 
-.ask button:hover:not(:disabled) {
+.ask-row button:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
-.ask button:disabled {
+.ask-row button:disabled {
   color: var(--ink-3);
   cursor: default;
 }
@@ -319,6 +319,21 @@
   margin-bottom: 4px;
   padding-left: 10px;
   border-left: 2px solid var(--approx-only);
+}
+
+.ask .fields {
+  margin: 12px 0;
+}
+
+/* A button that looks like a link: it changes something few people need. */
+.quiet {
+  margin-top: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
 }
 
 /* --- the index advisor --------------------------------------------------------------------- */

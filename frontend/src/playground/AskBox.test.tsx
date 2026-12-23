@@ -9,7 +9,7 @@ const OTHER_MODEL: StoredDataset = { ...DOCS, dim: 384, question_model: null };
 const NO_TEXT: StoredDataset = { ...DOCS, name: "glove", has_text: false, question_model: null };
 
 const box = (state: AskState, dataset = DOCS, more: { warning?: string; error?: string } = {}) =>
-  renderToStaticMarkup(<AskBox dataset={dataset} state={state} onAsk={() => {}} {...more} />);
+  renderToStaticMarkup(<AskBox dataset={dataset} state={state} onAsk={() => {}} onChangeModel={() => {}} {...more} />);
 
 describe("AskBox", () => {
   it("cannot send an empty question", () => {
@@ -32,6 +32,12 @@ describe("AskBox", () => {
     expect(textOf(box("idle", OWN, { error: "cannot reach llm.example" }))).toContain(
       "No answer: cannot reach llm.example",
     );
+  });
+
+  it("takes the key again only when a question to the user's own model failed", () => {
+    expect(textOf(box("idle", OWN, { error: "needs an API key" }))).toContain("API key for llm.example:8443");
+    expect(box("idle", OWN)).not.toContain("API key");
+    expect(box("idle", DOCS, { error: "out of memory" })).not.toContain("API key");
   });
 
   it("says why the first question is slow", () => {
@@ -66,16 +72,9 @@ describe("AskBox on a dataset that takes no questions", () => {
     expect(html).not.toContain("press Enter");
   });
 
-  it("says that the unknown model is the reason, and how to check it or make new vectors", () => {
-    const shown = textOf(box("idle", OTHER_MODEL));
-    expect(shown).toContain("not known which model made its vectors");
-    expect(shown).toContain("vecbench model check --dataset docs");
-    expect(shown).toContain("vecbench data embed --from docs --name docs-bge");
-  });
-
-  it("says that missing text is the reason, without a command that would fail", () => {
-    const shown = textOf(box("idle", NO_TEXT));
-    expect(shown).toContain("holds no text");
-    expect(shown).not.toContain("data embed");
+  it("tells a missing model from a missing text", () => {
+    expect(textOf(box("idle", OTHER_MODEL))).toContain("First set the model that made its vectors");
+    expect(textOf(box("idle", NO_TEXT))).toContain("holds no text");
+    expect(textOf(box("idle", NO_TEXT))).not.toContain("model");
   });
 });

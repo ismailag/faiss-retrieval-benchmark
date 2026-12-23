@@ -115,6 +115,8 @@ export const api = {
     ),
   removeDataset: (name: string) =>
     request<void>(`/api/datasets/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  giveModelKey: (name: string, key: string) =>
+    request<void>(`/api/datasets/${encodeURIComponent(name)}/model-key`, send("PUT", { api_key: key })),
   inspectQdrant: (source: QdrantSource, signal: AbortSignal) =>
     request<Schemas["QdrantSourceResponse"]>("/api/sources/qdrant/inspect", send("POST", source, signal)),
   inspectS3Vectors: (source: S3VectorsSource, signal: AbortSignal) =>

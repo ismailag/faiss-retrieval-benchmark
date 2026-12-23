@@ -18,6 +18,7 @@ describe("answers without a body", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
 
     await expect(api.removeDataset("docs")).resolves.toBeUndefined();
+    await expect(api.giveModelKey("docs", "k")).resolves.toBeUndefined();
   });
 });
 
