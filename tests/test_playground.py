@@ -694,15 +694,31 @@ def test_a_cached_map_is_not_used_after_the_files_change(tmp_path: Path) -> None
         stored_view(spec)
 
 
-def test_a_map_needs_more_vectors_than_three_times_the_perplexity(tmp_path: Path) -> None:
-    vectors = make_dataset(n_base=90, n_queries=3, dim=8, n_clusters=2, spread=0.5, seed=0)
+def few(root: Path, n: int, dim: int = 2) -> StoredPlayground:
+    vectors = make_dataset(n_base=n, n_queries=3, dim=8, n_clusters=2, spread=0.5, seed=0)
     source = Source(kind="file", origin="unit test", public=False)
-    write_dataset(tmp_path, "few", vectors.base, vectors.queries, source=source)
+    write_dataset(root, "few", vectors.base, vectors.queries, source=source)
+    return StoredPlayground(root=root, name="few", seed=0, n_points=100, dim=dim)
 
-    with pytest.raises(
-        ValueError, match="a t-SNE map needs more than 90 vectors; the sample has 90"
-    ):
-        stored_view(StoredPlayground(root=tmp_path, name="few", seed=0, n_points=100))
+
+@pytest.mark.parametrize("dim", [2, 3])
+@pytest.mark.parametrize("n", [4, 12, 90])
+def test_a_small_dataset_is_drawn_and_searched(tmp_path: Path, n: int, dim: int) -> None:
+    """Fewer vectors than t-SNE's usual number of neighbors: a first try is often this small."""
+    spec = few(tmp_path, n, dim)
+
+    view = stored_view(spec)
+    result = compare_stored(spec, view.points[1].tolist(), k=3, approx=hnsw(STRONG, 20))
+
+    assert view.points.shape == (n, dim)
+    assert np.isfinite(view.points).all()
+    assert len(np.unique(view.points, axis=0)) == n
+    assert result.recall == 1.0
+
+
+def test_a_map_of_three_vectors_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="a map needs at least 4 vectors; the dataset has 3"):
+        stored_view(few(tmp_path, 3))
 
 
 @pytest.mark.parametrize(
