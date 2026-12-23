@@ -1,6 +1,8 @@
 import type { components } from "./api-schema.gen";
 
 type Schemas = components["schemas"];
+export type Advice = Schemas["Advice"];
+export type AdviceSetting = Schemas["Setting"];
 export type BenchmarkResult = Schemas["BenchmarkResult"];
 export type BenchmarkSummary = Schemas["BenchmarkSummaryOut"];
 export type ConfigResponse = Schemas["ConfigResponse"];
@@ -83,6 +85,11 @@ export const api = {
   storedNeighborhood: (name: string, view: StoredViewParams, row: number, signal: AbortSignal) =>
     request<NeighborhoodResponse>(
       `/api/playground/stored/${encodeURIComponent(name)}/neighborhood?${queryString({ ...view, row })}`,
+      { signal },
+    ),
+  storedAdvice: (name: string, targetRecall: number, signal: AbortSignal) =>
+    request<Advice>(
+      `/api/playground/stored/${encodeURIComponent(name)}/advice?${queryString({ target_recall: targetRecall })}`,
       { signal },
     ),
   storedSearch: (name: string, body: StoredSearchRequest, signal: AbortSignal) =>

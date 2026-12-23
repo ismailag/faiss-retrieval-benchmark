@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { SearchResponse } from "../api";
-import { MissCost, missSentence } from "./MissCost";
+import { MissCost, missSentence, weakMatch } from "./MissCost";
 
 const timing = { median: 1, min: 1, max: 1 };
 
@@ -53,6 +53,28 @@ describe("missSentence", () => {
 
   it("says when nothing was lost", () => {
     expect(missSentence({ ...PERFECT, approx_index: "ivf" })).toBe("IVF found all 3 texts that exact search found.");
+  });
+});
+
+describe("weakMatch", () => {
+  const asked = (best: number): SearchResponse => ({
+    ...RESULT,
+    embed_ms: 45,
+    exact: { ids: [5, 7, 9], scores: [best, 0.4, 0.3] },
+  });
+
+  it("warns when no text is close to the question", () => {
+    expect(weakMatch(asked(0.49))).toContain("No text is close to this question (best similarity 0.49)");
+    expect(weakMatch(asked(0.49))).toContain("may hold no answer");
+  });
+
+  it("says nothing when a text is close", () => {
+    expect(weakMatch(asked(0.5))).toBeUndefined();
+    expect(weakMatch(asked(0.75))).toBeUndefined();
+  });
+
+  it("judges only questions: a clicked spot has no answer to miss", () => {
+    expect(weakMatch({ ...asked(0.2), embed_ms: null })).toBeUndefined();
   });
 });
 

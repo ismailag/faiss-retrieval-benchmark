@@ -33,6 +33,15 @@ describe("AskBox", () => {
     expect(searching).not.toContain("HNSW lost");
   });
 
+  it("warns above the outcome when no text is close to the question", () => {
+    const html = renderToStaticMarkup(
+      <AskBox asked="Who?" state="answered" warning="No text is close." outcome="HNSW lost 1." onAsk={() => {}} />,
+    );
+    expect(html.indexOf("No text is close.")).toBeGreaterThan(-1);
+    expect(html.indexOf("No text is close.")).toBeLessThan(html.indexOf("HNSW lost 1."));
+    expect(box("Who?", "answered")).not.toContain("ask-warning");
+  });
+
   it("says why the first question is slow", () => {
     expect(box("Who?", "searching")).toContain("loads the model");
   });

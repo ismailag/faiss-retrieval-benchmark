@@ -41,6 +41,10 @@ class HnswParams:
             raise ValueError(f"ef_construction must be >= 1, got {self.ef_construction}")
 
 
+MIN_POINTS_PER_CELL = 39
+"""FAISS k-means asks for at least this many training points per IVF cell."""
+
+
 @dataclass(frozen=True)
 class IvfParams:
     kind: ClassVar[Literal["ivf"]] = "ivf"

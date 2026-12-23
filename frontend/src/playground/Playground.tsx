@@ -10,9 +10,10 @@ import {
   api,
 } from "../api";
 import { useRequest } from "../useRequest";
+import { AdviceCard } from "./AdviceCard";
 import { AskBox, type AskState } from "./AskBox";
 import { Controls, type Dimension, type Params, consistent, paramsFrom } from "./Controls";
-import { MissCost, missSentence } from "./MissCost";
+import { MissCost, missSentence, weakMatch } from "./MissCost";
 import { MetricsBar, NeighborTable } from "./Results";
 import { NoProjection, ProjectionMode, type ProjectionSettings, START_SETTINGS } from "./projection/ProjectionMode";
 import { Legend } from "./space/Legend";
@@ -247,6 +248,7 @@ export function Playground({ config }: { config: ConfigResponse }) {
           key={stored.name}
           asked={asked}
           state={askState}
+          warning={result && weakMatch(result)}
           outcome={result && missSentence(result)}
           onAsk={(question) => setStart({ question })}
         />
@@ -306,6 +308,16 @@ export function Playground({ config }: { config: ConfigResponse }) {
         onSource={choose}
         projection={projecting}
       />
+      {!projecting && stored && (
+        <AdviceCard
+          key={`advice:${stored.name}`}
+          dataset={stored.name}
+          params={params}
+          limits={config.limits}
+          minPointsPerCell={config.min_points_per_cell}
+          onUse={setParams}
+        />
+      )}
       {!projecting && result && <MetricsBar result={result} loading={search.loading || points.loading} />}
       {!projecting && result && stored && (
         <MissCost

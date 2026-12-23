@@ -47,6 +47,7 @@ from vecbench.projection_quality import (
     preservation,
 )
 from vecbench.search import (
+    MIN_POINTS_PER_CELL,
     HnswParams,
     IvfParams,
     Metric,
@@ -68,8 +69,6 @@ from vecbench.store import (
 
 TIMING_REPEATS = 25
 DIMENSIONS = (2, 3)
-MIN_POINTS_PER_CELL = 39
-"""FAISS k-means asks for at least this many training points per IVF cell."""
 TSNE_PERPLEXITY = 30
 """t-SNE's neighborhood size (openTSNE's default). t-SNE weighs about three times as many
 neighbors of each vector, so a map needs more vectors than ``3 * TSNE_PERPLEXITY``."""

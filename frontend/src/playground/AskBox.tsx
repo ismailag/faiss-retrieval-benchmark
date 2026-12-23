@@ -14,12 +14,15 @@ const STATUS: Record<AskState, string> = {
 export function AskBox({
   asked,
   state,
+  warning,
   outcome,
   onAsk,
 }: {
   /** The question on screen; null while the query is a spot on the map. */
   asked: string | null;
   state: AskState;
+  /** Set when the texts may hold no answer to this question. */
+  warning?: string;
   /** What the approximate search lost for this question, in one line. */
   outcome?: string;
   onAsk: (question: string) => void;
@@ -49,6 +52,7 @@ export function AskBox({
         </button>
       </div>
       <div role="status">
+        {state === "answered" && warning && <p className="ask-warning">{warning}</p>}
         {state === "answered" && outcome && (
           <p>
             {outcome} <a href="#texts">Read the texts</a>
