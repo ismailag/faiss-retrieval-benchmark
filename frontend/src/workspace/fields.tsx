@@ -12,7 +12,7 @@ export function TextField({
   label: string;
   value: string;
   onChange: (value: string) => void;
-  /** A key: shown as dots, and never offered to the browser's password store. */
+  /** A key: shown as dots, and the browser is asked not to fill in a saved password. */
   secret?: boolean;
   placeholder?: string;
   hint?: ReactNode;
