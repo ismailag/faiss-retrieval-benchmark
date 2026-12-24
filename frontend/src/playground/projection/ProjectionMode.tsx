@@ -1,5 +1,5 @@
 import { type RefObject, Suspense, lazy, useEffect, useMemo, useState } from "react";
-import { type StoredDataset, type StoredPointsResponse, type StoredViewParams, api } from "../../api";
+import { type StoredPointsResponse, type StoredViewParams, api } from "../../api";
 import { useRequest } from "../../useRequest";
 import { SpaceSkeleton } from "../space/SpaceSkeleton";
 import { idOf } from "../space/encoding";
@@ -11,9 +11,9 @@ import { type Group, type Scores, chance, decodeScores, distribution, kStops, ne
 
 const ProjectionSpace = lazy(() => import("./ProjectionSpace"));
 
-export const TITLE = "Projection quality";
+export const TITLE = "Map quality";
 
-/** What the reader chose in the projection mode; the playground keeps it across mode switches. */
+/** What the reader chose in the map quality view; the page keeps it while the map shows a search. */
 export interface ProjectionSettings {
   k: number;
   /** Smooth the colors over nearby dots; the numbers stay raw. */
@@ -57,39 +57,6 @@ export function Headline({ scores, k }: { scores: Scores; k: number }) {
         ))}
       </dl>
     </>
-  );
-}
-
-/** Synthetic points are drawn where they are: there is no projection to look at. */
-export function NoProjection({
-  datasets,
-  onSource,
-}: {
-  datasets: readonly StoredDataset[];
-  onSource: (name: string) => void;
-}) {
-  return (
-    <section className="card projection-empty">
-      <h2>No projection to explore yet</h2>
-      <p className="note">
-        The synthetic points already have 2 or 3 dimensions, so they are drawn exactly where they are and no
-        neighbor is lost. Choose a stored dataset to see what its map keeps.
-      </p>
-      {datasets.length > 0 ? (
-        <div className="toolbar">
-          {datasets.map((d) => (
-            <button key={d.name} type="button" onClick={() => onSource(d.name)}>
-              {d.name} · {d.dim}-D
-            </button>
-          ))}
-        </div>
-      ) : (
-        <p className="note">
-          There is no stored dataset. Import one, then reload this page:{" "}
-          <code>uv run vecbench data import ann-benchmarks --dataset glove-100-angular</code>
-        </p>
-      )}
-    </section>
   );
 }
 

@@ -105,10 +105,13 @@ class JobRunner:
         self._runs: dict[str, _Run] = {}
         self._starting = threading.Lock()
 
+    def jobs(self) -> list[Job]:
+        """The remembered jobs, oldest first."""
+        return [run.job for run in list(self._runs.values())]
+
     def running(self) -> Job | None:
         """The job that runs now."""
-        jobs = [run.job for run in list(self._runs.values())]
-        return next((job for job in jobs if job.status == "running"), None)
+        return next((job for job in self.jobs() if job.status == "running"), None)
 
     def start(
         self,

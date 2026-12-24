@@ -77,7 +77,9 @@ dimensions takes about 50 ms (one probe, i7-1265U), so 25 repeats would take ove
 DIMENSIONS = (2, 3)
 TSNE_PERPLEXITY = 30
 """t-SNE's neighborhood size (openTSNE's default). t-SNE weighs about three times as many
-neighbors of each vector, so a map needs more vectors than ``3 * TSNE_PERPLEXITY``."""
+neighbors of each vector, so a map of fewer vectors uses a smaller one (``_projection``)."""
+MIN_MAPPED = 4
+"""A map of fewer vectors shows nothing: with 4, t-SNE looks at 3 neighbors of each."""
 TSNE_THREADS = 4
 """Threads openTSNE fits a map with. Probe (2026-12-21, GloVe-100, 3,000 vectors, 2-D and 3-D):
 1 and 4 threads each gave the same map twice for the same seed. On 10,000 vectors in 3-D, 4
@@ -360,6 +362,13 @@ def _stored_map(spec: StoredPlayground) -> _StoredMap:
     return _tsne_map(spec, check_dataset(spec.root, spec.name).sha256)
 
 
+def _projection(n: int) -> TsneProjection:
+    """``MAP_PROJECTION``, looking at fewer neighbors when ``n`` vectors do not have so many."""
+    if n < MIN_MAPPED:
+        raise ValueError(f"a map needs at least {MIN_MAPPED} vectors; the dataset has {n}")
+    return dataclasses.replace(MAP_PROJECTION, perplexity=min(TSNE_PERPLEXITY, (n - 1) / 3))
+
+
 @functools.lru_cache(maxsize=MAP_CACHE_SIZE)
 def _tsne_map(spec: StoredPlayground, sha256: str) -> _StoredMap:
     """Fit ``MAP_PROJECTION`` on one sample. ``sha256``, the dataset's version, only keys the cache.
@@ -377,7 +386,7 @@ def _tsne_map(spec: StoredPlayground, sha256: str) -> _StoredMap:
     )
     rows = searched[np.sort(drawn)]
     base = prepare(read_vectors(spec.root, manifest, rows), Metric.COSINE)
-    fitted = MAP_PROJECTION.fit(base, spec.dim, spec.seed)
+    fitted = _projection(len(base)).fit(base, spec.dim, spec.seed)
     view = StoredView(
         points=fitted.points,
         rows=rows,

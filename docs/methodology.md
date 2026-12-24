@@ -198,12 +198,12 @@ What the full table shows:
 - Peak memory is the growth of the process during the fit: the fit's working memory, not the size of the map. It needs Linux (`/proc`); elsewhere it is not recorded.
 - Only 3,000 vectors. The playground draws up to 10,000. A 10,000-vector run was not needed to choose (t-SNE led at every k by more than the ranges); whether the ranking holds there is not measured by this benchmark.
 
-## Neighborhood recall per vector (the projection mode)
+## Neighborhood recall per vector (the map quality view)
 
-The web app's projection mode colors a stored dataset's t-SNE map by the recall of each vector. It is a view of one map, not a published benchmark.
+The web app's map quality view colors a stored dataset's t-SNE map by the recall of each vector. It is a view of one map, not a published benchmark.
 
 - **Measure.** For vector i of the N sampled vectors, recall@K(i) = |N_vectors(i, K) ∩ N_map(i, K)| / K, with the populations and metrics of the projection benchmark above: exact cosine search on the normalized vectors, exact Euclidean search on the map, the same N rows in both, row i left out of both. The mean over the vectors is the neighborhood recall@K defined above; the tests check that it equals `projection_quality.evaluate`.
-- **Two means.** The Retrieval mode's legend measures the first 1,000 sampled vectors, and the projection mode all of them, so the two can differ slightly (GloVe-100, 3,000 vectors, seed 7, 2-D: 0.256 and 0.261 at K = 10).
+- **Two means.** The legend of the search view measures the first 1,000 sampled vectors, and the map quality view all of them, so the two can differ slightly (GloVe-100, 3,000 vectors, seed 7, 2-D: 0.256 and 0.261 at K = 10).
 - **K** goes from 1 to 200, and stays below N / 2. A random map has an expected recall@K of K / (N − 1), so recall rises with K even without any structure; the timeline draws that line. It is 0.3% at K = 10 and 6.7% at K = 200 for 3,000 vectors.
 - **Groups.** At K, a true neighbor is preserved when its rank on the map is at most K, and displaced otherwise; a false neighbor is among the K nearest dots with a true rank above K. There are always as many false neighbors as displaced ones.
 - **Smoothing** averages the colors over a dot and its 15 nearest dots on the map. It changes no number, no histogram bar and no tooltip.

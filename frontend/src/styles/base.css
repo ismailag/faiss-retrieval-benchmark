@@ -88,24 +88,17 @@ button {
   color: var(--ink-2);
   padding: 6px 12px;
   border-radius: var(--radius-small);
-  cursor: pointer;
+  text-decoration: none;
 }
 
 .tab:hover {
   color: var(--ink);
 }
 
-.tab[aria-selected="true"] {
+.tab[aria-current="page"] {
   color: var(--ink);
   border-color: var(--line);
   background: var(--surface);
-}
-
-.tab .tag {
-  margin-left: 8px;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--ink-3);
 }
 
 .status-pill {
@@ -115,12 +108,58 @@ button {
   color: var(--ink-3);
 }
 
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+
+.page-head h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.narrow {
+  max-width: 860px;
+}
+
+a {
+  color: var(--accent);
+}
+
+.button {
+  display: inline-block;
+  color: var(--ink);
+  text-decoration: none;
+  padding: 6px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.button:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+
 .banner {
   margin: 16px 28px 0;
   padding: 10px 14px;
   border: 1px solid color-mix(in srgb, var(--missed) 55%, transparent);
   border-radius: var(--radius-small);
   background: color-mix(in srgb, var(--missed) 8%, var(--surface));
+}
+
+.page .banner {
+  margin: 0;
 }
 
 .page {

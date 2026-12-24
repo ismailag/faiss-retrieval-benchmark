@@ -1,41 +1,66 @@
 import { useState } from "react";
 import { api } from "./api";
-import { Dashboard } from "./dashboard/Dashboard";
-import { Playground } from "./playground/Playground";
+import { Connect } from "./workspace/Connect";
+import { DataList } from "./workspace/DataList";
+import { JobBar } from "./workspace/JobBar";
+import { Workspace } from "./workspace/Workspace";
+import { useJobs } from "./workspace/jobs";
+import { Learn } from "./learn/Learn";
+import { type Route, hashOf, useRoute } from "./route";
 import { useRequest } from "./useRequest";
 
-type Tab = "playground" | "benchmarks";
+const HOME: Route = { page: "data", dataset: null };
 
 export function App() {
-  const [tab, setTab] = useState<Tab>("playground");
+  const route = useRoute();
   const health = useRequest("health", () => api.health(), 0);
   const config = useRequest("config", () => api.config(), 0);
+  const jobs = useJobs();
+  // The list changes when a job ends (new data, a question model) and when a dataset is removed.
+  const [removed, setRemoved] = useState(0);
+  const datasets = useRequest(`datasets:${jobs.ended}:${removed}`, () => api.datasets(), 0);
+
+  const page = () => {
+    if (!config.data || !datasets.data) return <p className="note">{config.error ? "" : "Loading…"}</p>;
+    const taken = datasets.data.map((d) => d.name);
+    if (route.page === "learn") {
+      return <Learn route={route} datasets={datasets.data.filter((d) => d.public)} config={config.data} jobs={jobs} />;
+    }
+    if (route.page === "connect") return <Connect jobs={jobs} taken={taken} />;
+    if (route.dataset === null) {
+      return (
+        <DataList datasets={datasets.data.filter((d) => !d.public)} onRemoved={() => setRemoved((n) => n + 1)} />
+      );
+    }
+    const dataset = datasets.data.find((d) => d.name === route.dataset);
+    if (dataset) {
+      return <Workspace key={dataset.name} dataset={dataset} config={config.data} jobs={jobs} taken={taken} />;
+    }
+    if (datasets.loading) return <p className="note">Loading…</p>;
+    return (
+      <p>
+        There is no dataset {route.dataset} on this computer. <a href={hashOf(HOME)}>Show your data</a>
+      </p>
+    );
+  };
 
   return (
     <>
       <header className="topbar">
         <div className="brand">
-          vecbench<small>exact vs HNSW vs IVF vector search</small>
+          vecbench<small>test vector search on your own data</small>
         </div>
-        <nav className="tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
+        <nav className="tabs" aria-label="Pages">
+          <a className="tab" href={hashOf(HOME)} aria-current={route.page === "learn" ? undefined : "page"}>
+            Your data
+          </a>
+          <a
             className="tab"
-            aria-selected={tab === "playground"}
-            onClick={() => setTab("playground")}
+            href={hashOf({ page: "learn", topic: "points" })}
+            aria-current={route.page === "learn" ? "page" : undefined}
           >
-            Playground<span className="tag">2-D / 3-D · synthetic or your data · educational</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            className="tab"
-            aria-selected={tab === "benchmarks"}
-            onClick={() => setTab("benchmarks")}
-          >
-            Benchmarks<span className="tag">100-d and 128-d · cosine · measured</span>
-          </button>
+            Learn
+          </a>
         </nav>
         <span className="status-pill">
           {health.data
@@ -49,17 +74,11 @@ export function App() {
           and reload this page.
         </div>
       )}
-      <main className="page">
-        {tab === "playground" ? (
-          config.data ? (
-            <Playground config={config.data} />
-          ) : (
-            <p className="note">{config.error ? "" : "Loading the playground…"}</p>
-          )
-        ) : (
-          <Dashboard />
-        )}
-      </main>
+      {datasets.error && !health.error && (
+        <div className="banner">Your data could not be listed: {datasets.error}</div>
+      )}
+      <JobBar jobs={jobs} />
+      <main className="page">{page()}</main>
     </>
   );
 }

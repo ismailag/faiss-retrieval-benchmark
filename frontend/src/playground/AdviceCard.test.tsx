@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Advice, AdviceSetting, ConfigResponse } from "../api";
 import { AdviceView, settingsFrom } from "./AdviceCard";
-import type { Params } from "./Controls";
+import type { Params } from "./params";
 
 const LIMITS: ConfigResponse["limits"] = {
   n_points: { min: 100, max: 10_000 },
@@ -116,7 +116,7 @@ describe("AdviceView", () => {
   it("offers the settings only when the playground can use them", () => {
     expect(view(ADVICE)).not.toMatch(/<button[^>]* disabled/);
     expect(view(ADVICE, null)).toMatch(/<button[^>]* disabled/);
-    expect(text(view(ADVICE, null))).toContain("outside the playground's limits");
+    expect(text(view(ADVICE, null))).toContain("outside the limits of the search settings");
     expect(text(view(ADVICE, PARAMS, true))).toContain("In use");
   });
 

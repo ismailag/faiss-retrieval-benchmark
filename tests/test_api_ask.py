@@ -88,6 +88,16 @@ def _exact_ids(data_dir: Path, question: str, k: int) -> list[int]:
     return [int(i) for i in np.argsort(-(base @ tiny_model.expected_vector(question)))[:k]]
 
 
+@pytest.mark.usefixtures("client")  # the tiny model in the place of BGE-M3
+def test_a_model_on_this_computer_takes_no_key(data_dir: Path, tmp_path: Path) -> None:
+    local = TestClient(create_app(results_dir=tmp_path / "r", data_dir=data_dir, local=True))
+
+    response = local.put("/api/datasets/docs-tiny/model-key", json={"api_key": "k"})
+
+    assert response.status_code == 404
+    assert "go to no web address" in response.json()["detail"]
+
+
 def test_a_question_finds_the_texts_nearest_to_its_own_vector(
     client: TestClient, data_dir: Path
 ) -> None:

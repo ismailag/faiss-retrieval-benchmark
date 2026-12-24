@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { type Advice, type AdviceSetting, type ConfigResponse, type StoredDataset, api } from "../api";
 import { useRequest } from "../useRequest";
-import { type Params, consistent } from "./Controls";
+import { type Jobs, StartJob } from "../workspace/jobs";
+import { type Params, consistent } from "./params";
 
 /** The recall a fast index must reach: loose, usual and strict. */
 const TARGETS = [0.9, 0.95, 0.99] as const;
 
 /**
- * The playground's parameters with an advised setting and the k it was measured for, or null when
- * the playground cannot search with exactly that setting.
+ * The search settings with an advised setting and the k it was measured for, or null when the page
+ * cannot search with exactly that setting.
  */
 export function settingsFrom(
   fast: AdviceSetting,
@@ -37,7 +38,7 @@ export function AdviceView({
   onUse,
 }: {
   advice: Advice;
-  /** The parameters the button sets; null when the playground cannot use the advised index. */
+  /** The parameters the button sets; null when the page cannot use the advised index. */
   settings: Params | null;
   inUse: boolean;
   onUse: (params: Params) => void;
@@ -56,12 +57,12 @@ export function AdviceView({
           <p className="advice-name">{fast ? fast.label : "None"}</p>
           <p className="note">{advice.fast_reason}</p>
           {fast && (
-            <button type="button" disabled={inUse || settings === null} onClick={() => settings && onUse(settings)}>
+            <button type="button" className="button" disabled={inUse || settings === null} onClick={() => settings && onUse(settings)}>
               {inUse ? "In use" : "Use these settings"}
             </button>
           )}
           {fast && settings === null && (
-            <span className="note"> This setting is outside the playground's limits.</span>
+            <span className="note"> This setting is outside the limits of the search settings above.</span>
           )}
         </div>
       </div>
@@ -74,25 +75,35 @@ export function AdviceView({
   );
 }
 
-/** The advice `vecbench advise` measured for a stored dataset, for the recall the user needs. */
+/** The best settings for the recall the user needs, once they were measured on this dataset. */
 export function AdviceCard({
   dataset,
   params,
-  limits,
-  minPointsPerCell,
+  config,
+  jobs,
   onUse,
 }: {
   dataset: StoredDataset;
   params: Params;
-  limits: ConfigResponse["limits"];
-  minPointsPerCell: number;
+  config: ConfigResponse;
+  jobs: Jobs;
   onUse: (params: Params) => void;
 }) {
+  const { stored_limits: limits, min_points_per_cell } = config;
   const [target, setTarget] = useState<number>(0.95);
-  const advice = useRequest(`${dataset.name}|${target}`, (signal) => api.storedAdvice(dataset.name, target, signal), 0);
+  const advice = useRequest(
+    `${dataset.name}|${target}|${jobs.ended}`,
+    (signal) => api.storedAdvice(dataset.name, target, signal),
+    0,
+  );
+  const measure = (label: string) => (
+    <StartJob jobs={jobs} body={() => ({ kind: "advise", dataset: dataset.name })}>
+      {label}
+    </StartJob>
+  );
   const fast = advice.data?.fast;
   const settings =
-    advice.data && fast ? settingsFrom(fast, advice.data.k, params, limits, minPointsPerCell, dataset.n_searched) : null;
+    advice.data && fast ? settingsFrom(fast, advice.data.k, params, limits, min_points_per_cell, dataset.n_searched) : null;
   return (
     <section className="card advice" aria-label="Index advisor">
       <header>
@@ -108,15 +119,32 @@ export function AdviceCard({
           </div>
         </div>
       </header>
-      {advice.error && <p className="note">{advice.error}</p>}
-      {!advice.error && !advice.data && <p className="note">Loading the advice…</p>}
+      {advice.error && (
+        <>
+          <p className="note">{advice.error}</p>
+          {measure("Measure again")}
+        </>
+      )}
+      {!advice.error && advice.data === undefined && <p className="note">Loading the advice…</p>}
+      {!advice.error && advice.data === null && (
+        <>
+          <p className="note">
+            Not measured yet. This builds many indexes over your data and measures each one: about a minute for a few
+            thousand vectors, hours for a million. You can stop it at any time.
+          </p>
+          {measure("Find the best settings")}
+        </>
+      )}
       {!advice.error && advice.data && (
-        <AdviceView
-          advice={advice.data}
-          settings={settings}
-          inUse={settings !== null && JSON.stringify(settings) === JSON.stringify(params)}
-          onUse={onUse}
-        />
+        <>
+          <AdviceView
+            advice={advice.data}
+            settings={settings}
+            inUse={settings !== null && JSON.stringify(settings) === JSON.stringify(params)}
+            onUse={onUse}
+          />
+          {measure("Measure again")}
+        </>
       )}
     </section>
   );

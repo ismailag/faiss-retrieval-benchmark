@@ -90,8 +90,8 @@ export function MetricsBar({
       <p className="note" style={{ flexBasis: "100%", margin: 0 }}>
         Latency: one query on the server, median and min–max of {repeats} alternating repeats.
         {cosine
-          ? ` Not a benchmark: one query over ${result.n_searched.toLocaleString("en-US")} vectors. Measured numbers are in the Benchmarks tab.`
-          : " Not a benchmark: tiny 2-D and 3-D searches are dominated by call overhead. Measured numbers are in the Benchmarks tab."}
+          ? ` Not a benchmark: one query over ${result.n_searched.toLocaleString("en-US")} vectors. The index advice measures many queries.`
+          : " Not a benchmark: tiny 2-D and 3-D searches are dominated by call overhead. Measured numbers are under Benchmarks."}
         {cells &&
           ` IVF distances: every cell center (${cells.centroids.length}) plus every point in the ${cells.searched_cells.length} scanned cells.`}
         {result.empty_slots > 0 &&

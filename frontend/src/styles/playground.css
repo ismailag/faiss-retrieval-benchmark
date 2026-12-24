@@ -1,10 +1,4 @@
-/* --- playground ------------------------------------------------------------------------ */
-
-.playground {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
+/* --- settings ------------------------------------------------------------------------- */
 
 .controls {
   display: grid;
@@ -156,6 +150,7 @@
   flex-wrap: wrap;
 }
 
+.toolbar a,
 .toolbar button {
   border: 1px solid var(--line);
   background: transparent;
@@ -163,8 +158,10 @@
   padding: 5px 12px;
   border-radius: var(--radius-small);
   cursor: pointer;
+  text-decoration: none;
 }
 
+.toolbar a:hover,
 .toolbar button:hover:not(:disabled) {
   background: var(--surface-2);
 }
@@ -174,6 +171,7 @@
   cursor: default;
 }
 
+.toolbar a[aria-current="page"],
 .toolbar button[aria-selected="true"] {
   background: var(--surface-2);
   border-color: var(--line-strong);
@@ -186,14 +184,83 @@
   gap: 8px 14px;
 }
 
+.mode-switch .segmented a,
 .mode-switch .segmented button {
   padding: 6px 16px;
   font: 12.5px var(--font);
 }
 
-/* The projection mode has only the dataset to choose. */
-.controls[data-projection] {
-  grid-template-columns: minmax(150px, 0.4fr) minmax(0, 2fr);
+/* Only on a wide window: a narrow one puts all settings in one column (dashboard.css). */
+@media (min-width: 1001px) {
+  .controls[data-of="search"] {
+    grid-template-columns: minmax(150px, 0.4fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.controls .button {
+  align-self: flex-start;
+}
+
+.map-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 32px;
+}
+
+.map-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+}
+
+.map-settings .control {
+  width: 190px;
+}
+
+.details > summary {
+  padding: 4px 0;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.details > .card {
+  margin-top: 12px;
+}
+
+/* --- the list of datasets ---------------------------------------------------------------- */
+
+.datasets {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.datasets .card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 24px;
+}
+
+.datasets .note {
+  margin: 2px 0 0;
+}
+
+.dataset-name {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  padding: 40px 24px;
+  text-align: center;
 }
 
 /* --- the question field ---------------------------------------------------------------- */
@@ -209,7 +276,7 @@
   margin: 8px 0;
 }
 
-.ask input {
+.ask-row input {
   flex: 1;
   min-width: 0;
   padding: 9px 12px;
@@ -220,17 +287,17 @@
   font: 14px var(--font);
 }
 
-.ask input:disabled {
+.ask-row input:disabled {
   border-color: var(--line);
   background: transparent;
   cursor: not-allowed;
 }
 
-.ask input::placeholder {
+.ask-row input::placeholder {
   color: var(--ink-3);
 }
 
-.ask button {
+.ask-row button {
   padding: 0 20px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
@@ -238,23 +305,11 @@
   cursor: pointer;
 }
 
-.ask .ask-switch {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 8px 0;
-}
-
-.ask-switch button {
-  padding: 6px 14px;
+.ask-row button:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
-.ask button:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-
-.ask button:disabled {
+.ask-row button:disabled {
   color: var(--ink-3);
   cursor: default;
 }
@@ -269,8 +324,19 @@
   border-left: 2px solid var(--approx-only);
 }
 
-.ask a {
+.ask .fields {
+  margin: 12px 0;
+}
+
+/* A button that looks like a link: it changes something few people need. */
+.quiet {
+  margin-top: 6px;
+  padding: 0;
+  border: none;
+  background: none;
   color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
 }
 
 /* --- the index advisor --------------------------------------------------------------------- */
@@ -296,32 +362,8 @@
   margin: 12px 0;
 }
 
-.advice-answers button {
+.advice-answers .button {
   margin-top: 8px;
-}
-
-.controls-rebuild {
-  align-self: flex-start;
-}
-
-.advice-answers button,
-.controls-rebuild {
-  padding: 6px 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-small);
-  background: var(--surface-2);
-  cursor: pointer;
-}
-
-.advice-answers button:hover:not(:disabled),
-.controls-rebuild:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-
-.advice-answers button:disabled,
-.controls-rebuild:disabled {
-  color: var(--ink-3);
-  cursor: default;
 }
 
 .advice-name {
@@ -420,4 +462,141 @@
   .texts-body {
     grid-column: 1 / -1;
   }
+}
+
+/* --- forms, jobs and the connect page ------------------------------------------------------ */
+
+.button.primary {
+  border-color: var(--accent);
+}
+
+.button.danger {
+  border-color: var(--missed);
+}
+
+.problem {
+  margin: 0;
+  color: var(--missed);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step,
+.fields {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.step h2 {
+  font-size: 15px;
+}
+
+.step .note,
+.fields .note {
+  margin: 0;
+}
+
+.step-number {
+  display: inline-block;
+  width: 22px;
+  margin-right: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font: 12px/20px var(--mono);
+  text-align: center;
+  color: var(--ink-2);
+}
+
+.fields,
+.field {
+  width: 100%;
+  max-width: 460px;
+}
+
+.field label {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.field input,
+.field select {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 13px var(--font);
+}
+
+.field input::placeholder {
+  color: var(--ink-3);
+}
+
+.start-job {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.advice .start-job {
+  margin-top: 12px;
+}
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.confirm p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Below the top bar, and in view while the page scrolls: a job goes on across all pages. */
+.job {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 10px 28px;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+}
+
+.job[data-status="succeeded"] {
+  border-left-color: var(--correct);
+}
+
+.job[data-status="failed"] {
+  border-left-color: var(--missed);
+}
+
+.job p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.job-actions {
+  display: flex;
+  gap: 8px;
 }

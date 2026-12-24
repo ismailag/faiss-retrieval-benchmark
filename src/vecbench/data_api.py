@@ -26,7 +26,12 @@ from vecbench.databases import (
     list_s3vectors_indexes,
 )
 from vecbench.jobs import Job, JobKind, JobRunner, JobRunningError, JobStatus
-from vecbench.question_model import KEY_VARIABLE, model_url, question_model_path
+from vecbench.question_model import (
+    KEY_VARIABLE,
+    find_question_model,
+    model_url,
+    question_model_path,
+)
 from vecbench.retrieval import close_dataset
 from vecbench.sources import SourceError
 from vecbench.store import (
@@ -431,6 +436,12 @@ def start_job(new: NewJob, data_dir: DataDir, jobs: Jobs, model_keys: ModelKeys)
     return JobResponse.of(job)
 
 
+@router.get("/api/jobs")
+def list_jobs(jobs: Jobs) -> list[JobResponse]:
+    """The last jobs, oldest first, so that a page that was reloaded finds the running one."""
+    return [JobResponse.of(job) for job in jobs.jobs()]
+
+
 @router.get("/api/jobs/{job_id}", responses=NO_JOB)
 def job(job_id: str, jobs: Jobs) -> JobResponse:
     try:
@@ -446,6 +457,35 @@ def stop_job(job_id: str, jobs: Jobs) -> JobResponse:
         return JobResponse.of(jobs.cancel(job_id))
     except KeyError as error:
         raise HTTPException(404, "no job has this id") from error
+
+
+class ModelKey(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    api_key: SecretStr = Field(min_length=1)
+
+
+@router.put(
+    "/api/datasets/{name}/model-key",
+    status_code=204,
+    responses={
+        404: {
+            "model": DataErrorResponse,
+            "description": "No dataset has this name, or its questions go to no web address.",
+        }
+    },
+)
+def give_model_key(
+    name: DatasetName, given: ModelKey, data_dir: DataDir, model_keys: ModelKeys
+) -> None:
+    """Give the key of a checked question model again. A restarted server has forgotten it."""
+    try:
+        model = find_question_model(data_dir, read_manifest(data_dir, name))
+    except FileNotFoundError as error:
+        raise HTTPException(404, str(error)) from error
+    if model is None or model.url is None:
+        raise HTTPException(404, f"the questions to {name!r} go to no web address")
+    model_keys[model.url] = given.api_key.get_secret_value()
 
 
 @router.delete(

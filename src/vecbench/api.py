@@ -413,6 +413,7 @@ class StoredDatasetOut(BaseModel):
         description="The vectors that a search reads: all n_vectors, or a seeded sample above "
         "the search limit."
     )
+    public: bool = Field(description="A public dataset, not the user's own data.")
     source_hnsw: SourceHnsw | None = Field(
         description="The build settings of the HNSW index that the source searches with, when it "
         "tells them (Qdrant)."
@@ -671,6 +672,7 @@ def datasets(request: Request, data_dir: DataDir) -> list[StoredDatasetOut]:
                 n_queries=manifest.n_queries,
                 n_vectors=source_vector_count(manifest),
                 n_searched=searched_count(manifest),
+                public=manifest.source.public,
                 source_hnsw=manifest.source_hnsw,
                 has_text=manifest.text is not None,
                 question_model=None

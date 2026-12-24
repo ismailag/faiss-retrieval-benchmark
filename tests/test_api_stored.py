@@ -63,8 +63,14 @@ def test_datasets_lists_stored_datasets_without_their_origin(stored_client: Test
     sizes = {"dim": 12, "n_base": 1_500, "n_queries": 30, "n_vectors": 1_500, "n_searched": 1_500}
     no_text = {"has_text": False, "question_model": None}
     assert response.json() == [
-        {**sizes, "name": "glove-like", "source_hnsw": None, **no_text},
-        {**sizes, "name": "mine", "source_hnsw": {"m": 24, "ef_construction": 128}, **no_text},
+        {**sizes, "name": "glove-like", "public": True, "source_hnsw": None, **no_text},
+        {
+            **sizes,
+            "name": "mine",
+            "public": False,
+            "source_hnsw": {"m": 24, "ef_construction": 128},
+            **no_text,
+        },
     ]
     assert "private-host" not in response.text
 

@@ -180,6 +180,24 @@ def test_advice_runs_as_a_job(client: TestClient, data_dir: Path) -> None:
     assert client.get("/api/playground/stored/mine/advice").json()["n_base"] == 300
 
 
+def test_a_reloaded_page_finds_the_jobs(app: FastAPI, client: TestClient) -> None:
+    assert client.get("/api/jobs").json() == []
+    jobs = JobRunner(
+        command=[sys.executable, "-c", "import sys, time; time.sleep(int(sys.argv[1]))"]
+    )
+    app.state.jobs = jobs
+    first = jobs.start(kind="import", dataset="one", args=["0"])
+    jobs._runs[first.id].watcher.join()
+    jobs.start(kind="advice", dataset="two", args=["600"])
+
+    listed = client.get("/api/jobs").json()
+
+    assert [(j["dataset"], j["status"]) for j in listed] == [
+        ("one", "succeeded"),
+        ("two", "running"),
+    ]
+
+
 def test_an_unknown_job_is_not_found(client: TestClient) -> None:
     assert client.get("/api/jobs/absent").status_code == 404
     assert client.delete("/api/jobs/absent").status_code == 404
@@ -279,7 +297,9 @@ WRITES: list[tuple[str, str, dict[str, Any] | None]] = [
     ("POST", "/api/jobs", {"kind": "advise", "dataset": "mine"}),
     ("POST", "/api/jobs", {"kind": "check_model", "dataset": "mine"}),
     ("POST", "/api/jobs", {"kind": "embed", "source": "mine", "name": "new"}),
+    ("GET", "/api/jobs", None),
     ("GET", "/api/jobs/x", None),
+    ("PUT", "/api/datasets/mine/model-key", {"api_key": "k"}),
     ("DELETE", "/api/jobs/x", None),
     ("DELETE", "/api/datasets/mine", None),
 ]

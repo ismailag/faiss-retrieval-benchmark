@@ -80,8 +80,8 @@ export function MissCost({
   );
 
   return (
-    <section id="texts" className="card miss-cost" style={{ opacity: loading ? 0.6 : 1 }}>
-      <h3>Cost of a miss</h3>
+    <section className="card miss-cost" style={{ opacity: loading ? 0.6 : 1 }}>
+      <h3>Texts found and texts lost</h3>
       <p className="miss-sentence">{missSentence(result)}</p>
       <div className="miss-lists">
         <div>

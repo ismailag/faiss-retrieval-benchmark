@@ -26,6 +26,7 @@
   overflow: hidden;
 }
 
+.segmented a,
 .segmented button {
   border: none;
   background: none;
@@ -33,15 +34,23 @@
   padding: 3px 10px;
   font: 11px var(--mono);
   cursor: pointer;
+  text-decoration: none;
 }
 
-.segmented button:hover {
+.segmented a:hover,
+.segmented button:hover:not(:disabled) {
   color: var(--ink);
 }
 
+.segmented a[aria-current="page"],
 .segmented button[aria-pressed="true"] {
   background: var(--surface-2);
   color: var(--ink);
+}
+
+.segmented button:disabled {
+  color: var(--ink-3);
+  cursor: default;
 }
 
 .card-head {

@@ -11,6 +11,30 @@ async function failure(): Promise<ApiError> {
   return error;
 }
 
+describe("answers without a body", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reads nothing from a 204", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+
+    await expect(api.removeDataset("docs")).resolves.toBeUndefined();
+    await expect(api.giveModelKey("docs", "k")).resolves.toBeUndefined();
+  });
+});
+
+describe("advice", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const advice = () => api.storedAdvice("docs", 0.95, new AbortController().signal);
+
+  it("is null for a dataset that was not measured yet, and an error otherwise", async () => {
+    respond(JSON.stringify({ detail: "no advice yet" }), 404, "Not Found");
+    await expect(advice()).resolves.toBeNull();
+
+    respond(JSON.stringify({ detail: "the vectors changed" }), 409, "Conflict");
+    await expect(advice()).rejects.toThrow("the vectors changed");
+  });
+});
+
 describe("API errors", () => {
   afterEach(() => vi.unstubAllGlobals());
 
