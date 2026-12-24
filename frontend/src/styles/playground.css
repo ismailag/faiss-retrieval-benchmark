@@ -454,6 +454,18 @@
   margin: 12px 0 0;
 }
 
+.live .fields {
+  margin: 12px 0;
+}
+
+.live .miss-sentence {
+  margin: 14px 0 4px;
+}
+
+.live .miss-lists {
+  margin-top: 14px;
+}
+
 @media (max-width: 760px) {
   .texts summary {
     grid-template-columns: 22px 92px 1fr;

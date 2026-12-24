@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { type QuestionModel, type StoredDataset, api } from "../api";
 import { Waiting } from "../waiting";
-import { TextField } from "../workspace/fields";
+import { KeyForm } from "../workspace/KeyForm";
 
 /**
  * What happens with the question: nothing yet, it waits for the map it is drawn on, its search
@@ -33,38 +33,6 @@ function blocked({ name, has_text }: StoredDataset): string {
   return has_text
     ? `${name} takes no questions yet. First set the model that made its vectors.`
     : `${name} holds no text, so there is no answer to search for. Click the map to search from a spot.`;
-}
-
-/** Gives the key of the user's own model again: the server keeps it in memory only. */
-function KeyAgain({ dataset, host, onGiven }: { dataset: string; host: string; onGiven: () => void }) {
-  const [key, setKey] = useState("");
-  const [error, setError] = useState<string>();
-  return (
-    <form
-      className="fields"
-      onSubmit={(event) => {
-        event.preventDefault();
-        api.giveModelKey(dataset, key.trim()).then(
-          () => {
-            setError(undefined);
-            onGiven();
-          },
-          (reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)),
-        );
-      }}
-    >
-      <TextField
-        label={`API key for ${host}, if it needs one`}
-        value={key}
-        onChange={setKey}
-        secret
-        hint={error ?? "The server forgets the key when it restarts."}
-      />
-      <button type="submit" className="button" disabled={!key.trim()}>
-        Use this key and ask again
-      </button>
-    </form>
-  );
 }
 
 /**
@@ -123,7 +91,9 @@ export function AskBox({
         <p className="note">{waits ? <Waiting>{says}</Waiting> : says}</p>
       </div>
       {error && model && model.host !== null && (
-        <KeyAgain dataset={dataset.name} host={model.host} onGiven={() => onAsk(question)} />
+        <KeyForm host={model.host} give={(key) => api.giveModelKey(dataset.name, key)} onGiven={() => onAsk(question)}>
+          Use this key and ask again
+        </KeyForm>
       )}
       {model && (
         <button type="button" className="quiet" onClick={onChangeModel}>

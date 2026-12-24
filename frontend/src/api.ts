@@ -10,6 +10,8 @@ export type DatasetParams = Schemas["DatasetParams"];
 export type HealthResponse = Schemas["HealthResponse"];
 export type IndexResult = Schemas["IndexResult"];
 export type Job = Schemas["JobResponse"];
+export type LiveSearchRequest = Schemas["LiveSearchRequest"];
+export type LiveSearchResponse = Schemas["LiveSearchResponse"];
 export type Measured = Schemas["Measured"];
 export type NewJob =
   | Schemas["QdrantImport"]
@@ -113,10 +115,17 @@ export const api = {
       `/api/playground/stored/${encodeURIComponent(name)}/search`,
       send("POST", body, signal),
     ),
+  liveSearch: (name: string, body: LiveSearchRequest, signal: AbortSignal) =>
+    request<LiveSearchResponse>(
+      `/api/playground/stored/${encodeURIComponent(name)}/live-search`,
+      send("POST", body, signal),
+    ),
   removeDataset: (name: string) =>
     request<void>(`/api/datasets/${encodeURIComponent(name)}`, { method: "DELETE" }),
   giveModelKey: (name: string, key: string) =>
     request<void>(`/api/datasets/${encodeURIComponent(name)}/model-key`, send("PUT", { api_key: key })),
+  giveSourceKey: (name: string, key: string) =>
+    request<void>(`/api/datasets/${encodeURIComponent(name)}/source-key`, send("PUT", { api_key: key })),
   inspectQdrant: (source: QdrantSource, signal: AbortSignal) =>
     request<Schemas["QdrantSourceResponse"]>("/api/sources/qdrant/inspect", send("POST", source, signal)),
   inspectS3Vectors: (source: S3VectorsSource, signal: AbortSignal) =>
