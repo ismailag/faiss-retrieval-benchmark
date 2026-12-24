@@ -1,0 +1,130 @@
+# Guide
+
+What the app does in detail, and the commands behind it. To start, see the [README](../README.md).
+
+- **The app:** [connect](#connect-your-data), [the page of a dataset](#the-page-of-a-dataset), [ask](#ask-a-question), [texts found and lost](#texts-found-and-texts-lost), [best settings](#find-the-best-settings), [map quality](#map-quality), [made-up points](#made-up-points)
+- **The commands:** [import](#import-vectors-with-a-command), [new vectors](#new-vectors-from-the-text-with-bge-m3), [question model](#check-the-model-for-questions), [index advice](#which-index-for-your-data)
+
+## Connect your data
+
+The **Your data** page lists the datasets on this computer. **Connect data** asks for the address of Qdrant and its key, or for an AWS region and profile, lists the collections or indexes, and copies the one you choose with the text field you choose. It suggests a name, says how much disk a Qdrant copy takes, and warns when the database compares vectors by another distance than cosine, or when a key would go over `http://` to another computer. The copy runs as a `vecbench` command in its own process ([the same commands](#import-vectors-with-a-command)); a bar on every page shows its progress and stops it, and a reloaded page finds it again. The database is only read. A public dataset, such as GloVe-100, is under **Learn**.
+
+## The page of a dataset
+
+From top to bottom: the question, the texts found and lost, the search settings, the index advice, the map, and the numbers of the search, folded. Every search reads all of its real vectors, also those that the import held out as queries, in their full dimension with cosine similarity, as the benchmark searches them. Above 100,000 vectors it reads one seeded sample of 100,000, and the page says so: the other vectors are never found.
+
+The settings of each dataset start at normal values (`M` 16, `efConstruction` 100, `efSearch` 100, or 64 cells and `nprobe` 8), not at the weak ones of the synthetic points; a Qdrant collection starts with its own `m` and `ef_construct`, which the import keeps. `efSearch` and `nprobe` work at once; `M`, `efConstruction` and `nlist` need a new index, so they wait for the **Rebuild the index** button.
+
+Only the picture is 2-D or 3-D: a [t-SNE](https://opentsne.readthedocs.io/) map of a seeded, normalized sample of up to 10,000 vectors (the "Dots on the map" slider) (openTSNE, perplexity 30, or less for fewer than 91 vectors, cosine, PCA initialization, Barnes-Hut, the sample's seed, 4 threads), which places vectors that are near in full dimension near each other where it can.
+
+Vectors of 64 or 100 dimensions do not fit into 2 or 3 without loss, so the legend states what the map keeps and what it shows: how many of the dataset's vectors a search reads and how many the map draws (100,000 and 3,000 of GloVe-100's 1,183,514 by default), the neighborhood recall@10 (the share of a vector's 10 nearest neighbors in full dimension that are also among its 10 nearest dots), trustworthiness@10 (low when dots near on the map are far in truth) and continuity@10 (low when true neighbors are drawn far away), and, when the map draws every searched vector, how many of a search's exact results are among the dots nearest the spot. A result without a dot is marked about where the map would put it. Retrieval recall (HNSW or IVF against exact search) and map recall are separate numbers: the map never takes part in a search.
+
+`vecbench projection bench --published` compares t-SNE, UMAP and PCA on 3,000 GloVe-100 vectors, 2-D and 3-D, 5 runs each ([result](../results/projection-glove-3k.json), [method and full findings](methodology.md#projection-benchmark-the-playgrounds-map)). t-SNE with perplexity 30 kept the most neighbors: recall@10 0.259 in 2-D and 0.282 in 3-D, trustworthiness@10 0.839 and 0.867. The best UMAP setting kept 0.204 and 0.238, and had the higher continuity; PCA kept 0.019 and 0.026. Perplexity 15 to 50 and 750 instead of 500 iterations gave no measurable gain at k = 10, so the playground keeps its setting. openTSNE was chosen over scikit-learn because it can place new points on a fitted map, which the IVF cell centers need.
+
+On a t-SNE map the distance between groups of dots means little, and nearness is a hint, not the search: a true neighbor can sit far from the query, and there is no search circle.
+
+The query is any spot you pick on the map (a click anywhere in 2-D, a click on a dot in 3-D, or a drag or the arrow keys in both), and it stays where you picked it. A map spot has no exact full vector, so the server builds one: the average of the vectors of the 5 dots nearest to the spot, each weighted by exp(−2 d²/d_k²), where d is its distance to the spot and d_k that of the farthest of the 5. It is a guess at what lies there, not a real vector; the search from it is exact.
+
+A probe on GloVe-100 measured how good the guess is: 200 of its held-out queries were placed on the map with openTSNE's `transform`, a vector was built at each place, and its 10 nearest neighbors were compared with the real query's. Over three samples, in 2-D and 3-D, the built vector shared 26–29%, 23–28% and 23–25% of them with 1,000, 3,000 and 10,000 vectors. Averaging 1, 10, 15, 20 or 30 dots shared less in most cases; 5 was chosen on two of the samples and checked on the third. On the UMAP map used before, the best rule shared only about 10% with 10,000 vectors, and the nearest dot alone or UMAP's own `inverse_transform` shared less. Hover texts and the table show cosine similarities, higher is closer.
+
+A map of 3,000 vectors takes about 10 to 40 s, and a map of 10,000 vectors 44 s in 2-D and 94 s in 3-D (one probe each on an i7-1265U); it is then kept in memory, so searches on it do not wait for it. openTSNE is imported only when a map is drawn, so a benchmark run never loads it. Only the drawn and the searched rows are read from disk, so memory stops growing at 100,000 vectors: at 1,024 dimensions, with one HNSW index, the search took 1.3 GB. The first search on that many vectors took 36 s, of which the HNSW build took 31 s (`M` 16, `efConstruction` 100, up to 8 threads; the highest settings take minutes). On 100,000 GloVe-100 vectors it took 10 s, and the next one with another `efSearch` 0.02 to 1 s, because the index and the places on the map are kept. All are single probes on the same laptop. Up to 10,000 vectors the index is built on one thread, so the same settings always give the same graph; above that, two builds can differ slightly.
+
+The first request after the server starts also checks the dataset's SHA-256, which reads the whole file once. `vecbench serve --data-dir DIR` points the playground at another data folder.
+
+## Ask a question
+
+The question field is the first thing on the page of a dataset. It works when the model that made the vectors is known. If it is not, and the dataset has text, the page asks for it: BGE-M3 on this computer, or your own model with its address, its name and its key, or "I do not know", which makes a second dataset with new BGE-M3 vectors. The first two run `vecbench model check` ([how it checks](#check-the-model-for-questions)). Without text the field is off. A question asked before the map is drawn waits for it.
+
+The model that made the dataset's vectors embeds the question, and the search uses that vector, so it is not a guess like a spot's. The question also lands on the map, about where its vector lies: openTSNE places it among the fitted dots, and the search does not use that place. The question stays when you change the sample, the index or the dimension; a click or a drag on the map goes back to searching from a spot.
+
+With BGE-M3, the first question takes longer, because the server checks and loads the 586 MB model: about 5 s when the file is in the disk cache, and up to 40 s when it is not; in one probe on the reference laptop, on about 3,000 vectors, later questions took 0.5 to 0.8 s, of which 45 to 77 ms made the vector, and the server used 1.3 GB of memory.
+
+With BGE-M3 the question goes only to your own server; with your own model it also goes to that model's address, and the page names that address first. The server does not store or log it. The key of your own model stays in the memory of the server, so after a restart the page asks for it again when a question fails.
+
+## Texts found and texts lost
+
+Recall says how many results an approximate search lost, not what they were. For a dataset with text, a panel starts with one sentence (how many texts were lost, and the rank of the best one), lists the texts exact search found with the lost ones marked, and lists the texts that took their places. It is right under the question, or under the map for a spot you clicked. A weak HNSW graph can lose the best text for a question while it still returns ten texts, and nothing in its answer says so; raise `M`, `efConstruction` or `efSearch` and the text comes back.
+
+When BGE-M3 finds no text close to the question (best cosine similarity below 0.5), the page says that the texts may hold no answer: exact search still returns its ten nearest texts, their scores are close together, an approximate search loses more of them, and the loss costs little. The limit is a hint chosen in a probe, not a rule.
+
+## Find the best settings
+
+The button **Find the best settings** runs `vecbench advise` on the dataset. Then a card names the best index overall and the best fast index for a recall of 0.90, 0.95 or 0.99, and one button sets the search to the fast one. That button is off when the setting is outside the limits of the page.
+
+## Map quality
+
+The switch above the map changes from Search to Map quality: one full-width view of the t-SNE map that shows where the map can be trusted. Each dot's color is its vector's neighborhood recall@K, the share of its K nearest neighbors in full dimension (cosine) that are also among its K nearest dots. Both searches are exact, run over the same sampled vectors and leave the vector itself out.
+
+The scale is always 0 to 100%, from violet (poor) through blue and cyan to mint (excellent), for every K and every map, so colors can be compared; most of a GloVe-100 map is violet and blue because the map loses most neighbors. Above the scale, a histogram shows how many vectors have each recall. The K slider goes from 1 to 200, along the map's mean recall and the recall of a random map, K / (N − 1), which grows with K; play visits each step in turn. The dots never move: only the colors change. "Smooth colors" averages each color over the dot and its 15 nearest dots to show regions; every number stays raw.
+
+Click a dot to inspect it: preserved neighbors (near in both spaces, thin white rings), displaced neighbors (true neighbors drawn farther away, coral rings) and false neighbors (near on the map only, amber diamonds), each with its true rank, map rank and similarity. Vectors are named by their dataset row, as in a search result. For a dataset imported with its text, the inspector also shows the vector's text and source id, and the start of each neighbor's text; the stored GloVe-100 file holds no words.
+
+The view uses the map that is already drawn; measuring it adds about 0.4 s for 3,000 vectors and 3.5 s for 10,000 (one probe each, i7-1265U). See [the definitions and limits](methodology.md#neighborhood-recall-per-vector-the-map-quality-view).
+
+The map of a stored dataset keeps about a quarter of each vector's 10 nearest neighbors among its 10 nearest dots (0.259 for 3,000 GloVe-100 vectors in 2-D, 0.282 in 3-D); no measured setting of t-SNE, UMAP or PCA kept measurably more. The legend shows the values for each map.
+
+## Made-up points
+
+<p align="center">
+  <img alt="The 3-D playground: exact search and HNSW search side by side on 3,000 seeded points. The view rotates; the query moves with the arrow keys and recall@10 rises from 0.00 to 1.00" src="playground-3d.gif" width="900">
+</p>
+
+The 3-D view with its default, deliberately weak HNSW graph (`M` 3, `efConstruction` 8, `efSearch` 10) on 3,000 seeded points. At the starting query, HNSW misses all 10 true neighbors (coral rings) and returns other points (amber diamonds). Each arrow-key move of the query runs a new search, and recall@10 climbs back to 1.00 inside a dense cluster.
+
+The made-up points on the **Learn** page are searched in **2-D or 3-D with Euclidean distance**, so that "near on screen" means "near in the search". It is for intuition only: in 2-D and 3-D, HNSW misses mostly with small `M` and `efConstruction`, while at 100 or 128 dimensions the same index misses far more often ([the results](benchmarks.md)).
+
+Both views share one set of defaults, so switching from 2-D to 3-D shows what one more dimension does: with the default graph, recall@10 drops from about 0.72 to 0.56 (a probe over 200 random queries).
+
+Both dimensions are drawn with three.js, which loads the first time a page draws points. Exact and approximate search sit side by side with one camera (or one each, with "Sync cameras" off): in 3-D drag to rotate, in 2-D drag to pan, scroll to zoom, drag the query itself to move it (searched on release), click a point (3-D) or any spot (2-D) to search from there, and hover any point for its id, rank and distance. The coordinates are the vectors themselves, not a projection, so the search sphere (a circle in 2-D) is exact: it reaches the k-th true neighbor, every true neighbor lies within it and every approximate-only result on or outside it. Correct matches are mint discs, missed neighbors coral rings, approximate-only results amber diamonds; the legend hides any of them. While a newer request runs, the result on screen dims.
+
+IVF misses are easy to see: the points of the `nprobe` scanned cells are brighter, and a true neighbor just across the border of a cell that was not scanned is lost; raising `nprobe` scans more cells. With small cells, some result slots stay empty, and each counts as a miss. Each IVF cell needs at least 39 points (FAISS k-means asks for them), which caps `nlist`. Each request builds its own indexes on one FAISS thread; limits on every parameter keep a request under about half a second on the reference laptop.
+
+## Import vectors with a command
+
+`./start.sh` has already installed the extras named here. Without it, install them with the command in the table.
+
+Any stored dataset runs through the same benchmark: `uv run vecbench bench --preset smoke --dataset NAME` runs the smoke sweeps on it, `--preset full` the full ones.
+
+| Source | Command | Needs |
+|---|---|---|
+| Local file | `uv run vecbench data import file vectors.npy --name mine` | A `.npy` file with one 2-D array, or an `.hdf5` file in the ann-benchmarks layout |
+| Amazon S3 Vectors | `uv run vecbench data import s3vectors --bucket B --index I --region R --name mine` | The `s3vectors` extra (`uv sync --extra s3vectors`), AWS credentials with `s3vectors:GetIndex`, `ListVectors` and `GetVectors`; `--profile P` picks an AWS profile |
+| Qdrant | `uv run vecbench data import qdrant --url http://localhost:6333 --collection C --name mine` | The `qdrant` extra (`uv sync --extra qdrant`); `QDRANT_API_KEY` if the server needs a key |
+
+To keep the text behind the vectors, name the field that holds it: `--text-field body` for a Qdrant payload field, `--text-key body` for an S3 Vectors metadata key. The import then stores that text and the point id or key of every vector in `data/mine/text.jsonl`, and the playground shows them. No other field is stored, and without the option none is read. The text never enters a benchmark result, and the vectors keep the same SHA-256 with or without it. A stored dataset is never changed, so to add text to one, import it again under a new name.
+
+S3 Vectors and Qdrant are data sources only: their vectors are read once and searched offline with FAISS; their own search is not timed. A source without its own query set (a `.npy` file, S3 Vectors, Qdrant) gets a seeded random sample of its vectors held out as queries (`--n-queries`, default 1,000 but at most a fifth of the vectors; `--seed`), and those vectors leave the base. Vectors are sorted by key or point id first, so the same content always gives the same stored dataset and SHA-256. Credentials come from the usual places (boto3's chain, `QDRANT_API_KEY`) and are never stored. Stored datasets live in `data/` (git-ignored); a result names the dataset and the kind of source, never a bucket, index, URL or path.
+
+## New vectors from the text, with BGE-M3
+
+A dataset stored with text can get new vectors from [BGE-M3](https://huggingface.co/BAAI/bge-m3), a multilingual text embedding model that runs here on the CPU:
+
+```bash
+uv sync --extra rag                                             # onnxruntime and tokenizers
+uv run vecbench data embed --from mine --name mine-bge          # downloads the model once, 586 MB
+```
+
+The new dataset holds one 1,024-d vector per text and keeps the texts, their source ids and the same held-out queries; `mine` does not change. The model is the int8 ONNX version from [Xenova/bge-m3](https://huggingface.co/Xenova/bge-m3) (MIT), pinned to one commit by size and SHA-256 and kept in `data/.models/`. Only the model is quantized; the vectors are float32. A text longer than 512 tokens is cut, and the command says how many were. Vectors without text are left out. Each text is embedded on its own, never in a padded batch, so its vector does not depend on the other texts. The texts stay on this machine: ONNX Runtime would send usage data to Microsoft by default, and vecbench turns that off before it loads.
+
+## Check the model for questions
+
+A question can be compared only with vectors of the model that made them, and a database does not tell which model that was. So the model is checked once:
+
+```bash
+uv run vecbench model check --dataset mine                      # was it BGE-M3? (extra: rag)
+uv run vecbench model check --dataset mine \
+  --url https://llm.example/v1 --model my-embedding-model     # or your own; its key in QUESTION_MODEL_API_KEY
+```
+
+The check embeds up to 20 of the stored texts again and compares the vectors with the stored ones: at least 90% of the texts must have their own vector as the nearest one, and the median cosine similarity must be at least 0.85 ([why](methodology.md#imported-datasets-not-published)). Vectors that BGE-M3 made elsewhere can so take questions without new vectors. A model that fails is not used, and the command says what the numbers were and the most likely reason. The result counts only for these vectors.
+
+Your own model needs an OpenAI-style `/embeddings` address, such as a gateway or a local model server. **The checked texts and every later question are sent to that address**; the search itself stays on this computer, and the page names the address before you ask. The key is read from `QUESTION_MODEL_API_KEY` or typed in a request, and is never written. If something stood in front of each text when its vector was made, give it with `--text-prefix`; if the model wants something in front of each question, with `--question-prefix`, which the check cannot test. Not supported: vectors shortened with the `dimensions` option of an API, and models without such an address.
+
+## Which index for your data?
+
+```bash
+uv run vecbench advise --dataset mine                                   # measures, then advises
+uv run vecbench advise --result results/glove-100.json --target-recall 0.9   # reads a result, runs nothing
+```
+
+`advise` runs the benchmark protocol on all vectors of a stored dataset, with HNSW and IVF settings sized to their number, and gives two answers with the measured numbers behind them. The **best fast index** is the HNSW or IVF setting with the lowest median p50 latency among those that reach the recall target (default 0.95). Settings whose latency ranges overlap with it count as equally fast; among them the smallest index wins, then the shortest build. The **best index overall** is exact search while its p50 latency is at most 10 ms, because it misses nothing; above that it is the best fast index, if one reaches the target and is measurably faster. For the published [GloVe-100 result](benchmarks.md#glove-100-real-word-vectors) and recall 0.95 it names the setting the results name, HNSW `M` 32, `efConstruction` 200, `efSearch` 512; for recall 0.9 it names IVF with 4,096 cells and `nprobe` 128, because its latency range overlaps with that of the fastest HNSW setting and its index is smaller. A run takes about a minute for a few thousand vectors and hours for a million. The result stays in `data/.advice/`, where the playground reads it. The advice holds for the machine it ran on and for the dataset's own queries. The recall is an average over them: one query can lose more, most of all when no vector is close to it, and only exact search never loses one. See [the rules](methodology.md#index-advice).
