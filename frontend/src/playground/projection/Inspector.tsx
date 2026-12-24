@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import type { Passage } from "../../api";
 import { auroraGradient, palette } from "../../theme";
+import { Skeleton } from "../../waiting";
 import { percent } from "./ScaleLegend";
 import type { Group, Neighbor } from "./scores";
 
@@ -96,7 +97,7 @@ export function Inspector({
         </section>
       )}
       {error && !neighbors && <p className="note">The neighbors could not be loaded: {error}</p>}
-      {!error && !neighbors && <p className="note">Loading the neighbors…</p>}
+      {!error && !neighbors && <Skeleton rows={4} message="Loading the neighbors…" />}
       {neighbors &&
         GROUPS.map(({ group, name, about, icon }) => {
           const members = neighbors.filter((n) => n.group === group);

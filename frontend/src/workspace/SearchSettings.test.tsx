@@ -11,8 +11,8 @@ const props = (dataset: StoredDataset, approx: ApproxIndex = "hnsw") => ({
   config: CONFIG,
   onChange: () => {},
 });
-const search = (dataset: StoredDataset, approx?: ApproxIndex) =>
-  renderToStaticMarkup(<SearchSettings {...props(dataset, approx)} />);
+const search = (dataset: StoredDataset, approx?: ApproxIndex, searching = false) =>
+  renderToStaticMarkup(<SearchSettings {...props(dataset, approx)} searching={searching} />);
 const map = (dataset: StoredDataset) => renderToStaticMarkup(<MapSettings {...props(dataset)} />);
 
 describe("SearchSettings", () => {
@@ -20,6 +20,11 @@ describe("SearchSettings", () => {
     for (const approx of ["hnsw", "ivf"] as const) {
       expect(search(DOCS, approx)).toMatch(/<button[^>]*disabled[^>]*>Rebuild the index</);
     }
+  });
+
+  it("shows next to the button that a search with these settings runs", () => {
+    expect(textOf(search(DOCS, "hnsw", true))).toContain("Searching with these settings");
+    expect(textOf(search(DOCS, "hnsw"))).not.toContain("Searching with these settings");
   });
 
   it("offers as many cells as the searched vectors allow, not the dots on the map", () => {

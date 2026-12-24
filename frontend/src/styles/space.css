@@ -333,11 +333,7 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   background: var(--surface-2);
 }
 
-.skeleton-status {
-  margin: 0;
-}
-
-/* A new map of the same dataset is on its way: the old one dims under a label. */
+/* What the map waits for, over its middle. A new map of the same dataset dims the old one under it. */
 .space-redrawing {
   position: absolute;
   top: 50%;
@@ -359,14 +355,6 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   pointer-events: none;
 }
 
-.space-redrawing::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
 .space-stage[data-redrawing] .space-canvas {
   opacity: 0.35;
 }
@@ -380,13 +368,9 @@ button.legend-item[aria-pressed="false"] .legend-icon {
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(100deg, transparent 35%, rgba(169, 188, 255, 0.16) 50%, transparent 65%);
+    background: linear-gradient(100deg, transparent 35%, rgba(169, 188, 255, 0.28) 50%, transparent 65%);
     background-size: 250% 100%;
     animation: skeleton-sweep 1.8s var(--ease) infinite;
-  }
-
-  .space-redrawing::before {
-    animation: skeleton-breathe 1.2s ease-in-out infinite;
   }
 
   .space-canvas {

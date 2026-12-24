@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SpaceSkeleton } from "./SpaceSkeleton";
+import { textOf } from "../fixtures";
 import VectorSpace from "./VectorSpace";
 
 describe("vector space skeleton", () => {
@@ -13,8 +14,11 @@ describe("vector space skeleton", () => {
     expect(html).toContain("Approximate search");
   });
 
-  it("says what is loading in a status line", () => {
-    expect(html).toMatch(/role="status"[^>]*>Drawing the t-SNE map of glove\.</);
+  it("says what is loading, over the place of the map, and that it works", () => {
+    const status = /<p[^>]*role="status".*?<\/p>/.exec(html)?.[0] ?? "";
+    expect(textOf(status)).toContain("Drawing the t-SNE map of glove.");
+    expect(status).toContain('class="spinner"');
+    expect(html.indexOf("space-stage")).toBeLessThan(html.indexOf(status));
   });
 
   it("hides the placeholder shapes from screen readers", () => {
@@ -43,7 +47,9 @@ describe("vector space while a new map is drawn", () => {
   it("dims the old map and says that a new one is coming", () => {
     const html = renderToStaticMarkup(<VectorSpace {...props} waiting="Drawing the new t-SNE map…" />);
     expect(html).toContain("data-redrawing");
-    expect(html).toMatch(/role="status"[^>]*>Drawing the new t-SNE map…</);
+    const status = /<p[^>]*role="status".*?<\/p>/.exec(html)?.[0] ?? "";
+    expect(textOf(status)).toContain("Drawing the new t-SNE map…");
+    expect(status).toContain('class="spinner"');
   });
 
   it("shows no such label otherwise", () => {

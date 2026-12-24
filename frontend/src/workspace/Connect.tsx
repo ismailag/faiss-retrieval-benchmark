@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { type NewJob, type QdrantCollection, type QdrantSource, type S3VectorsIndex, type S3VectorsSource, api } from "../api";
 import { hashOf } from "../route";
 import { type RequestState, useRequest } from "../useRequest";
+import { Skeleton } from "../waiting";
 import {
   diskSize,
   distanceNote,
@@ -36,7 +37,7 @@ function Step({ number, title, children }: { number: number; title: string; chil
 /** The answer to the question `key`, or that it is on its way, or why it did not come. */
 function answered<T>(state: RequestState<T>, key: string | null): { data?: T; note?: ReactNode } {
   if (key === null) return {};
-  if (state.loading) return { note: <p className="note">Looking…</p> };
+  if (state.loading) return { note: <Skeleton rows={3} message="Asking the database what it holds…" /> };
   if (state.error) {
     return {
       note: (

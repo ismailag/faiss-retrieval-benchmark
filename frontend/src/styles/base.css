@@ -53,6 +53,94 @@ button {
   }
 }
 
+/* --- waiting --------------------------------------------------------------------------- */
+
+.waiting {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+/* For work that is mostly done before anyone could read what it waits for. */
+.waiting[data-late] {
+  animation: appear 0s 400ms both;
+}
+
+.spinner {
+  flex: none;
+  align-self: center;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+}
+
+.elapsed {
+  color: var(--ink);
+  font: 11.5px var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.skeleton .note {
+  margin: 0 0 12px;
+}
+
+.skeleton-line {
+  display: block;
+  height: 12px;
+  margin: 12px 0;
+  border-radius: 6px;
+  background: linear-gradient(100deg, var(--surface-2) 35%, var(--line-strong) 50%, var(--surface-2) 65%);
+  background-size: 250% 100%;
+}
+
+/* Lines of a text, not a table: they end at different places. */
+.skeleton-line:nth-child(3n + 2) {
+  width: 82%;
+}
+
+.skeleton-line:nth-child(3n) {
+  width: 64%;
+}
+
+/* An older result stays while the next one is on its way. */
+.card[aria-busy="true"] {
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: spin 0.9s linear infinite;
+  }
+
+  .skeleton-line {
+    animation: skeleton-sweep 1.8s var(--ease) infinite;
+  }
+}
+
+/* Without movement, a slow fade still shows that the page works. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner,
+  .skeleton-line,
+  .skeleton-cloud {
+    animation: skeleton-breathe 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* --- frame ----------------------------------------------------------------------------- */
 
 .topbar {

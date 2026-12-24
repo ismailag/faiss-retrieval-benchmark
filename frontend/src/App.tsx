@@ -8,6 +8,7 @@ import { useJobs } from "./workspace/jobs";
 import { Learn } from "./learn/Learn";
 import { type Route, hashOf, useRoute } from "./route";
 import { useRequest } from "./useRequest";
+import { Skeleton } from "./waiting";
 
 const HOME: Route = { page: "data", dataset: null };
 
@@ -20,8 +21,14 @@ export function App() {
   const [removed, setRemoved] = useState(0);
   const datasets = useRequest(`datasets:${jobs.ended}:${removed}`, () => api.datasets(), 0);
 
+  const opening = (
+    <section className="card">
+      <Skeleton rows={6} message="Opening the page…" />
+    </section>
+  );
   const page = () => {
-    if (!config.data || !datasets.data) return <p className="note">{config.error ? "" : "Loading…"}</p>;
+    // The banner above says what went wrong.
+    if (!config.data || !datasets.data) return config.error || datasets.error ? null : opening;
     const taken = datasets.data.map((d) => d.name);
     if (route.page === "learn") {
       return <Learn route={route} datasets={datasets.data.filter((d) => d.public)} config={config.data} jobs={jobs} />;
@@ -36,7 +43,7 @@ export function App() {
     if (dataset) {
       return <Workspace key={dataset.name} dataset={dataset} config={config.data} jobs={jobs} taken={taken} />;
     }
-    if (datasets.loading) return <p className="note">Loading…</p>;
+    if (datasets.loading) return opening;
     return (
       <p>
         There is no dataset {route.dataset} on this computer. <a href={hashOf(HOME)}>Show your data</a>

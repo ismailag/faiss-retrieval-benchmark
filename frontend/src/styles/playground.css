@@ -596,7 +596,40 @@
   overflow-wrap: anywhere;
 }
 
+.job-text {
+  flex: 1 1 320px;
+}
+
 .job-actions {
   display: flex;
   gap: 8px;
+}
+
+.job-progress .note {
+  margin: 2px 0 0;
+}
+
+.job-progress progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  height: 6px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.job-progress progress::-webkit-progress-bar {
+  background: var(--surface-2);
+}
+
+.job-progress progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+.job-progress progress::-moz-progress-bar {
+  background: var(--accent);
 }

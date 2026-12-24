@@ -1,4 +1,5 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { Waiting } from "../../waiting";
 import type { SpacePoints } from "../space/encoding";
 import { Axes, FocusIcon, ResetIcon } from "../space/parts";
 import type { KeptCamera, ViewElements } from "../space/stage";
@@ -103,7 +104,7 @@ export default function ProjectionSpace({
       <div className="space-stage" data-views={1} ref={stage} data-redrawing={redrawing ? "" : undefined}>
         {redrawing && (
           <p className="space-redrawing" role="status">
-            {redrawing}
+            <Waiting>{redrawing}</Waiting>
           </p>
         )}
         <div

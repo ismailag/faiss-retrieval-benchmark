@@ -1,6 +1,7 @@
 import { type RefObject, Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { type StoredPointsResponse, type StoredViewParams, api } from "../../api";
 import { useRequest } from "../../useRequest";
+import { Waiting } from "../../waiting";
 import { SpaceSkeleton } from "../space/SpaceSkeleton";
 import { idOf } from "../space/encoding";
 import type { KeptCamera } from "../space/stage";
@@ -190,7 +191,11 @@ export function ProjectionMode({
             ) : (
               <>
                 <h2>{TITLE}</h2>
-                {!measured.error && <p className="note">Measuring every vector's neighborhood…</p>}
+                {!measured.error && (
+                  <p className="note" role="status">
+                    <Waiting>Measuring every vector's neighborhood…</Waiting>
+                  </p>
+                )}
               </>
             )
           }

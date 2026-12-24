@@ -2,6 +2,7 @@ import { useState } from "react";
 import { type BenchmarkResult, type SearchCase, api } from "../api";
 import { palette } from "../theme";
 import { useRequest } from "../useRequest";
+import { Skeleton } from "../waiting";
 import { BarsChart, TradeoffChart } from "./charts";
 import { buildDetail, count, emptyResults, footer, plain, ranged, seconds, setting } from "./text";
 
@@ -19,6 +20,12 @@ const sizeBytes = (i: BenchmarkResult["indexes"][number]) => i.size_bytes;
 const megabytes = (v: number) => v.toFixed(1);
 const recall = (v: number) => v.toFixed(3);
 
+const loading = (
+  <section className="card">
+    <Skeleton rows={8} message="Loading the benchmark results…" />
+  </section>
+);
+
 /** The published results, one per dataset, with a picker; the first available one is shown. */
 export function Dashboard() {
   const [chosen, setChosen] = useState<string>();
@@ -26,7 +33,7 @@ export function Dashboard() {
   if (list.error) {
     return <div className="banner">Could not load the benchmark list: {list.error}</div>;
   }
-  if (!list.data) return <p className="note">Loading the benchmark results…</p>;
+  if (!list.data) return loading;
   const name = chosen ?? list.data.find((b) => b.status === "ok")?.name;
   return (
     <div className="stack">
@@ -61,7 +68,7 @@ function Published({ name }: { name: string }) {
   if (state.error) {
     return <div className="banner">Could not load the benchmark result: {state.error}</div>;
   }
-  if (!state.data) return <p className="note">Loading the benchmark result…</p>;
+  if (!state.data) return loading;
   return <Loaded result={state.data} />;
 }
 

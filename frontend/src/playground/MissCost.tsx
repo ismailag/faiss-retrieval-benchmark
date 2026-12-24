@@ -1,4 +1,5 @@
 import type { QuestionModel, SearchResponse } from "../api";
+import { Skeleton, Waiting } from "../waiting";
 import { INDEX } from "./Results";
 
 /** What the approximate search lost, in one line: how many texts, and how good the best one was. */
@@ -43,6 +44,18 @@ function hits(list: SearchResponse["exact"], kind: (id: number) => Kind): Hit[] 
   return list.ids.map((id, i) => ({ id, rank: i + 1, similarity: list.scores[i] ?? Number.NaN, kind: kind(id) }));
 }
 
+const TITLE = "Texts found and texts lost";
+
+/** The place of the texts while they are searched. The question box says what happens. */
+export function MissCostSkeleton({ rows }: { rows: number }) {
+  return (
+    <section className="card miss-cost" aria-label={TITLE}>
+      <h3>{TITLE}</h3>
+      <Skeleton rows={rows} />
+    </section>
+  );
+}
+
 /**
  * The texts behind one search of a stored dataset: every text exact search found, with the lost
  * ones marked, and the texts that took their places.
@@ -80,8 +93,13 @@ export function MissCost({
   );
 
   return (
-    <section className="card miss-cost" style={{ opacity: loading ? 0.6 : 1 }}>
-      <h3>Texts found and texts lost</h3>
+    <section className="card miss-cost" aria-busy={loading}>
+      <h3>{TITLE}</h3>
+      {loading && (
+        <p className="note">
+          <Waiting late>Searching again. These texts are from the search before.</Waiting>
+        </p>
+      )}
       <p className="miss-sentence">{missSentence(result)}</p>
       <div className="miss-lists">
         <div>
