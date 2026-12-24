@@ -190,8 +190,11 @@
   font: 12.5px var(--font);
 }
 
-.controls[data-of="search"] {
-  grid-template-columns: minmax(150px, 0.4fr) minmax(0, 1fr) minmax(0, 1fr);
+/* Only on a wide window: a narrow one puts all settings in one column (dashboard.css). */
+@media (min-width: 1001px) {
+  .controls[data-of="search"] {
+    grid-template-columns: minmax(150px, 0.4fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
 }
 
 .controls .button {
