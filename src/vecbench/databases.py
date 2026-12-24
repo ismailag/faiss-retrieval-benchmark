@@ -1,12 +1,15 @@
 """Importers for vector databases: Amazon S3 Vectors and Qdrant.
 
-Both are data sources only: their vectors are read once, sorted by key or point id so that the
-same content always gives the same stored dataset, and a seeded sample is held out as queries
-(``vecbench.sources.held_out_split``). Their own search is never timed. Their client libraries
-are optional extras, imported only when a source is opened.
+Their vectors are read once, sorted by key or point id so that the same content always gives the
+same stored dataset, and a seeded sample is held out as queries
+(``vecbench.sources.held_out_split``). Their client libraries are optional extras, imported only
+when a source is opened.
 
 The ``list_`` and ``describe_`` functions say what a source holds, so that a user can pick from
 lists. They return names, sizes and settings, never a text or a vector.
+
+``search_qdrant`` sends a search to the source itself, for the live test (``vecbench.live``).
+Nothing here writes to a source, and its own search is never timed.
 """
 
 import os
@@ -15,6 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import numpy as np
@@ -30,7 +34,7 @@ from vecbench.store import Manifest, Passage, Source, SourceHnsw
 
 if TYPE_CHECKING:
     from qdrant_client import QdrantClient
-    from qdrant_client.http.models import HnswConfig, VectorParams, VectorsConfig
+    from qdrant_client.http.models import HnswConfig, QueryResponse, VectorParams, VectorsConfig
 
 DESCRIBED_ITEMS = 20
 """Points or vectors whose field names a description of the source is read from."""
@@ -264,6 +268,37 @@ def _read_s3vectors(
 
 QDRANT_PAGE = 1000
 """Points per scroll request."""
+LIVE_TIMEOUT_S = 30
+"""For a live search: the exact one reads every vector of the collection."""
+
+
+@dataclass(frozen=True)
+class QdrantAddress:
+    """Where the vectors of a copy came from. ``origin`` is how the manifest names it."""
+
+    url: str
+    collection: str
+    vector_name: str | None
+
+    @property
+    def origin(self) -> str:
+        name = f"#{self.vector_name}" if self.vector_name else ""
+        return f"{self.url}/collections/{self.collection}{name}"
+
+    @property
+    def host(self) -> str:
+        return urlsplit(self.url).netloc
+
+    @classmethod
+    def of(cls, origin: str) -> "QdrantAddress":
+        # The URL holds no "#" (check_qdrant_url), and Qdrant allows no "/" in a collection name.
+        place, _, vector_name = origin.partition("#")
+        url, _, collection = place.rpartition("/collections/")
+        return cls(url, collection, vector_name or None)
+
+
+def _point_id(point_id: int | str | UUID) -> int | str:
+    return str(point_id) if isinstance(point_id, UUID) else point_id
 
 
 def check_qdrant_url(url: str) -> None:
@@ -461,7 +496,7 @@ def import_qdrant(
     that text and the point id beside the vectors. No other field is stored, and without
     ``text_field`` no payload is read.
     """
-    origin = f"{url}/collections/{collection}" + (f"#{vector_name}" if vector_name else "")
+    origin = QdrantAddress(url, collection, vector_name).origin
     with _qdrant(url, origin, api_key=None, client=client, timeout=60) as qdrant:
         info = qdrant.get_collection(collection)
         params = _dense_params(info.config.params.vectors, vector_name, collection)
@@ -544,11 +579,112 @@ def _read_qdrant(
                 if text_field is None
                 else _text_of(f"point {point.id!r}", point.payload, text_field)
             )
-            point_id = str(point.id) if isinstance(point.id, UUID) else point.id
-            passages.append(Passage(id=point_id, text=text))
+            passages.append(Passage(id=_point_id(point.id), text=text))
             rows.append(vector)
         if rows:
             pages.append(np.asarray(rows, dtype=np.float32))
         progress(f"read {len(passages):,} points from {origin}")
         if offset is None:
             return passages, pages
+
+
+@dataclass(frozen=True)
+class Hit:
+    """One result of a search in the source."""
+
+    id: int | str
+    score: float
+    """The source's own score: higher is nearer."""
+    text: str | None
+
+
+@dataclass(frozen=True)
+class QdrantAnswer:
+    """What a Qdrant collection answers to one query vector, best first."""
+
+    found: list[Hit]
+    """The search that an app gets."""
+    exact: list[Hit]
+    """The search that compares every vector: the right answer."""
+    n_points: int | None
+    """The server's own count, which can be approximate."""
+    n_indexed: int | None
+    """Vectors in the server's HNSW index, by its own count. 0: it has none and compares all."""
+
+
+def search_qdrant(
+    address: QdrantAddress,
+    vector: NDArray[np.float32],
+    *,
+    k: int,
+    text_field: str,
+    hnsw_ef: int | None = None,
+    api_key: str | None = None,
+) -> QdrantAnswer:
+    """Search a collection with one query vector, as an app does and exactly.
+
+    ``hnsw_ef`` None leaves the choice to the server, as an app does that does not set it. The
+    exact search ignores the HNSW index and quantized vectors. ``api_key`` None reads
+    ``QDRANT_API_KEY``. Reads only; of the payload, only ``text_field``.
+    """
+    collection, origin = address.collection, address.origin
+    with _qdrant(
+        address.url, origin, api_key=api_key, client=None, timeout=LIVE_TIMEOUT_S
+    ) as qdrant:
+        from qdrant_client.http.models import (
+            Distance,
+            QuantizationSearchParams,
+            QueryRequest,
+            SearchParams,
+        )
+
+        info = qdrant.get_collection(collection)
+        params = _dense_params(info.config.params.vectors, address.vector_name, collection)
+        # The order by the other distances changes with the length of the query vector, and the
+        # playground keeps its direction only.
+        if params.distance not in (Distance.COSINE, Distance.DOT):
+            raise SourceError(
+                f"collection {collection!r} uses {params.distance.value} distance: the live test "
+                "supports only cosine and dot"
+            )
+        if params.size != len(vector):
+            raise SourceError(
+                f"the vectors of collection {collection!r} have {params.size:,} numbers now, and "
+                f"the copy has {len(vector):,}: connect it again"
+            )
+        strict = info.config.strict_mode_config
+        if strict is not None and strict.enabled and strict.search_allow_exact is False:
+            raise SourceError(
+                f"collection {collection!r} forbids exact search (strict mode, "
+                "search_allow_exact): without it the live test cannot know the right texts"
+            )
+        exactly = SearchParams(exact=True, quantization=QuantizationSearchParams(ignore=True))
+        answers = qdrant.query_batch_points(
+            collection,
+            [
+                QueryRequest(
+                    query=vector.tolist(),
+                    using=address.vector_name,
+                    limit=k,
+                    params=search,
+                    with_payload=[text_field],
+                )
+                for search in (SearchParams(hnsw_ef=hnsw_ef) if hnsw_ef else None, exactly)
+            ],
+            timeout=LIVE_TIMEOUT_S,
+        )
+        found, exact = (_hits(answer, text_field) for answer in answers)
+    return QdrantAnswer(
+        found=found, exact=exact, n_points=info.points_count, n_indexed=info.indexed_vectors_count
+    )
+
+
+def _hits(answer: "QueryResponse", text_field: str) -> list[Hit]:
+    return [
+        Hit(
+            id=_point_id(point.id),
+            score=point.score,
+            text=_text_of(f"point {point.id!r}", point.payload, text_field),
+        )
+        for point in answer.points
+    ]

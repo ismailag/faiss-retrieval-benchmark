@@ -2,21 +2,32 @@
 
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from qdrant_client import QdrantClient
+from qdrant_client import QdrantClient, models
 
 
 @contextmanager
 def serve_qdrant(
-    client: QdrantClient, *, api_key: str | None = None, held: threading.Event | None = None
+    client: QdrantClient,
+    *,
+    api_key: str | None = None,
+    held: threading.Event | None = None,
+    loses: Collection[int | str] = (),
+    indexed: int | None = None,
+    allow_exact: bool | None = None,
+    searches: list[dict[str, Any]] | None = None,
 ) -> Iterator[str]:
     """Serve ``client`` on a free local port and give the URL.
 
     With ``api_key`` every other key is refused. A read of points waits for ``held``, if given.
+    The in-memory Qdrant searches exactly, so a search that is not ``exact`` leaves out the point
+    ids in ``loses``, as an HNSW graph can. ``indexed`` is the number of vectors that the server
+    says are in its graph, ``allow_exact`` its strict mode, and every search is added to
+    ``searches``.
     """
 
     class Handler(BaseHTTPRequestHandler):
@@ -39,7 +50,14 @@ def serve_qdrant(
             elif not client.collection_exists(parts[1]):
                 self._send(404, {"status": {"error": f"Collection `{parts[1]}` doesn't exist!"}})
             elif body is None:
-                self._result(client.get_collection(parts[1]).model_dump_json())
+                info = json.loads(client.get_collection(parts[1]).model_dump_json())
+                info["indexed_vectors_count"] = indexed or 0
+                if allow_exact is not None:
+                    strict = {"enabled": True, "search_allow_exact": allow_exact}
+                    info["config"]["strict_mode_config"] = strict
+                self._result(json.dumps(info))
+            elif parts[2:] == ["points", "query", "batch"]:
+                self._result(json.dumps([self._search(parts[1], s) for s in body["searches"]]))
             else:
                 if held is not None:
                     held.wait()
@@ -55,6 +73,17 @@ def serve_qdrant(
                     "next_page_offset": following,
                 }
                 self._result(json.dumps(page))
+
+        def _search(self, collection: str, search: dict[str, Any]) -> dict[str, Any]:
+            if searches is not None:
+                searches.append(search)
+            exact = search.get("params", {}).get("exact", False)
+            more = {**search, "limit": search["limit"] + len(loses), "params": None}
+            request = models.QueryRequest.model_validate(more)
+            (found,) = client.query_batch_points(collection, [request])
+            kept = [p for p in found.points if exact or p.id not in loses]
+            points = [json.loads(p.model_dump_json()) for p in kept[: search["limit"]]]
+            return {"points": points}
 
         def _result(self, result: str) -> None:
             self._send(200, {"result": json.loads(result), "status": "ok", "time": 0.0})
