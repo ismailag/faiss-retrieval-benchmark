@@ -1,6 +1,6 @@
-"""The README results block, generated from a benchmark result, with its charts.
+"""The results block of docs/benchmarks.md, generated from a benchmark result, with its charts.
 
-Every number in the block comes from the result file, so the README never holds hand-copied
+Every number in the block comes from the result file, so the page never holds hand-copied
 numbers. The charts are drawn by ``vecbench.charts``.
 """
 
@@ -34,30 +34,30 @@ FAMILIES: tuple[tuple[ApproxKind, str], ...] = (("hnsw", "HNSW"), ("ivf", "IVF")
 
 
 def block_markers(preset: str) -> tuple[str, str]:
-    """The README markers around the results block of one preset."""
+    """The markers around the results block of one preset."""
     return f"<!-- results:{preset}:start -->", f"<!-- results:{preset}:end -->"
 
 
-def render_report(result: BenchmarkResult, *, charts_dir: Path, readme: Path) -> list[Path]:
-    """Write light and dark SVG charts and replace the README block of the result's preset.
+def render_report(result: BenchmarkResult, *, charts_dir: Path, page: Path) -> list[Path]:
+    """Write light and dark SVG charts and replace the block of the result's preset in ``page``.
 
     Each preset has its own block, so publishing one result leaves the others untouched.
     """
     start, end = block_markers(result.config.preset)
-    text = readme.read_text()
+    text = page.read_text()
     if text.count(start) != 1 or text.count(end) != 1 or text.index(start) > text.index(end):
         raise ValueError(
-            f"{readme.name} must contain the results markers {start} and {end} "
+            f"{page.name} must contain the results markers {start} and {end} "
             "exactly once, in that order"
         )
 
     written = write_charts(result, charts_dir)
-    charts_rel = Path(os.path.relpath(charts_dir, readme.parent)).as_posix()
+    charts_rel = Path(os.path.relpath(charts_dir, page.parent)).as_posix()
     before, rest = text.split(start, 1)
     after = rest.split(end, 1)[1]
     new_text = before + _block(result, charts_rel) + after
-    write_atomically(readme, lambda tmp: tmp.write_text(new_text))
-    written.append(readme)
+    write_atomically(page, lambda tmp: tmp.write_text(new_text))
+    written.append(page)
     return written
 
 

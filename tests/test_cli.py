@@ -19,6 +19,8 @@ from vecbench.report import block_markers
 from vecbench.results import BenchmarkResult, Publication, load_result
 from vecbench.store import Manifest, Source, write_dataset
 
+RESULTS_PAGE = Path("docs/benchmarks.md")
+
 
 def test_bench_smoke_writes_a_valid_result(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -53,12 +55,13 @@ def test_bench_rejects_fewer_than_five_runs_and_writes_nothing(
     assert "runs" in capsys.readouterr().err
 
 
-def test_bench_with_report_writes_result_charts_and_readme_block(
+def test_bench_with_report_writes_result_charts_and_the_results_block(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
     start, end = block_markers("smoke")
-    Path("README.md").write_text(f"# Demo\n\n{start}\n{end}\n")
+    RESULTS_PAGE.parent.mkdir()
+    RESULTS_PAGE.write_text(f"# Demo\n\n{start}\n{end}\n")
 
     assert main(["bench", "--preset", "smoke", "--report"]) == 0
 
@@ -66,22 +69,22 @@ def test_bench_with_report_writes_result_charts_and_readme_block(
     assert load_result(Path("results/smoke.json")).config.preset == "smoke"
     assert not Path("results/benchmark.json").exists()
     assert Path("docs/charts/smoke/recall_latency-light.svg").exists()
-    assert "the fastest HNSW setting" in Path("README.md").read_text()
+    assert "the fastest HNSW setting" in RESULTS_PAGE.read_text()
 
 
 def test_report_renders_from_an_existing_result(tmp_path: Path) -> None:
     out = tmp_path / "benchmark.json"
-    readme = tmp_path / "README.md"
-    readme.write_text("{}\n{}\n".format(*block_markers("smoke")))
+    page = tmp_path / "benchmarks.md"
+    page.write_text("{}\n{}\n".format(*block_markers("smoke")))
     assert main(["bench", "--preset", "smoke", "--out", str(out)]) == 0
 
     code = main(
-        ["report", "--result", str(out), "--charts", str(tmp_path / "c"), "--readme", str(readme)]
+        ["report", "--result", str(out), "--charts", str(tmp_path / "c"), "--page", str(page)]
     )
 
     assert code == 0
     assert (tmp_path / "c" / "build_cost-dark.svg").exists()
-    assert "Flat (exact)" in readme.read_text()
+    assert "Flat (exact)" in page.read_text()
 
 
 def test_report_without_result_file_exits_2(
@@ -169,14 +172,14 @@ def test_report_reports_charts_it_cannot_write(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     out = tmp_path / "smoke.json"
-    readme = tmp_path / "README.md"
-    readme.write_text("{}\n{}\n".format(*block_markers("smoke")))
+    page = tmp_path / "benchmarks.md"
+    page.write_text("{}\n{}\n".format(*block_markers("smoke")))
     assert main(["bench", "--preset", "smoke", "--out", str(out)]) == 0
     blocker = tmp_path / "a-file"
     blocker.write_text("")
 
     code = main(
-        ["report", "--result", str(out), "--charts", str(blocker / "c"), "--readme", str(readme)]
+        ["report", "--result", str(out), "--charts", str(blocker / "c"), "--page", str(page)]
     )
 
     assert code == 2
@@ -421,7 +424,8 @@ def test_bench_published_runs_and_reports_every_published_preset(
     monkeypatch.setattr("vecbench.cli.PUBLICATIONS", publications)
     monkeypatch.setattr("vecbench.results.PUBLICATIONS", publications)
     markers = [m for preset in ("smoke-b", "smoke") for m in block_markers(preset)]
-    Path("README.md").write_text("\n".join(markers) + "\n")
+    RESULTS_PAGE.parent.mkdir()
+    RESULTS_PAGE.write_text("\n".join(markers) + "\n")
 
     assert main(["bench", "--published", "--report"]) == 0
 
@@ -429,19 +433,20 @@ def test_bench_published_runs_and_reports_every_published_preset(
     assert load_result(Path("results/benchmark.json")).config.preset == "smoke"
     assert Path("docs/charts/b/build_cost-dark.svg").exists()
     assert Path("docs/charts/build_cost-dark.svg").exists()
-    readme = Path("README.md").read_text()
-    assert "from the `smoke-b` benchmark result" in readme
-    assert "from the `smoke` benchmark result" in readme
+    page = RESULTS_PAGE.read_text()
+    assert "from the `smoke-b` benchmark result" in page
+    assert "from the `smoke` benchmark result" in page
 
-    Path("README.md").write_text("\n".join(markers) + "\n")
+    RESULTS_PAGE.write_text("\n".join(markers) + "\n")
     assert main(["report"]) == 0
-    assert Path("README.md").read_text() == readme
+    assert RESULTS_PAGE.read_text() == page
 
 
 def test_bench_published_writes_reports_only_after_every_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A report rewrites the README; a run that started after it would record the tree as dirty.
+    # A report rewrites the results page; a run that started after it would record the tree as
+    # dirty.
     monkeypatch.chdir(tmp_path)
     other = PRESETS["smoke"].model_copy(update={"preset": "smoke-b"})
     monkeypatch.setitem(PRESETS, "smoke-b", other)
@@ -452,11 +457,12 @@ def test_bench_published_writes_reports_only_after_every_run(
     monkeypatch.setattr("vecbench.cli.PUBLICATIONS", publications)
     monkeypatch.setattr("vecbench.results.PUBLICATIONS", publications)
     original = "\n".join(m for preset in ("smoke-b", "smoke") for m in block_markers(preset))
-    Path("README.md").write_text(original + "\n")
+    RESULTS_PAGE.parent.mkdir()
+    RESULTS_PAGE.write_text(original + "\n")
     seen_at_start: list[str] = []
 
     def recording_run(*args: Any, **kwargs: Any) -> BenchmarkResult:
-        seen_at_start.append(Path("README.md").read_text())
+        seen_at_start.append(RESULTS_PAGE.read_text())
         return run_benchmark(*args, **kwargs)
 
     monkeypatch.setattr("vecbench.cli.run_benchmark", recording_run)
@@ -464,7 +470,7 @@ def test_bench_published_writes_reports_only_after_every_run(
     assert main(["bench", "--published", "--report"]) == 0
 
     assert seen_at_start == [original + "\n"] * 2
-    assert Path("README.md").read_text() != original + "\n"
+    assert RESULTS_PAGE.read_text() != original + "\n"
 
 
 def test_bench_published_records_the_tree_as_it_was_before_the_first_run(

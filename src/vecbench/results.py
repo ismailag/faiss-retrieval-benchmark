@@ -161,7 +161,7 @@ DEFAULT_CHARTS = Path("docs/charts")
 
 @dataclass(frozen=True)
 class Publication:
-    """A preset whose result the README, the charts and the API publish."""
+    """A preset whose result docs/benchmarks.md, the charts and the API publish."""
 
     preset: str
     result_file: str
@@ -170,7 +170,8 @@ class Publication:
     """Chart folder, relative to the repository root."""
 
 
-# README order. The synthetic result keeps the paths it was first published under.
+# In the order of docs/benchmarks.md. The synthetic result keeps the paths it was first
+# published under.
 PUBLICATIONS: Final = (
     Publication(
         preset="glove-100", result_file="glove-100.json", charts=Path("docs/charts/glove-100")
