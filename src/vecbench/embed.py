@@ -48,7 +48,8 @@ EMBED_WORKERS = min(8, os.cpu_count() or 1)
 93 tokens on average, two rounds): 8 calls with 1 thread each took 4.7 and 6.9 s, 4 calls 6.0 and
 8.9 s, and one call at a time with 4 threads 14.1 and 10.9 s. The vectors were the same bytes
 every time. One short question took 55 ms on 1 thread and 44 ms on 4, with overlapping ranges."""
-_REPORT_EVERY = 200
+_REPORT_EVERY = 25
+"""Texts between two progress messages: some seconds of work on a laptop."""
 
 
 class EmbeddingError(ValueError):

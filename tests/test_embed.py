@@ -102,9 +102,9 @@ def test_long_texts_are_cut_and_counted(models_dir: Path, model: EmbeddingModel)
 def test_embedding_reports_its_progress(models_dir: Path, model: EmbeddingModel) -> None:
     messages: list[str] = []
 
-    load_embedder(models_dir, model).embed(["river"] * 450, messages.append)
+    load_embedder(models_dir, model).embed(["river"] * 60, messages.append)
 
-    assert messages == ["embedded 200 of 450 texts", "embedded 400 of 450 texts"]
+    assert messages == ["embedded 25 of 60 texts", "embedded 50 of 60 texts"]
 
 
 def test_the_model_is_loaded_once(models_dir: Path, model: EmbeddingModel) -> None:

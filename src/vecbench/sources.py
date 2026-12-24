@@ -34,7 +34,7 @@ DEFAULT_HELD_OUT_QUERIES = 1_000
 them, so that a small source keeps most of its vectors as the base."""
 DEFAULT_SPLIT_SEED = 0
 
-_REPORT_EVERY = 50 << 20
+_REPORT_EVERY = 10 << 20
 
 Progress = Callable[[str], None]
 
@@ -145,7 +145,7 @@ def _download(spec: PinnedFile, dest: Path, progress: Progress) -> None:
                 digest.update(chunk)
                 out.write(chunk)
                 if received >= next_report:
-                    progress(f"downloaded {received / 1e6:,.0f} MB")
+                    progress(f"downloaded {received / 1e6:,.0f} of {spec.size_bytes / 1e6:,.0f} MB")
                     next_report += _REPORT_EVERY
         _check_pinned(spec.url, received, digest.hexdigest(), spec)
         os.replace(part, dest)
