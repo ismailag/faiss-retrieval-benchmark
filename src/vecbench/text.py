@@ -1,4 +1,4 @@
-"""Words and numbers shared by the charts, the README block and the advice of a benchmark result."""
+"""Words and numbers shared by the charts, the results page and the advice of a benchmark."""
 
 from collections.abc import Callable
 

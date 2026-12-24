@@ -10,7 +10,7 @@ import { plain, ranged, setting } from "./text";
 import type { Palette } from "../theme";
 import { useChart } from "../useChart";
 
-// Same shapes as the README charts: one per HNSW efConstruction and per IVF nlist value, a
+// Same shapes as the published charts: one per HNSW efConstruction and per IVF nlist value, a
 // diamond for exact search. The IVF shapes are a triangle and an upside-down triangle.
 const HNSW_SHAPES = ["circle", "rect"] as const;
 const IVF_SHAPES = ["triangle", "path://M0,0L10,0L5,10Z"] as const;
@@ -79,7 +79,7 @@ interface TradeoffPoint {
 
 /**
  * Recall against a speed metric for every index: one line per HNSW build (hue = M, marker =
- * efConstruction) and per IVF build (last hue, dashed, marker = nlist), as in the README
+ * efConstruction) and per IVF build (last hue, dashed, marker = nlist), as in the published
  * charts; one point for exact search; min-max error bars.
  */
 export function TradeoffChart({

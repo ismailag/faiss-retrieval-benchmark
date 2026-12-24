@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Job } from "../api";
 import { JOB, NO_JOBS, textOf } from "../playground/fixtures";
-import { JobBar, jobText } from "./JobBar";
+import { JobBar } from "./JobBar";
+import { jobShare, jobText } from "./JobProgress";
 import { StartJob, followJob } from "./jobs";
 
 describe("followJob", () => {
@@ -51,6 +52,17 @@ describe("followJob", () => {
     expect(seen(onChange)).toEqual([["succeeded", "imported"]]);
   });
 
+  it("says when the server does not answer, and when it answers again", async () => {
+    serve("offline", 500, JOB, { ...JOB, status: "succeeded" });
+    const answered = vi.fn();
+
+    followJob(JOB, vi.fn(), answered);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    // A 500 is an answer: the server is there.
+    expect(answered.mock.calls).toEqual([[false], [true], [true], [true]]);
+  });
+
   it("ends a job that the server does not know any more", async () => {
     serve(404);
     const onChange = vi.fn();
@@ -86,9 +98,38 @@ describe("jobText", () => {
   });
 });
 
+describe("jobShare", () => {
+  it("reads how far a job is from its progress", () => {
+    expect(jobShare("7 of 35 steps done. Now: HNSW M=16 efC=200 (round 2 of 5)")).toEqual({ done: 7, total: 35 });
+    expect(jobShare("embedded 1,625 of 3,193 texts")).toEqual({ done: 1625, total: 3193 });
+    expect(jobShare("downloaded 52 of 586 MB")).toEqual({ done: 52, total: 586 });
+  });
+
+  it("knows no share when the progress names none", () => {
+    expect(jobShare("starting")).toBeNull();
+    expect(jobShare("read 4,000 points from http://localhost:6333/collections/docs")).toBeNull();
+    expect(jobShare("embedded 0 of 0 texts")).toBeNull();
+  });
+});
+
 describe("JobBar", () => {
-  const bar = (job: Job | null, stopping = false) =>
-    renderToStaticMarkup(<JobBar jobs={{ ...NO_JOBS, job, stopping }} />);
+  const bar = (job: Job | null, stopping = false, silent = false) =>
+    renderToStaticMarkup(<JobBar jobs={{ ...NO_JOBS, job, stopping, silent }} />);
+
+  it("shows that a job runs: a turning mark, the time and how far it is", () => {
+    const html = bar({ ...JOB, message: "embedded 640 of 3,193 texts" });
+    expect(html).toContain('class="spinner"');
+    expect(html).toContain('class="elapsed"');
+    expect(html).toMatch(/<progress[^>]*max="3193"[^>]*value="640"|<progress[^>]*value="640"[^>]*max="3193"/);
+    expect(bar(JOB)).not.toContain("<progress");
+    expect(bar({ ...JOB, status: "succeeded" })).not.toMatch(/spinner|elapsed|<progress/);
+  });
+
+  it("does not look alive when the server does not answer", () => {
+    const html = bar(JOB, false, true);
+    expect(html).not.toContain("spinner");
+    expect(textOf(html)).toContain("The server does not answer");
+  });
 
   it("is not there without a job", () => {
     expect(bar(null)).toBe("");
@@ -106,12 +147,15 @@ describe("StartJob", () => {
   it("waits while a job runs", () => {
     const button = (busy: boolean) =>
       renderToStaticMarkup(
-        <StartJob jobs={{ ...NO_JOBS, busy }} body={() => ({ kind: "advise", dataset: "docs" })}>
+        <StartJob jobs={{ ...NO_JOBS, busy, job: busy ? { ...JOB, message: "2 of 8 steps done" } : null }} body={() => ({ kind: "advise", dataset: "docs" })}>
           Go
         </StartJob>,
       );
     expect(button(false)).not.toContain("disabled");
     expect(button(true)).toContain("disabled");
     expect(textOf(button(true))).toContain("A job is running");
+    // The button can be far below the bar, so the progress is here too.
+    expect(button(true)).toContain("<progress");
+    expect(textOf(button(true))).toContain("2 of 8 steps done");
   });
 });

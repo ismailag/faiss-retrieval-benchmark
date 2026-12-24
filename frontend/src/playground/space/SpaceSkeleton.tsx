@@ -1,8 +1,9 @@
+import { Waiting } from "../../waiting";
 import { TITLES } from "./encoding";
 
 /**
  * The vector space's frame while its points, its t-SNE map or three.js load: both views with
- * faint placeholder dots under a slow sweep, and one status line that says what is loading.
+ * faint placeholder dots under a slow sweep, and in the middle what is loading and for how long.
  * It imports nothing from three.js, so it can show before three.js arrives.
  */
 export function SpaceSkeleton({
@@ -20,6 +21,9 @@ export function SpaceSkeleton({
         <span className="skeleton-bar" aria-hidden="true" />
       </header>
       <div className="space-stage" data-views={titles.length}>
+        <p className="space-redrawing" role="status">
+          <Waiting>{message}</Waiting>
+        </p>
         {titles.map((title) => (
           <div key={title} className="space-view skeleton-view">
             <div className="skeleton-cloud" aria-hidden="true" />
@@ -29,11 +33,6 @@ export function SpaceSkeleton({
           </div>
         ))}
       </div>
-      <footer className="space-foot">
-        <p className="note skeleton-status" role="status">
-          {message}
-        </p>
-      </footer>
     </section>
   );
 }

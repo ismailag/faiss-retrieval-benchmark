@@ -40,6 +40,11 @@ describe("AskBox", () => {
     expect(box("idle", DOCS, { error: "out of memory" })).not.toContain("API key");
   });
 
+  it("shows that it works while the user waits, and only then", () => {
+    for (const state of ["drawing", "searching"] as const) expect(box(state)).toContain('class="spinner"');
+    for (const state of ["idle", "answered"] as const) expect(box(state)).not.toContain("spinner");
+  });
+
   it("says why the first question is slow", () => {
     expect(box("searching")).toContain("loads the model");
     expect(box("drawing")).toContain("The map of this data is drawn first");

@@ -1,3 +1,4 @@
+import hashlib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -8,7 +9,9 @@ import pytest
 from vecbench.sources import (
     ANN_BENCHMARKS,
     AnnBenchmarksFile,
+    PinnedFile,
     SourceError,
+    fetch_pinned,
     held_out_split,
     import_ann_benchmarks,
     import_file,
@@ -90,6 +93,18 @@ def test_import_downloads_once_and_reuses_the_download(
 
     assert [p.name for p in downloads.iterdir()] == ["tiny-angular.hdf5"]
     assert load_dataset(tmp_path / "b", "tiny-angular").manifest.n_base == 80
+
+
+def test_a_download_says_how_much_is_here(tmp_path: Path) -> None:
+    published = tmp_path / "model.bin"
+    published.write_bytes(bytes(25 << 20))
+    sha256 = hashlib.sha256(published.read_bytes()).hexdigest()
+    spec = PinnedFile(url=published.as_uri(), size_bytes=25 << 20, sha256=sha256)
+    messages: list[str] = []
+
+    fetch_pinned(spec, tmp_path / "copy.bin", messages.append)
+
+    assert messages[1:3] == ["downloaded 10 of 26 MB", "downloaded 21 of 26 MB"]
 
 
 def test_import_rejects_a_download_with_another_hash(

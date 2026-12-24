@@ -10,7 +10,7 @@ export function plain(value: number): string {
 export const seconds = (v: number) => (v < 1 ? `${v.toFixed(3)} s` : `${v.toFixed(1)} s`);
 export const count = (v: number) => Math.round(v).toLocaleString("en-US");
 
-/** The median with the min–max range of the runs, as in the README tables. */
+/** The median with the min–max range of the runs, as in the tables of docs/benchmarks.md. */
 export function ranged(m: Measured, format: (v: number) => string = plain): string {
   return `${format(m.median)} (${format(m.min)}–${format(m.max)})`;
 }
@@ -28,7 +28,7 @@ export function buildDetail(i: IndexResult): string {
   return i.train_seconds ? `training ${ranged(i.train_seconds, seconds)} + ${adding}` : `no training; ${adding}`;
 }
 
-/** One line per case that left result slots empty (IVF only), as in the README. */
+/** One line per case that left result slots empty (IVF only), as in docs/benchmarks.md. */
 export function emptyResults(result: BenchmarkResult): string[] {
   const slots = count(result.dataset.n_queries * result.config.k);
   return result.indexes.flatMap((index) =>

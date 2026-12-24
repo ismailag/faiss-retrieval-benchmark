@@ -4,7 +4,7 @@
  * properties (`surface2` becomes `--surface-2`), so styles/base.css, the ECharts options and the
  * WebGL shaders all read these values and none repeats a hex code.
  *
- * Chart series: the validated hues of the README charts (src/vecbench/report.py, dark mode);
+ * Chart series: the validated hues of the published charts (src/vecbench/report.py, dark mode);
  * they pass the palette checks on the navy card surface as well. Semantic colors are always
  * shown with a shape and a text label, never alone: correct = filled circle, missed = hollow
  * ring, approx-only = diamond.

@@ -24,7 +24,7 @@ export function MetricsBar({
   const index = INDEX[result.approx_index];
   const cells = result.ivf;
   return (
-    <div className="card metrics" style={{ opacity: loading ? 0.6 : 1 }}>
+    <div className="card metrics" aria-busy={loading}>
       <div className="metric hero">
         <div className="label">Recall@{result.k}</div>
         <div className="value">{result.recall.toFixed(2)}</div>

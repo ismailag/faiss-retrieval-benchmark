@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { type QuestionModel, type StoredDataset, api } from "../api";
+import { Waiting } from "../waiting";
 import { TextField } from "../workspace/fields";
 
 /**
@@ -90,6 +91,8 @@ export function AskBox({
   const [draft, setDraft] = useState("");
   const question = draft.trim();
   const model = dataset.question_model;
+  const says = model ? status(state, model) : blocked(dataset);
+  const waits = state === "drawing" || state === "searching";
   return (
     <section className="card ask">
       <form
@@ -117,7 +120,7 @@ export function AskBox({
       <div role="status">
         {error && <p className="ask-warning">No answer: {error}</p>}
         {state === "answered" && warning && <p className="ask-warning">{warning}</p>}
-        <p className="note">{model ? status(state, model) : blocked(dataset)}</p>
+        <p className="note">{waits ? <Waiting>{says}</Waiting> : says}</p>
       </div>
       {error && model && model.host !== null && (
         <KeyAgain dataset={dataset.name} host={model.host} onGiven={() => onAsk(question)} />

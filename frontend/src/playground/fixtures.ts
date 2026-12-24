@@ -76,6 +76,7 @@ export const NO_JOBS: Jobs = {
   job: null,
   busy: false,
   stopping: false,
+  silent: false,
   ended: 0,
   start: () => Promise.reject(new Error("no server")),
   stop: () => {},

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ConfigResponse, StoredDataset } from "../api";
 import { DimensionChoice, IndexChoice, SeedInput, Slider, ivfHint } from "../playground/Controls";
 import { type Params, consistent, searchedVectors } from "../playground/params";
+import { Waiting } from "../waiting";
 
 interface SettingsProps {
   dataset: StoredDataset;
@@ -14,7 +15,16 @@ interface SettingsProps {
  * The fast index over a stored dataset and its search. efSearch and nprobe work at once. A new
  * index over the whole dataset can take minutes, so its build settings wait for a button.
  */
-export function SearchSettings({ dataset, params, config, onChange }: SettingsProps) {
+export function SearchSettings({
+  dataset,
+  params,
+  config,
+  searching,
+  onChange,
+}: SettingsProps & {
+  /** A search with these settings runs; a new index over many vectors can take minutes. */
+  searching: boolean;
+}) {
   const ivf = params.approx === "ivf";
   const searched = dataset.n_searched;
   const minPointsPerCell = config.min_points_per_cell;
@@ -63,6 +73,11 @@ export function SearchSettings({ dataset, params, config, onChange }: SettingsPr
         >
           Rebuild the index
         </button>
+        {searching && (
+          <span className="note">
+            <Waiting late>Searching with these settings…</Waiting>
+          </span>
+        )}
       </fieldset>
       <p className="note controls-note">
         The search reads {searchedVectors(dataset)} of {dataset.name}, in all {dataset.dim.toLocaleString("en-US")} dimensions, with cosine

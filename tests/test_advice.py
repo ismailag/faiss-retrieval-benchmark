@@ -222,7 +222,7 @@ def test_the_reasons_hold_the_measured_numbers(measured: BenchmarkResult) -> Non
     assert advice.exact.recall_at_k.median == 1.0
 
 
-def test_the_published_glove_result_gives_the_setting_the_readme_names() -> None:
+def test_the_published_glove_result_gives_the_setting_the_results_name() -> None:
     result = load_result(Path("results/glove-100.json"))
 
     advice = advise(result, 0.95)

@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { type ConfigResponse, type StoredDataset, type StoredSearchRequest, type StoredViewParams, api } from "../api";
 import { AdviceCard } from "../playground/AdviceCard";
 import { AskBox, type AskState } from "../playground/AskBox";
-import { MissCost, weakMatch } from "../playground/MissCost";
+import { MissCost, MissCostSkeleton, weakMatch } from "../playground/MissCost";
 import { MetricsBar, NeighborTable } from "../playground/Results";
 import { type Params, storedParams } from "../playground/params";
 import { ProjectionMode, type ProjectionSettings, START_SETTINGS } from "../playground/projection/ProjectionMode";
@@ -134,7 +134,8 @@ export function Workspace({
   const result = answer?.response.approx_index === params.approx ? answer.response : undefined;
   const pending = search.dataKey !== searchKey;
   const loading = search.loading || points.loading;
-  const slow = useLasting(searchKey !== null && search.loading, 1_000);
+  const searching = searchKey !== null && search.loading;
+  const slow = useLasting(searching, 1_000);
   const query = queryPoint(from, answer?.response.query, map?.points ?? []);
   const searchError = search.loading ? undefined : search.error;
 
@@ -149,8 +150,16 @@ export function Workspace({
     if (search.error) setAttempt(attempt + 1);
   };
 
-  // The texts of the question or the spot on screen, never those of the one before it.
-  const texts = start !== null && result && answer?.origin === origin && <MissCost result={result} loading={loading} />;
+  // The texts of the question or the spot on screen, never those of the one before it. Until they
+  // are here, their place shows that they are coming.
+  const coming = dataset.has_text && !points.error && !searchError;
+  const texts =
+    start !== null &&
+    (result && answer?.origin === origin ? (
+      <MissCost result={result} loading={loading} />
+    ) : (
+      coming && <MissCostSkeleton rows={Math.min(params.k, 10)} />
+    ));
   return (
     <div className="stack">
       <header className="page-head">
@@ -178,7 +187,7 @@ export function Workspace({
         />
       )}
       {asked !== null && texts}
-      <SearchSettings dataset={dataset} params={params} config={config} onChange={setParams} />
+      <SearchSettings dataset={dataset} params={params} config={config} searching={searching} onChange={setParams} />
       <AdviceCard dataset={dataset} params={params} config={config} jobs={jobs} onUse={setParams} />
       <section className="card map-head" aria-label="Map settings">
         <MapSwitch mode={mode} onMode={setMode} />

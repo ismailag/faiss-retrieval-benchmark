@@ -6,8 +6,12 @@ import json
 import math
 import signal
 import sys
+import threading
 import time
+import webbrowser
 from collections.abc import Sequence
+from contextlib import closing
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 
 import uvicorn
@@ -66,7 +70,8 @@ from vecbench.store import (
     read_manifest,
 )
 
-DEFAULT_README = Path("README.md")
+DEFAULT_PAGE = Path("docs/benchmarks.md")
+"""The page that shows the published results."""
 DEFAULT_WEB = Path("frontend/dist")
 DOWNLOADS = ".downloads"
 """Folder for downloaded source files inside the data folder. Dataset names cannot start
@@ -90,9 +95,9 @@ def _dataset_error(error: OSError | ValueError) -> int:
     return _fail(f"cannot use the dataset: {error}{hint}")
 
 
-def _render(result: BenchmarkResult, charts: Path, readme: Path) -> int:
+def _render(result: BenchmarkResult, charts: Path, page: Path) -> int:
     try:
-        written = render_report(result, charts_dir=charts, readme=readme)
+        written = render_report(result, charts_dir=charts, page=page)
     except (OSError, ValueError) as error:
         return _fail(f"cannot update the report: {error}")
     for path in written:
@@ -119,14 +124,14 @@ def _bench_published(args: argparse.Namespace) -> int:
             data_dir=args.data_dir,
             out=out,
             charts=charts,
-            readme=None,
+            page=None,
             git=git,
         )
         if code != 0:
             return code
-    # Reports only after every run: a report rewrites the README, and a run that started
+    # Reports only after every run: a report rewrites the results page, and a run that started
     # after it would record the tree as having uncommitted changes.
-    return _render_published(args.readme) if args.report else 0
+    return _render_published(args.page) if args.report else 0
 
 
 def _bench(args: argparse.Namespace) -> int:
@@ -146,7 +151,7 @@ def _bench(args: argparse.Namespace) -> int:
         data_dir=args.data_dir,
         out=args.out or out,
         charts=args.charts or charts,
-        readme=args.readme if args.report else None,
+        page=args.page if args.report else None,
     )
 
 
@@ -158,10 +163,10 @@ def _bench_one(
     data_dir: Path,
     out: Path,
     charts: Path,
-    readme: Path | None,
+    page: Path | None,
     git: GitState | None = None,
 ) -> int:
-    """Run one preset, write its result to ``out``, and report into ``readme`` if given.
+    """Run one preset, write its result to ``out``, and report into ``page`` if given.
 
     ``runs`` overrides the preset's run count; ``dataset`` names a stored dataset to use
     instead of the preset's data.
@@ -177,7 +182,7 @@ def _bench_one(
     result = _run_to_file(config, data_dir=data_dir, out=out, git=git)
     if isinstance(result, int):
         return result
-    return _render(result, charts, readme) if readme is not None else 0
+    return _render(result, charts, page) if page is not None else 0
 
 
 def _run_to_file(
@@ -405,8 +410,8 @@ def _add_stored_dataset_args(parser: argparse.ArgumentParser, *, npy_only: bool)
     )
 
 
-def _render_published(readme: Path) -> int:
-    """Redraw the charts and README block of every published result from its file."""
+def _render_published(page: Path) -> int:
+    """Redraw the charts and the results block of every published result from its file."""
     for publication in PUBLICATIONS:
         path = DEFAULT_RESULTS_DIR / publication.result_file
         try:
@@ -415,7 +420,7 @@ def _render_published(readme: Path) -> int:
             return _fail(f"no result file at {path}; run `vecbench bench --published` first")
         except InvalidResultError as error:
             return _fail(f"invalid result file {path}: {error}; run `vecbench bench --published`")
-        code = _render(result, publication.charts, readme)
+        code = _render(result, publication.charts, page)
         if code != 0:
             return code
     return 0
@@ -423,14 +428,14 @@ def _render_published(readme: Path) -> int:
 
 def _report(args: argparse.Namespace) -> int:
     if args.result is None:
-        return _render_published(args.readme)
+        return _render_published(args.page)
     try:
         result = load_result(args.result)
     except FileNotFoundError:
         return _fail(f"no result file at {args.result}; run `vecbench bench` first")
     except InvalidResultError as error:
         return _fail(f"invalid result file {args.result}: {error}; run `vecbench bench` again")
-    return _render(result, args.charts or output_paths(result.config.preset)[1], args.readme)
+    return _render(result, args.charts or output_paths(result.config.preset)[1], args.page)
 
 
 LOCAL_HOST_NAMES = ("localhost", "127.0.0.1", "[::1]")
@@ -444,6 +449,20 @@ def _is_loopback(host: str) -> bool:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:  # a host name: it may resolve to any interface
         return False
+
+
+def _open_when_ready(host: str, port: int) -> None:
+    """Open the page in the browser once vecbench answers there."""
+    while True:
+        try:
+            with closing(HTTPConnection(host, port, timeout=5)) as connection:
+                connection.request("GET", "/api/health")
+                if connection.getresponse().status == 200:
+                    break
+        except (OSError, HTTPException):  # not listening yet
+            pass
+        time.sleep(0.2)
+    webbrowser.open(f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}")
 
 
 def _serve(args: argparse.Namespace) -> int:
@@ -468,6 +487,9 @@ def _serve(args: argparse.Namespace) -> int:
         # A web page can point its own name at 127.0.0.1 (DNS rebinding) and then read this API,
         # which may hold private text. Its requests still carry that name.
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*LOCAL_HOST_NAMES, args.host])
+    if args.open:
+        # In a thread of its own: the server takes this one, and a browser can block its caller.
+        threading.Thread(target=_open_when_ready, args=(args.host, args.port), daemon=True).start()
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
@@ -573,7 +595,9 @@ def _add_report_paths(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--charts", type=Path, help="SVG output folder (default: the preset's folder)"
     )
-    parser.add_argument("--readme", type=Path, default=DEFAULT_README, help="README to update")
+    parser.add_argument(
+        "--page", type=Path, default=DEFAULT_PAGE, help="page to update (default: %(default)s)"
+    )
 
 
 def _add_bench_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
@@ -584,7 +608,7 @@ def _add_bench_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPar
     which.add_argument(
         "--published",
         action="store_true",
-        help="run every published preset into its fixed result file (the README results)",
+        help="run every published preset into its fixed result file (docs/benchmarks.md)",
     )
     bench.add_argument("--runs", type=int, help="override the preset's run count (>= 5)")
     bench.add_argument(
@@ -601,7 +625,7 @@ def _add_bench_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPar
         "file of a published preset)",
     )
     bench.add_argument(
-        "--report", action="store_true", help="also write the charts and the README results"
+        "--report", action="store_true", help="also write the charts and the results page"
     )
     _add_report_paths(bench)
     bench.set_defaults(handler=_bench)
@@ -642,8 +666,10 @@ def _add_advise_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPa
 
 
 def _add_report_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
-    """vecbench report: redraw charts and README results."""
-    report = commands.add_parser("report", help="write charts and README results from results")
+    """vecbench report: redraw the charts and the results page."""
+    report = commands.add_parser(
+        "report", help="write the charts and the results page from results"
+    )
     report.add_argument(
         "--result", type=Path, help="one result file (default: every published result)"
     )
@@ -660,6 +686,7 @@ def _add_serve_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPar
         help="interface to listen on; the API has no authentication, so keep it on this machine",
     )
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--open", action="store_true", help="open the page in the browser")
     serve.add_argument(
         "--results-dir", type=Path, default=DEFAULT_RESULTS_DIR, help="published results folder"
     )

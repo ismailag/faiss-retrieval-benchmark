@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { type Advice, type AdviceSetting, type ConfigResponse, type StoredDataset, api } from "../api";
 import { useRequest } from "../useRequest";
+import { Skeleton } from "../waiting";
 import { type Jobs, StartJob } from "../workspace/jobs";
 import { type Params, consistent } from "./params";
 
@@ -125,7 +126,7 @@ export function AdviceCard({
           {measure("Measure again")}
         </>
       )}
-      {!advice.error && advice.data === undefined && <p className="note">Loading the advice…</p>}
+      {!advice.error && advice.data === undefined && <Skeleton rows={3} message="Loading the advice…" />}
       {!advice.error && advice.data === null && (
         <>
           <p className="note">

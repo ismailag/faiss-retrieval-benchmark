@@ -1,5 +1,6 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { SearchResponse } from "../../api";
+import { Waiting } from "../../waiting";
 import { type Mode, type SpacePoints, TITLES, type Toggle } from "./encoding";
 import { Engine } from "./engine";
 import { Axes, FocusIcon, ICON, ResetIcon } from "./parts";
@@ -149,7 +150,7 @@ export default function VectorSpace({
       <div className="space-stage" ref={stage} data-redrawing={waiting ? "" : undefined}>
         {waiting && (
           <p className="space-redrawing" role="status">
-            {waiting}
+            <Waiting>{waiting}</Waiting>
           </p>
         )}
         {(["exact", "approx"] as const).map((mode) => (

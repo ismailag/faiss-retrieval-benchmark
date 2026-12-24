@@ -425,9 +425,12 @@ def run_benchmark(
         run_order: list[RunStep] = []
 
         for round_ in range(config.runs):
-            for spec in _rotate(specs, round_):
+            for position, spec in enumerate(_rotate(specs, round_)):
                 label = _label(spec)
-                progress(f"round {round_ + 1}/{config.runs}: build {label}")
+                progress(
+                    f"{round_ * len(specs) + position} of {config.runs * len(specs)} steps done. "
+                    f"Now: {label} (round {round_ + 1} of {config.runs})"
+                )
                 _set_threads(config.build_threads)
                 built = build_index(base, Metric.COSINE, spec)
                 if built.index.ntotal != ds.n_base:

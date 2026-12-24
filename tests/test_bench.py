@@ -82,6 +82,18 @@ def test_config_rejects_invalid_ivf_sweeps(
 # --- result structure ----------------------------------------------------------------------
 
 
+def test_progress_counts_the_steps_that_are_done(tiny_config: dict[str, Any]) -> None:
+    messages: list[str] = []
+
+    run_benchmark(BenchConfig(**tiny_config), messages.append)
+
+    # 5 rounds over 4 indexes. Each round starts with another index.
+    assert len(messages) == 20
+    assert messages[0] == "0 of 20 steps done. Now: Flat (exact) (round 1 of 5)"
+    assert messages[4] == "4 of 20 steps done. Now: HNSW M=8 efC=20 (round 2 of 5)"
+    assert messages[19].startswith("19 of 20 steps done. Now: ")
+
+
 def test_result_lists_every_index_and_case(result: BenchmarkResult) -> None:
     assert result.schema_version == 3
     assert [i.label for i in result.indexes] == LABELS

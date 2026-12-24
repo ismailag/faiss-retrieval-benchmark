@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { SearchResponse } from "../api";
-import { MissCost, missSentence, weakMatch } from "./MissCost";
+import { textOf } from "./fixtures";
+import { MissCost, MissCostSkeleton, missSentence, weakMatch } from "./MissCost";
 
 const timing = { median: 1, min: 1, max: 1 };
 
@@ -112,5 +113,20 @@ describe("MissCost", () => {
   it("says that the empty slots of IVF brought no text", () => {
     const empty = { ...RESULT, approx_index: "ivf" as const, approx: { ids: [5], scores: [0.91] }, incorrect_ids: [], empty_slots: 2 };
     expect(text(panel(empty))).toContain("2 result slots stayed empty");
+  });
+});
+
+describe("the texts while a search runs", () => {
+  it("keeps their place before the first answer", () => {
+    const html = renderToStaticMarkup(<MissCostSkeleton rows={10} />);
+    expect(textOf(html)).toContain("Texts found and texts lost");
+    expect(html.match(/class="skeleton-line"/g)).toHaveLength(10);
+  });
+
+  it("says that the texts on screen are from the search before", () => {
+    const shown = (loading: boolean) => renderToStaticMarkup(<MissCost result={RESULT} loading={loading} />);
+    expect(shown(true)).toContain('aria-busy="true"');
+    expect(textOf(shown(true))).toContain("These texts are from the search before");
+    expect(textOf(shown(false))).not.toContain("search before");
   });
 });
