@@ -69,6 +69,7 @@ export const DOCS: StoredDataset = {
   source_hnsw: null,
   has_text: true,
   question_model: { name: "bge-m3-int8", host: null },
+  live: null,
 };
 
 /** No job runs; a test names what is different. */

@@ -61,7 +61,7 @@ def test_datasets_lists_stored_datasets_without_their_origin(stored_client: Test
     assert response.status_code == 200
     # The queries came with the source, so they are not among the vectors to find.
     sizes = {"dim": 12, "n_base": 1_500, "n_queries": 30, "n_vectors": 1_500, "n_searched": 1_500}
-    no_text = {"has_text": False, "question_model": None}
+    no_text = {"has_text": False, "question_model": None, "live": None}
     assert response.json() == [
         {**sizes, "name": "glove-like", "public": True, "source_hnsw": None, **no_text},
         {

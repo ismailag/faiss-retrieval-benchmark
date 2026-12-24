@@ -5,7 +5,8 @@ pool instead of on the event loop. A search on synthetic points builds its own i
 seed. A search on a stored dataset in the data folder (``vecbench data import``) uses the indexes
 that ``vecbench.retrieval`` keeps in memory; they do not change after they are built, so
 concurrent requests can share them. The routes in this module only read. Those that change the
-data folder are in ``vecbench.data_api``, with their own rules on who may use them.
+data folder are in ``vecbench.data_api``, with their own rules on who may use them. The live
+search follows these rules too, because it asks the user's own database.
 There is no authentication: this is a local, single-user tool, served on 127.0.0.1 by default.
 
 Model names: a whole response body ends in ``Response``, an object inside a body (a list
@@ -29,7 +30,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
-from vecbench import data_api, playground
+from vecbench import data_api, live, playground
 from vecbench.advice import DEFAULT_TARGET_RECALL, Advice, advice_path, advise
 from vecbench.embed import EmbeddingError
 from vecbench.jobs import JobRunner
@@ -62,6 +63,7 @@ from vecbench.results import (
 )
 from vecbench.retrieval import searched_count
 from vecbench.search import MIN_POINTS_PER_CELL, HnswParams, IvfParams, Metric
+from vecbench.sources import SourceError
 from vecbench.store import (
     MANIFEST_FILE,
     NAME_PATTERN,
@@ -227,9 +229,13 @@ class NeighborhoodParams(StoredViewParams):
 
 
 MAX_QUESTION_CHARS = 1_000
+MAX_HNSW_EF = 10_000
+"""Of a live search. The source has its own limit and names it."""
 
 
-class StoredSearchRequest(BaseModel):
+class StoredStart(BaseModel):
+    """What a search of a stored dataset starts from: a spot on its map, or a question."""
+
     model_config = ConfigDict(extra="forbid")
 
     dataset: StoredViewParams
@@ -247,17 +253,12 @@ class StoredSearchRequest(BaseModel):
         description="A question or any other text, for a dataset with a question_model. That "
         "model embeds it: on the server, or at the web address that the user checked.",
     )
-    k: int = _bounded(STORED_LIMITS.k)
-    hnsw: StoredHnswSettings | None = None
-    ivf: StoredIvfSettings | None = None
 
     _start: list[float] | str = PrivateAttr()
-    _approx: HnswSearch | IvfSearch = PrivateAttr()
 
     @model_validator(mode="after")
-    def _one_start_and_index(self) -> Self:
+    def _keep_the_start(self) -> Self:
         self._start = self._one_start()
-        self._approx = _approx_search(self.k, self.hnsw, self.ivf, None)
         return self
 
     def _one_start(self) -> list[float] | str:
@@ -275,9 +276,33 @@ class StoredSearchRequest(BaseModel):
         """What to search from: the spot, or the question's text."""
         return self._start
 
+
+class StoredSearchRequest(StoredStart):
+    k: int = _bounded(STORED_LIMITS.k)
+    hnsw: StoredHnswSettings | None = None
+    ivf: StoredIvfSettings | None = None
+
+    _approx: HnswSearch | IvfSearch = PrivateAttr()
+
+    @model_validator(mode="after")
+    def _one_index(self) -> Self:
+        self._approx = _approx_search(self.k, self.hnsw, self.ivf, None)
+        return self
+
     def approx(self) -> HnswSearch | IvfSearch:
         """The approximate index to compare with exact search, built by the validator."""
         return self._approx
+
+
+class LiveSearchRequest(StoredStart):
+    k: int = _bounded(STORED_LIMITS.k)
+    hnsw_ef: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_HNSW_EF,
+        description="The hnsw_ef that the user's app sends with a search; null when it sends "
+        "none, and then the source uses its own.",
+    )
 
 
 class NeighborsOut(BaseModel):
@@ -388,6 +413,30 @@ class SearchResponse(BaseModel):
     )
 
 
+class LiveTextOut(BaseModel):
+    rank: int = Field(description="Its place in the answer that it comes from, from 1.")
+    score: float = Field(description="The source's own score: higher is nearer.")
+    text: str | None = Field(description="Its text in the source now; null if it has none.")
+    lost: bool = Field(description="A right text that the source's own search did not find.")
+
+
+class LiveSearchResponse(BaseModel):
+    k: int
+    exact: list[LiveTextOut] = Field(
+        description="The right texts, best first, by the source's own exact search. Fewer than k "
+        "when the source holds fewer."
+    )
+    instead: list[LiveTextOut] = Field(
+        description="What the source's normal search gave in the places of the lost texts. A text "
+        "with the same score as a right one counts as right."
+    )
+    n_points: int | None = Field(description="Vectors in the source now, by its own count.")
+    n_indexed: int | None = Field(
+        description="How many of them are in the source's HNSW index, by its own count. 0: it has "
+        "none and compares every vector."
+    )
+
+
 class PointsResponse(BaseModel):
     points: list[list[float]] = Field(description="One coordinate per dimension per point.")
     cluster_ids: list[int]
@@ -398,6 +447,11 @@ class QuestionModelOut(BaseModel):
     host: str | None = Field(
         description="Where every question is sent; null when it stays on the server's computer."
     )
+
+
+class LiveSourceOut(BaseModel):
+    host: str = Field(description="The user's own database, which a live search asks.")
+    problem: str | None = Field(description="Why this copy has no live search; null if it has.")
 
 
 class StoredDatasetOut(BaseModel):
@@ -422,6 +476,10 @@ class StoredDatasetOut(BaseModel):
     question_model: QuestionModelOut | None = Field(
         description="The model that embeds typed questions to it; null when no model is known to "
         "have made its vectors, so it takes no questions."
+    )
+    live: LiveSourceOut | None = Field(
+        description="The database behind this copy; null when it is not a copy of a database that "
+        "a live search can ask, or when the server listens on a network."
     )
 
 
@@ -649,7 +707,7 @@ def search(request: SearchRequest) -> SearchResponse:
 
 @router.get("/api/playground/datasets")
 def datasets(request: Request, data_dir: DataDir) -> list[StoredDatasetOut]:
-    """Stored datasets, by name. Never their origin: a private source names a host or bucket."""
+    """Stored datasets, by name. Their origin is private: only this computer learns its host."""
     found: list[StoredDatasetOut] = []
     if not data_dir.is_dir():
         return found
@@ -664,6 +722,7 @@ def datasets(request: Request, data_dir: DataDir) -> list[StoredDatasetOut]:
         model = find_question_model(data_dir, manifest)
         if model is not None and model.url is not None and not request.app.state.local:
             model = None  # like _question: it takes none here, and its host is private
+        host = live.live_host(manifest) if request.app.state.local else None
         found.append(
             StoredDatasetOut(
                 name=manifest.name,
@@ -678,6 +737,9 @@ def datasets(request: Request, data_dir: DataDir) -> list[StoredDatasetOut]:
                 question_model=None
                 if model is None
                 else QuestionModelOut(name=model.name, host=model.host),
+                live=None
+                if host is None
+                else LiveSourceOut(host=host, problem=live.live_problem(manifest)),
             )
         )
     return found
@@ -832,6 +894,62 @@ def stored_search(
     except (FileNotFoundError, ValueError) as error:
         raise _stored_error(error) from error
     return _search_response(result, k=request.k, approx=request.approx())
+
+
+@router.post(
+    "/api/playground/stored/{name}/live-search",
+    dependencies=[Depends(data_api.only_own_page)],
+    responses={
+        **STORED_ERRORS,
+        403: {
+            "model": ErrorResponse,
+            "description": "The server listens on a network, or another website sent the request.",
+        },
+        502: {"model": ErrorResponse, "description": "The source gives no answer, and why."},
+        503: {"model": ErrorResponse, "description": "The model for questions cannot be used."},
+    },
+)
+def live_search(
+    name: DatasetName, request: LiveSearchRequest, data_dir: DataDir, http: Request
+) -> LiveSearchResponse:
+    """Send one search to the database behind a copy, and compare its answer with the right one.
+
+    The address is the one that the copy came from, and the key is the one that the user gave for
+    it. Only reads. The search is not timed.
+    """
+    _use_request_faiss_threads()
+    start = request.start()
+    try:
+        manifest = read_manifest(data_dir, name)
+        vector, _ = playground.start_vector(
+            _stored(data_dir, name, request.dataset),
+            _question(http, data_dir, name, start) if isinstance(start, str) else start,
+        )
+        result = live.live_search(
+            manifest,
+            vector[0],
+            k=request.k,
+            hnsw_ef=request.hnsw_ef,
+            api_key=http.app.state.source_keys.get(live.source_url(manifest)),
+        )
+    except SourceError as error:
+        raise HTTPException(502, str(error)) from error
+    except (FileNotFoundError, ValueError) as error:
+        raise _stored_error(error) from error
+    lost = set(result.lost)
+    return LiveSearchResponse(
+        k=request.k,
+        exact=[
+            LiveTextOut(rank=rank, score=hit.score, text=hit.text, lost=hit.id in lost)
+            for rank, hit in enumerate(result.exact, start=1)
+        ],
+        instead=[
+            LiveTextOut(rank=hit.rank, score=hit.score, text=hit.text, lost=False)
+            for hit in result.instead
+        ],
+        n_points=result.n_points,
+        n_indexed=result.n_indexed,
+    )
 
 
 @router.get(
@@ -1004,6 +1122,8 @@ def create_app(
     app.state.jobs = JobRunner()
     # The keys that users typed for their own models, by its address: in memory only.
     app.state.model_keys = {}
+    # The keys of the databases that copies came from, by the address of the server: the same.
+    app.state.source_keys = {}
     app.include_router(router)
     app.include_router(data_api.router)
     if web_dir is not None and (web_dir / "index.html").is_file():

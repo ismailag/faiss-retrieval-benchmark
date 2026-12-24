@@ -5,8 +5,9 @@ has no login. So they work only when the server listens on this computer, and on
 that the server itself serves: another website that the user visits must not reach them.
 
 An API key comes with a request and goes to the source or to the job's process. It is never
-written, logged or sent back. The key of the user's own question model also stays in the memory of
-the server, because every later question needs it.
+written, logged or sent back. The keys of the user's own question model and of the database behind
+a copy also stay in the memory of the server, because every later question and live search needs
+them.
 """
 
 from datetime import datetime
@@ -26,6 +27,7 @@ from vecbench.databases import (
     list_s3vectors_indexes,
 )
 from vecbench.jobs import Job, JobKind, JobRunner, JobRunningError, JobStatus
+from vecbench.live import source_url
 from vecbench.question_model import (
     KEY_VARIABLE,
     find_question_model,
@@ -96,8 +98,14 @@ def _model_keys(request: Request) -> dict[str, str]:
     return keys
 
 
+def _source_keys(request: Request) -> dict[str, str]:
+    keys: dict[str, str] = request.app.state.source_keys
+    return keys
+
+
 DataDir = Annotated[Path, Depends(_data_dir)]
 ModelKeys = Annotated[dict[str, str], Depends(_model_keys)]
+SourceKeys = Annotated[dict[str, str], Depends(_source_keys)]
 Jobs = Annotated[JobRunner, Depends(_jobs)]
 
 
@@ -378,7 +386,9 @@ def inspect_s3vectors(source: S3VectorsSource) -> S3VectorsSourceResponse:
         },
     },
 )
-def start_job(new: NewJob, data_dir: DataDir, jobs: Jobs, model_keys: ModelKeys) -> JobResponse:
+def start_job(
+    new: NewJob, data_dir: DataDir, jobs: Jobs, model_keys: ModelKeys, source_keys: SourceKeys
+) -> JobResponse:
     """Start an import, the index advice, the check of a question model, or new vectors.
 
     It runs on; ask for the job to follow it.
@@ -420,7 +430,8 @@ def start_job(new: NewJob, data_dir: DataDir, jobs: Jobs, model_keys: ModelKeys)
                 kind, dataset, command = "import", new.name, ["data", "import", source]
                 options = {"--name": dataset, "--data-dir": root, **new.options()}
                 if isinstance(new, QdrantImport) and new.api_key is not None:
-                    secrets = {"QDRANT_API_KEY": new.api_key.get_secret_value()}
+                    source_keys[new.url] = new.api_key.get_secret_value()
+                    secrets = {"QDRANT_API_KEY": source_keys[new.url]}
         # An option and its value are one argument, so a value can never be read as an option.
         given = [f"{option}={value}" for option, value in options.items() if value]
         job = jobs.start(
@@ -459,7 +470,7 @@ def stop_job(job_id: str, jobs: Jobs) -> JobResponse:
         raise HTTPException(404, "no job has this id") from error
 
 
-class ModelKey(BaseModel):
+class GivenKey(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     api_key: SecretStr = Field(min_length=1)
@@ -476,7 +487,7 @@ class ModelKey(BaseModel):
     },
 )
 def give_model_key(
-    name: DatasetName, given: ModelKey, data_dir: DataDir, model_keys: ModelKeys
+    name: DatasetName, given: GivenKey, data_dir: DataDir, model_keys: ModelKeys
 ) -> None:
     """Give the key of a checked question model again. A restarted server has forgotten it."""
     try:
@@ -486,6 +497,29 @@ def give_model_key(
     if model is None or model.url is None:
         raise HTTPException(404, f"the questions to {name!r} go to no web address")
     model_keys[model.url] = given.api_key.get_secret_value()
+
+
+@router.put(
+    "/api/datasets/{name}/source-key",
+    status_code=204,
+    responses={
+        404: {
+            "model": DataErrorResponse,
+            "description": "No dataset has this name, or it is no copy of a database with a key.",
+        }
+    },
+)
+def give_source_key(
+    name: DatasetName, given: GivenKey, data_dir: DataDir, source_keys: SourceKeys
+) -> None:
+    """Give the key of the database behind a copy again. A restarted server has forgotten it."""
+    try:
+        url = source_url(read_manifest(data_dir, name))
+    except FileNotFoundError as error:
+        raise HTTPException(404, str(error)) from error
+    if url is None:
+        raise HTTPException(404, f"{name!r} is no copy of a database that takes a key")
+    source_keys[url] = given.api_key.get_secret_value()
 
 
 @router.delete(

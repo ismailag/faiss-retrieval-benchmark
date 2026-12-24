@@ -12,6 +12,7 @@ Nothing is written to the source. Its search is not timed: the network would be 
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 import numpy as np
 from numpy.typing import NDArray
@@ -43,11 +44,17 @@ class LiveResult:
     """How many of them are in its HNSW index. 0: it has none and compares every vector."""
 
 
-def live_host(manifest: Manifest) -> str | None:
-    """The host that a live test of this copy asks, or None if its source cannot be searched."""
+def source_url(manifest: Manifest) -> str | None:
+    """The address of the server that a live test of this copy asks. Its key belongs to it."""
     if manifest.source.kind != "qdrant":
         return None
-    return QdrantAddress.of(manifest.source.origin).host
+    return QdrantAddress.of(manifest.source.origin).url
+
+
+def live_host(manifest: Manifest) -> str | None:
+    """The host that a live test of this copy asks, or None if its source cannot be searched."""
+    url = source_url(manifest)
+    return None if url is None else urlsplit(url).netloc
 
 
 def live_problem(manifest: Manifest) -> str | None:

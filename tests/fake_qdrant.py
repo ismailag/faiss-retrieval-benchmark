@@ -20,8 +20,9 @@ def serve_qdrant(
     indexed: int | None = None,
     allow_exact: bool | None = None,
     searches: list[dict[str, Any]] | None = None,
+    port: int = 0,
 ) -> Iterator[str]:
-    """Serve ``client`` on a free local port and give the URL.
+    """Serve ``client`` on a local port, by default a free one, and give the URL.
 
     With ``api_key`` every other key is refused. A read of points waits for ``held``, if given.
     The in-memory Qdrant searches exactly, so a search that is not ``exact`` leaves out the point
@@ -99,7 +100,7 @@ def serve_qdrant(
         def log_message(self, format: str, *args: Any) -> None:
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

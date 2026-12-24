@@ -18,7 +18,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
 from uuid import UUID
 
 import numpy as np
@@ -284,10 +283,6 @@ class QdrantAddress:
     def origin(self) -> str:
         name = f"#{self.vector_name}" if self.vector_name else ""
         return f"{self.url}/collections/{self.collection}{name}"
-
-    @property
-    def host(self) -> str:
-        return urlsplit(self.url).netloc
 
     @classmethod
     def of(cls, origin: str) -> "QdrantAddress":
