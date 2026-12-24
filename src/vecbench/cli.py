@@ -6,8 +6,12 @@ import json
 import math
 import signal
 import sys
+import threading
 import time
+import webbrowser
 from collections.abc import Sequence
+from contextlib import closing
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 
 import uvicorn
@@ -446,6 +450,20 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
+def _open_when_ready(host: str, port: int) -> None:
+    """Open the page in the browser once vecbench answers there."""
+    while True:
+        try:
+            with closing(HTTPConnection(host, port, timeout=5)) as connection:
+                connection.request("GET", "/api/health")
+                if connection.getresponse().status == 200:
+                    break
+        except (OSError, HTTPException):  # not listening yet
+            pass
+        time.sleep(0.2)
+    webbrowser.open(f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}")
+
+
 def _serve(args: argparse.Namespace) -> int:
     if not (args.web / "index.html").is_file():
         print(
@@ -468,6 +486,9 @@ def _serve(args: argparse.Namespace) -> int:
         # A web page can point its own name at 127.0.0.1 (DNS rebinding) and then read this API,
         # which may hold private text. Its requests still carry that name.
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*LOCAL_HOST_NAMES, args.host])
+    if args.open:
+        # In a thread of its own: the server takes this one, and a browser can block its caller.
+        threading.Thread(target=_open_when_ready, args=(args.host, args.port), daemon=True).start()
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
@@ -660,6 +681,7 @@ def _add_serve_parser(commands: "argparse._SubParsersAction[argparse.ArgumentPar
         help="interface to listen on; the API has no authentication, so keep it on this machine",
     )
     serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--open", action="store_true", help="open the page in the browser")
     serve.add_argument(
         "--results-dir", type=Path, default=DEFAULT_RESULTS_DIR, help="published results folder"
     )

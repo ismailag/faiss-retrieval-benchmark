@@ -1,8 +1,12 @@
 import json
 import os
+import signal
+import socket
 import subprocess
+from http.client import HTTPConnection
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import numpy as np
 import pytest
@@ -215,6 +219,30 @@ def test_serve_listens_on_localhost_by_default(monkeypatch: pytest.MonkeyPatch) 
 
     assert main(["serve"]) == 0
     assert calls == [{"host": "127.0.0.1", "port": 8000}]
+
+
+def test_serve_opens_the_page_once_the_server_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    opened: list[tuple[str, int]] = []
+
+    def browser(url: str) -> bool:
+        address = urlsplit(url)
+        connection = HTTPConnection(str(address.hostname), address.port, timeout=10)
+        connection.request("GET", "/api/health")
+        opened.append((url, connection.getresponse().status))
+        connection.close()
+        os.kill(os.getpid(), signal.SIGINT)  # Ctrl+C, which ends the server
+        return True
+
+    monkeypatch.setattr("webbrowser.open", browser)
+
+    assert main(["serve", "--open", "--port", str(port), "--data-dir", str(tmp_path)]) == 0
+
+    assert opened == [(f"http://127.0.0.1:{port}", 200)]
 
 
 def test_serve_gives_the_playground_the_data_folder(
