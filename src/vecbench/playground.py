@@ -490,6 +490,19 @@ def _place(
     return [[next(places) for _ in v] for v in vectors]
 
 
+def start_vector(
+    spec: StoredPlayground, query: Sequence[float] | Question
+) -> tuple[Vectors, float | None]:
+    """The full vector that a search starts from, as one normalized row, and for a question the
+    milliseconds that its model took."""
+    if isinstance(query, Question):
+        return _question_vector(spec, query)
+    if len(query) != spec.dim:
+        raise ValueError(f"the query has {len(query)} coordinates; the map has {spec.dim}")
+    stored = _stored_map(spec)
+    return query_vector_at(stored.view.points, stored.base, query), None
+
+
 def compare_stored(
     spec: StoredPlayground,
     query: Sequence[float] | Question,
@@ -506,16 +519,11 @@ def compare_stored(
     ``MAX_SEARCHED`` vectors). The results and the IVF cell centers are returned with their
     places on the map.
     """
-    if isinstance(query, Question):
-        # Before the map, which can take a minute: the model may not answer.
-        point, embed_ms = _question_vector(spec, query)
-        result = _compare_on_map(spec, _stored_map(spec), point, None, k=k, approx=approx)
-        return dataclasses.replace(result, embed_ms=embed_ms)
-    if len(query) != spec.dim:
-        raise ValueError(f"the query has {len(query)} coordinates; the map has {spec.dim}")
-    stored = _stored_map(spec)
-    point = query_vector_at(stored.view.points, stored.base, query)
-    return _compare_on_map(spec, stored, point, query, k=k, approx=approx)
+    # Before the map of a question, which can take a minute: the model may not answer.
+    point, embed_ms = start_vector(spec, query)
+    spot = None if isinstance(query, Question) else query
+    result = _compare_on_map(spec, _stored_map(spec), point, spot, k=k, approx=approx)
+    return dataclasses.replace(result, embed_ms=embed_ms)
 
 
 def _compare_on_map(

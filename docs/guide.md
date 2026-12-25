@@ -2,7 +2,7 @@
 
 What the app does in detail, and the commands behind it. To start, see the [README](../README.md).
 
-- **The app:** [connect](#connect-your-data), [the page of a dataset](#the-page-of-a-dataset), [ask](#ask-a-question), [texts found and lost](#texts-found-and-texts-lost), [best settings](#find-the-best-settings), [map quality](#map-quality), [made-up points](#made-up-points)
+- **The app:** [connect](#connect-your-data), [the page of a dataset](#the-page-of-a-dataset), [ask](#ask-a-question), [texts found and lost](#texts-found-and-texts-lost), [your real database](#your-real-database), [best settings](#find-the-best-settings), [map quality](#map-quality), [made-up points](#made-up-points)
 - **The commands:** [import](#import-vectors-with-a-command), [new vectors](#new-vectors-from-the-text-with-bge-m3), [question model](#check-the-model-for-questions), [index advice](#which-index-for-your-data)
 
 ## Connect your data
@@ -11,7 +11,7 @@ The **Your data** page lists the datasets on this computer. **Connect data** ask
 
 ## The page of a dataset
 
-From top to bottom: the question, the texts found and lost, the search settings, the index advice, the map, and the numbers of the search, folded. Every search reads all of its real vectors, also those that the import held out as queries, in their full dimension with cosine similarity, as the benchmark searches them. Above 100,000 vectors it reads one seeded sample of 100,000, and the page says so: the other vectors are never found.
+From top to bottom: the question, the texts found and lost, the live test on your real database, the search settings, the index advice, the map, and the numbers of the search, folded. Every search reads all of its real vectors, also those that the import held out as queries, in their full dimension with cosine similarity, as the benchmark searches them. Above 100,000 vectors it reads one seeded sample of 100,000, and the page says so: the other vectors are never found.
 
 The settings of each dataset start at normal values (`M` 16, `efConstruction` 100, `efSearch` 100, or 64 cells and `nprobe` 8), not at the weak ones of the synthetic points; a Qdrant collection starts with its own `m` and `ef_construct`, which the import keeps. `efSearch` and `nprobe` work at once; `M`, `efConstruction` and `nlist` need a new index, so they wait for the **Rebuild the index** button.
 
@@ -46,6 +46,26 @@ With BGE-M3 the question goes only to your own server; with your own model it al
 Recall says how many results an approximate search lost, not what they were. For a dataset with text, a panel starts with one sentence (how many texts were lost, and the rank of the best one), lists the texts exact search found with the lost ones marked, and lists the texts that took their places. It is right under the question, or under the map for a spot you clicked. A weak HNSW graph can lose the best text for a question while it still returns ten texts, and nothing in its answer says so; raise `M`, `efConstruction` or `efSearch` and the text comes back.
 
 When BGE-M3 finds no text close to the question (best cosine similarity below 0.5), the page says that the texts may hold no answer: exact search still returns its ten nearest texts, their scores are close together, an approximate search loses more of them, and the loss costs little. The limit is a hint chosen in a probe, not a rule.
+
+## Your real database
+
+Everything above runs on the copy, so it shows what a fast index can lose, not what your own server loses. For a copy of a Qdrant collection, the button **Test this search on my Qdrant** sends the search on the page, from a question or from a spot, to the collection that the copy came from. Nothing goes there before you click.
+
+It sends two searches in one request: one as an app sends it, and one with `exact: true`, which compares every vector and ignores the HNSW index and quantized vectors. The second one gives the right texts, so the test does not depend on the copy: a text that you added or removed since cannot look like a loss. A text with the same score as a right one counts as right, because which of two equal texts gets the last place is chance.
+
+If your app sends an `hnsw_ef`, type it in; without one, Qdrant uses its own. Type a higher value to see if the lost texts come back.
+
+The card also says how many vectors Qdrant has in its HNSW index, by its own count. Qdrant builds that index only when a collection is large enough (`indexing_threshold`, by default 10,000 kB of vectors, about 2,500 vectors of 1,024 numbers). Below that it compares every vector and loses nothing.
+
+What to know:
+
+- **One search is one try.** Another question can lose more or fewer texts.
+- **It is the vector search alone.** Filters, hybrid search and rerankers of your app are not part of it.
+- **The exact search reads the whole collection**, so on a large one it takes longer and uses the server. The page gives up after 30 s.
+- It works with cosine and dot distance. A collection in strict mode must allow exact search (`search_allow_exact`).
+- A copy with [new vectors](#new-vectors-from-the-text-with-bge-m3) has no live test: your database holds other vectors. Use the copy that they were made from.
+- The speed is not shown: the network would be part of it.
+- The server keeps the key of your Qdrant in memory only. After a restart the page asks for it again when the test fails, or it comes from `QDRANT_API_KEY`.
 
 ## Find the best settings
 
@@ -93,7 +113,7 @@ Any stored dataset runs through the same benchmark: `uv run vecbench bench --pre
 
 To keep the text behind the vectors, name the field that holds it: `--text-field body` for a Qdrant payload field, `--text-key body` for an S3 Vectors metadata key. The import then stores that text and the point id or key of every vector in `data/mine/text.jsonl`, and the playground shows them. No other field is stored, and without the option none is read. The text never enters a benchmark result, and the vectors keep the same SHA-256 with or without it. A stored dataset is never changed, so to add text to one, import it again under a new name.
 
-S3 Vectors and Qdrant are data sources only: their vectors are read once and searched offline with FAISS; their own search is not timed. A source without its own query set (a `.npy` file, S3 Vectors, Qdrant) gets a seeded random sample of its vectors held out as queries (`--n-queries`, default 1,000 but at most a fifth of the vectors; `--seed`), and those vectors leave the base. Vectors are sorted by key or point id first, so the same content always gives the same stored dataset and SHA-256. Credentials come from the usual places (boto3's chain, `QDRANT_API_KEY`) and are never stored. Stored datasets live in `data/` (git-ignored); a result names the dataset and the kind of source, never a bucket, index, URL or path.
+The vectors of S3 Vectors and Qdrant are read once and searched offline with FAISS. Their own search is asked only by the [live test](#your-real-database), and it is never timed. A source without its own query set (a `.npy` file, S3 Vectors, Qdrant) gets a seeded random sample of its vectors held out as queries (`--n-queries`, default 1,000 but at most a fifth of the vectors; `--seed`), and those vectors leave the base. Vectors are sorted by key or point id first, so the same content always gives the same stored dataset and SHA-256. Credentials come from the usual places (boto3's chain, `QDRANT_API_KEY`) and are never stored. Stored datasets live in `data/` (git-ignored); a result names the dataset and the kind of source, never a bucket, index, URL or path.
 
 ## New vectors from the text, with BGE-M3
 

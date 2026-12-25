@@ -21,6 +21,7 @@ import { SpaceSkeleton } from "../playground/space/SpaceSkeleton";
 import type { KeptCamera } from "../playground/space/stage";
 import { useHidden } from "../playground/useHidden";
 import { useRequest } from "../useRequest";
+import { LiveTest } from "./LiveTest";
 import { ModelSetup } from "./ModelSetup";
 import { MapSettings, SearchSettings } from "./SearchSettings";
 import type { Jobs } from "./jobs";
@@ -75,8 +76,9 @@ function useLasting(busy: boolean, ms: number): boolean {
 
 /**
  * One stored dataset, from top to bottom: ask, read the texts that a fast search found and lost,
- * change the search, see it on the map. A search reads the whole dataset in its full dimension,
- * from a typed question or from the spot the user picks on the map.
+ * test the same search on the real database, change the search, see it on the map. A search reads
+ * the whole dataset in its full dimension, from a typed question or from the spot the user picks
+ * on the map.
  */
 export function Workspace({
   dataset,
@@ -99,6 +101,7 @@ export function Workspace({
   const asked = start !== null && "question" in start ? start.question : null;
   // Asking again after an error sends the same question once more.
   const [attempt, setAttempt] = useState(0);
+  const [appEf, setAppEf] = useState("");
   // The user looks for another question model, until one passed its check.
   const [changing, setChanging] = useState(false);
   const { job } = jobs;
@@ -160,6 +163,14 @@ export function Workspace({
     ) : (
       coming && <MissCostSkeleton rows={Math.min(params.k, 10)} />
     ));
+  const live = (
+    <LiveTest
+      dataset={dataset}
+      search={start !== null && mapped ? { dataset: view, ...from, k: params.k } : null}
+      ef={appEf}
+      onEf={setAppEf}
+    />
+  );
   return (
     <div className="stack">
       <header className="page-head">
@@ -187,6 +198,7 @@ export function Workspace({
         />
       )}
       {asked !== null && texts}
+      {(start === null || asked !== null) && live}
       <SearchSettings dataset={dataset} params={params} config={config} searching={searching} onChange={setParams} />
       <AdviceCard dataset={dataset} params={params} config={config} jobs={jobs} onUse={setParams} />
       <section className="card map-head" aria-label="Map settings">
@@ -254,6 +266,7 @@ export function Workspace({
         </Suspense>
       )}
       {asked === null && texts}
+      {start !== null && asked === null && live}
       {result && (
         <details className="details">
           <summary>Numbers of this search: recall, times and the table of results</summary>

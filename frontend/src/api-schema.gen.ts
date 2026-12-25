@@ -78,6 +78,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/datasets/{name}/source-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give Source Key
+         * @description Give the key of the database behind a copy again. A restarted server has forgotten it.
+         */
+        put: operations["give_source_key_api_datasets__name__source_key_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -168,7 +188,7 @@ export interface paths {
         };
         /**
          * Datasets
-         * @description Stored datasets, by name. Never their origin: a private source names a host or bucket.
+         * @description Stored datasets, by name. Their origin is private: only this computer learns its host.
          */
         get: operations["datasets_api_playground_datasets_get"];
         put?: never;
@@ -227,6 +247,29 @@ export interface paths {
         get: operations["stored_advice_api_playground_stored__name__advice_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/playground/stored/{name}/live-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Live Search
+         * @description Send one search to the database behind a copy, and compare its answer with the right one.
+         *
+         *     The address is the one that the copy came from, and the key is the one that the user gave for
+         *     it. Only reads. The search is not timed.
+         */
+        post: operations["live_search_api_playground_stored__name__live_search_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -657,6 +700,14 @@ export interface components {
             /** Detail */
             detail: string;
         };
+        /** GivenKey */
+        GivenKey: {
+            /**
+             * Api Key
+             * Format: password
+             */
+            api_key: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -787,6 +838,88 @@ export interface components {
             p95: components["schemas"]["Measured"];
             p99: components["schemas"]["Measured"];
         };
+        /** LiveSearchRequest */
+        LiveSearchRequest: {
+            dataset: components["schemas"]["StoredViewParams"];
+            /**
+             * Hnsw Ef
+             * @description The hnsw_ef that the user's app sends with a search; null when it sends none, and then the source uses its own.
+             */
+            hnsw_ef?: number | null;
+            /** K */
+            k: number;
+            /**
+             * Query
+             * @description The clicked spot: one coordinate per dimension of the map. The server builds the query's full vector from the sampled vectors drawn nearest to it. Give either query or question.
+             */
+            query?: number[] | null;
+            /**
+             * Question
+             * @description A question or any other text, for a dataset with a question_model. That model embeds it: on the server, or at the web address that the user checked.
+             */
+            question?: string | null;
+        };
+        /** LiveSearchResponse */
+        LiveSearchResponse: {
+            /**
+             * Exact
+             * @description The right texts, best first, by the source's own exact search. Fewer than k when the source holds fewer.
+             */
+            exact: components["schemas"]["LiveTextOut"][];
+            /**
+             * Instead
+             * @description What the source's normal search gave in the places of the lost texts. A text with the same score as a right one counts as right.
+             */
+            instead: components["schemas"]["LiveTextOut"][];
+            /** K */
+            k: number;
+            /**
+             * N Indexed
+             * @description How many of them are in the source's HNSW index, by its own count. 0: it has none and compares every vector.
+             */
+            n_indexed: number | null;
+            /**
+             * N Points
+             * @description Vectors in the source now, by its own count.
+             */
+            n_points: number | null;
+        };
+        /** LiveSourceOut */
+        LiveSourceOut: {
+            /**
+             * Host
+             * @description The user's own database, which a live search asks.
+             */
+            host: string;
+            /**
+             * Problem
+             * @description Why this copy has no live search; null if it has.
+             */
+            problem: string | null;
+        };
+        /** LiveTextOut */
+        LiveTextOut: {
+            /**
+             * Lost
+             * @description A right text that the source's own search did not find.
+             */
+            lost: boolean;
+            /**
+             * Rank
+             * @description Its place in the answer that it comes from, from 1.
+             */
+            rank: number;
+            /**
+             * Score
+             * @description The source's own score: higher is nearer.
+             */
+            score: number;
+            /**
+             * Text
+             * @description Its text in the source now; null if it has none.
+             */
+            text: string | null;
+        };
         /** MapQualityOut */
         MapQualityOut: {
             /**
@@ -826,14 +959,6 @@ export interface components {
          * @enum {string}
          */
         Metric: "cosine" | "l2";
-        /** ModelKey */
-        ModelKey: {
-            /**
-             * Api Key
-             * Format: password
-             */
-            api_key: string;
-        };
         /** NeighborhoodResponse */
         NeighborhoodResponse: {
             /** @description Its k_max nearest dots (Euclidean, on the map), nearest first; other_ranks are their ranks among the vectors. At k, an id among the first k is a false neighbor if its other rank is above k. */
@@ -1354,6 +1479,8 @@ export interface components {
              * @description The text behind its vectors was stored with them.
              */
             has_text: boolean;
+            /** @description The database behind this copy; null when it is not a copy of a database that a live search can ask, or when the server listens on a network. */
+            live: components["schemas"]["LiveSourceOut"] | null;
             /** N Base */
             n_base: number;
             /** N Queries */
@@ -1663,7 +1790,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ModelKey"];
+                "application/json": components["schemas"]["GivenKey"];
             };
         };
         responses: {
@@ -1684,6 +1811,57 @@ export interface operations {
                 };
             };
             /** @description No dataset has this name, or its questions go to no web address. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    give_source_key_api_datasets__name__source_key_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GivenKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server listens on a network, or another website sent the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description No dataset has this name, or it is no copy of a database with a key. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2072,6 +2250,87 @@ export interface operations {
             };
             /** @description The dataset or its advice is unusable. */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    live_search_api_playground_stored__name__live_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A stored dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveSearchResponse"];
+                };
+            };
+            /** @description The server listens on a network, or another website sent the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No stored dataset has this name. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The dataset's files changed after the import. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The source gives no answer, and why. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The model for questions cannot be used. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

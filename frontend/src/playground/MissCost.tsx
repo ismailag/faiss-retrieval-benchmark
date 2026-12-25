@@ -33,15 +33,35 @@ type Kind = "found" | "lost" | "approx-only";
 /** The status chips of the results table: a shape and a word, never color alone. */
 const CHIP: Record<Kind, string> = { found: "correct", lost: "missed", "approx-only": "approx-only" };
 
-interface Hit {
-  id: number;
+/** One text of a result list. */
+export interface ListedText {
+  /** Its place in the list that it comes from. */
   rank: number;
-  similarity: number;
+  score: number;
+  /** null when the source had no text for it. */
+  text: string | null;
   kind: Kind;
 }
 
-function hits(list: SearchResponse["exact"], kind: (id: number) => Kind): Hit[] {
-  return list.ids.map((id, i) => ({ id, rank: i + 1, similarity: list.scores[i] ?? Number.NaN, kind: kind(id) }));
+/** The texts of a search, each with its place, its mark and its score. */
+export function TextList({ texts }: { texts: readonly ListedText[] }) {
+  return (
+    <ol className="texts">
+      {texts.map(({ rank, score, text, kind }) => (
+        // With the text: one that the user unfolded must not leave another one unfolded after a search.
+        <li key={`${rank} ${text}`} data-kind={kind}>
+          <details>
+            <summary title="Show the whole text, or fold it">
+              <span className="texts-rank">{rank}</span>
+              <span className={`status ${CHIP[kind]}`}>{kind}</span>
+              <span className="texts-score">{score.toFixed(2)}</span>
+              <span className="texts-body">{text || <em>no text in the source</em>}</span>
+            </summary>
+          </details>
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 const TITLE = "Texts found and texts lost";
@@ -72,25 +92,15 @@ export function MissCost({
   const { name } = INDEX[result.approx_index];
   const missed = new Set(result.missed_ids);
   const incorrect = new Set(result.incorrect_ids);
-  const exact = hits(result.exact, (id) => (missed.has(id) ? "lost" : "found"));
-  const instead = hits(result.approx, () => "approx-only").filter((hit) => incorrect.has(hit.id));
-
-  const list = (items: Hit[]) => (
-    <ol className="texts">
-      {items.map((hit) => (
-        <li key={hit.id} data-kind={hit.kind}>
-          <details>
-            <summary title="Show the whole text, or fold it">
-              <span className="texts-rank">{hit.rank}</span>
-              <span className={`status ${CHIP[hit.kind]}`}>{hit.kind}</span>
-              <span className="texts-score">{hit.similarity.toFixed(2)}</span>
-              <span className="texts-body">{texts.get(hit.id) || <em>no text in the source</em>}</span>
-            </summary>
-          </details>
-        </li>
-      ))}
-    </ol>
-  );
+  const listed = (list: SearchResponse["exact"], kind: (id: number) => Kind): ListedText[] =>
+    list.ids.map((id, i) => ({
+      rank: i + 1,
+      score: list.scores[i] ?? Number.NaN,
+      text: texts.get(id) ?? null,
+      kind: kind(id),
+    }));
+  const exact = listed(result.exact, (id) => (missed.has(id) ? "lost" : "found"));
+  const instead = listed(result.approx, () => "approx-only").filter((_, i) => incorrect.has(result.approx.ids[i] ?? -1));
 
   return (
     <section className="card miss-cost" aria-busy={loading}>
@@ -104,12 +114,12 @@ export function MissCost({
       <div className="miss-lists">
         <div>
           <h4>Exact search, best first</h4>
-          {list(exact)}
+          <TextList texts={exact} />
         </div>
         {(instead.length > 0 || result.empty_slots > 0) && (
           <div>
             <h4>{name} gave these instead</h4>
-            {list(instead)}
+            <TextList texts={instead} />
             {result.empty_slots > 0 && (
               <p className="note">
                 {result.empty_slots} result slots stayed empty: the scanned cells held too few vectors.

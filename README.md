@@ -55,6 +55,7 @@ New BGE-M3 vectors let you ask, but you then test that model, not the vectors th
 ## Read the result
 
 - **Texts found and texts lost** compares the fast index with an exact search, which looks at every vector and never loses one. If the exact search does not find the right text either, no index setting helps: look at the texts, how they are cut, or the model.
+- **Your real database** repeats the same search in your Qdrant when you click the button, and shows which texts Qdrant itself lost. The part above it runs on the copy.
 - **Search settings** start at the values of your Qdrant collection, or at usual ones. `efSearch` and `nprobe` work at once. `M`, `efConstruction` and `nlist` need **Rebuild the index**.
 - **Find the best settings** measures many settings with your own vectors and names the best index. For a small collection that is often exact search: it is fast enough, and it loses nothing.
 - **Map quality** shows how much of each vector's neighborhood the map keeps. The search never uses the map.
@@ -65,12 +66,13 @@ More detail, and the same steps as commands, are in the [guide](docs/guide.md).
 
 - The copy stays in the folder `data/` on your computer, which git ignores.
 - Your questions and texts leave your computer only when you choose your own model, and only to its address.
+- The live test sends the vector of your search to your own Qdrant, not its words, and only after a click. It reads and never writes.
 - Keys are not written to disk or to a log. After a restart you type them again, or set `QDRANT_API_KEY` and `QUESTION_MODEL_API_KEY` before you start.
 - The server listens only on your computer. A website that you visit cannot read, copy or remove your data through it.
 
 ## Limits
 
-- It searches a **copy with FAISS**, not your live database. Qdrant and S3 Vectors have their own indexes, filters and settings, so read the result as a test of your vectors and settings, not as a measurement of your server.
+- It searches a **copy with FAISS**. Only the live test asks your real database: Qdrant with cosine or dot distance, one search at a time, not S3 Vectors yet. It tests the vector search alone, without the filters, hybrid search or reranker of your app, and it does not measure speed.
 - Above 100,000 vectors, a search reads a seeded sample of 100,000, and the page says so.
 - The text must be in a top-level field.
 - Not supported for questions: models without an OpenAI-style address, such as Amazon Bedrock models without a gateway, and vectors that were shortened with a `dimensions` option.

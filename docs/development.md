@@ -23,6 +23,7 @@ flowchart LR
         datasets["datasets.py<br/>seeded clustered vectors"]
         sources["sources.py<br/>imports: public datasets, files"]
         databases["databases.py<br/>imports: S3 Vectors, Qdrant"]
+        live["live.py<br/>live test on the source of a copy"]
         embed["embed.py<br/>BGE-M3: text to vectors"]
         question["question_model.py<br/>checks and asks BGE-M3<br/>or your own model"]
         store["store.py<br/>checksummed stored datasets"]
@@ -50,6 +51,7 @@ flowchart LR
         search --> retrieval --> playground
         projection --> playground
         playground --> api
+        databases --> live --> api
         databases --> api
         jobs --> api
         jobs -- "starts" --> cli
@@ -71,7 +73,7 @@ The benchmarks run only as a command, in their own process, and are the only wri
 
 ## API
 
-`uv run vecbench serve` starts the API on `http://127.0.0.1:8000` (FastAPI's interactive docs at `/docs` load Swagger UI from a public CDN). It is a local, single-user demo: there is no authentication, and it listens on localhost unless you pass `--host`. The endpoints that look at a source, start or stop a job, or remove a dataset work only while it listens on this computer, and refuse a request that another website's page sends. The same holds for a question to your own model. A key in such a request goes to the job through its environment; it is never written to disk, logged or returned. The key of your own model also stays in the server's memory until it ends, because every question needs it.
+`uv run vecbench serve` starts the API on `http://127.0.0.1:8000` (FastAPI's interactive docs at `/docs` load Swagger UI from a public CDN). It is a local, single-user demo: there is no authentication, and it listens on localhost unless you pass `--host`. The endpoints that look at a source, start or stop a job, or remove a dataset work only while it listens on this computer, and refuse a request that another website's page sends. The same holds for a question to your own model and for a live search in your own database. A key in such a request goes to the job through its environment; it is never written to disk, logged or returned. The keys of your own model and of your Qdrant also stay in the server's memory until it ends, because every question and every live search needs them.
 
 | Endpoint | Purpose |
 |---|---|
@@ -84,12 +86,14 @@ The benchmarks run only as a command, in their own process, and are the only wri
 | `GET /api/playground/stored/{name}/preservation` | For the same map (same parameters): how many of every vector's k nearest neighbors are also among its k nearest dots, for every k up to 200 (less than half of a smaller sample), the mean recall at each k, and each dot's 15 nearest dots; the two tables are base64 bytes |
 | `GET /api/playground/stored/{name}/neighborhood` | One sampled vector (`row`) on the same map: its nearest vectors and its nearest dots, each with its rank in the other space and its cosine similarity |
 | `POST /api/playground/stored/{name}/search` | From a spot picked on the map (`query`, map coordinates; the server builds its full vector from the dots nearest to it) or from a typed `question` (embedded with the dataset's checked model; `embed_ms` is the time it took), exactly one of them. It searches all vectors of the dataset (`n_searched`: up to 100,000), in their full dimension with cosine similarity: exact (`IndexFlatIP`) and HNSW or IVF, same response as `POST /api/playground/search`, ids are dataset rows, scores are cosine similarities, and `positions` gives the place of every result on the map, also of one without a dot; IVF cell centers are on the map; `map_recall` is the share of the exact top k that are among the k dots nearest the spot, or null when the map does not draw every searched vector; `passages` holds the text of every result when the dataset has text |
+| `POST /api/playground/stored/{name}/live-search` | The same start (`query` or `question`), sent to the Qdrant collection that the copy came from, as an app searches (`hnsw_ef` optional) and exactly: the right texts, which of them the server lost, what it gave instead, and how many vectors are in its HNSW index; read only and not timed |
 | `POST /api/sources/qdrant/inspect` | What a Qdrant server (`url`, `api_key`) holds: its collections, or for one `collection` the number of points, the vectors with their HNSW settings, and the names of the payload fields with text |
 | `POST /api/sources/s3vectors/inspect` | The same for Amazon S3 Vectors (`region`, `profile`): the vector buckets, the indexes of one `bucket`, or for one `index` its dimension and the metadata keys with text |
 | `POST /api/jobs` | Starts an import (`import_qdrant`, `import_s3vectors`), the index advice (`advise`), the check of a question model (`check_model`) or new BGE-M3 vectors (`embed`) as a `vecbench` command and answers at once; 409 while another job runs |
 | `GET /api/jobs` | The last jobs, so that a reloaded page finds the one that runs |
 | `GET`, `DELETE /api/jobs/{id}` | How far a job is, then its summary or why it failed; `DELETE` stops it, and a stopped import leaves nothing behind |
 | `PUT /api/datasets/{name}/model-key` | Takes the key (`api_key`) of the dataset's question model again after a restart; it is kept in memory only |
+| `PUT /api/datasets/{name}/source-key` | Takes the key (`api_key`) of the Qdrant server behind a copy again after a restart; it is kept in memory only |
 | `DELETE /api/datasets/{name}` | Deletes a stored dataset, its advice and its question model, never the source it came from |
 | `GET /api/playground/stored/{name}/advice` | The last `vecbench advise` run on this dataset: the best fast index at `target_recall` (default 0.95) and the best index overall, with their reasons; 404 before the first run |
 | `GET /api/benchmarks` | The published results (GloVe-100, synthetic) and whether each is available |
@@ -101,7 +105,7 @@ The benchmarks run only as a command, in their own process, and are the only wri
 src/vecbench/
   datasets.py   seeded clustered vectors
   sources.py    imports: pinned public datasets and local files
-  databases.py  imports: Amazon S3 Vectors and Qdrant (optional extras)
+  databases.py  imports: Amazon S3 Vectors and Qdrant (optional extras); one search in Qdrant
   embed.py      text to vectors with BGE-M3 on ONNX Runtime (optional extra)
   question_model.py the model for typed questions: BGE-M3 or your own, checked against the stored vectors
   store.py      stored datasets: checksummed .npy files with a manifest
@@ -110,6 +114,7 @@ src/vecbench/
   bench.py      benchmark presets and runner
   environment.py the machine, software and git state a run records
   results.py    result file format and the published results
+  live.py       the live test: what the source of a copy itself loses
   advice.py     the best index and parameters for a recall target, from a result
   report.py     the results blocks of docs/benchmarks.md
   charts.py     the SVG charts of a result
