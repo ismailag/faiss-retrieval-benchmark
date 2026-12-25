@@ -198,7 +198,7 @@ export function Workspace({
         />
       )}
       {asked !== null && texts}
-      {(start === null || asked !== null) && live}
+      {asked !== null && live}
       <SearchSettings dataset={dataset} params={params} config={config} searching={searching} onChange={setParams} />
       <AdviceCard dataset={dataset} params={params} config={config} jobs={jobs} onUse={setParams} />
       <section className="card map-head" aria-label="Map settings">

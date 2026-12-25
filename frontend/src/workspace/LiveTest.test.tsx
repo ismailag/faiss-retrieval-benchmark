@@ -88,10 +88,8 @@ describe("LiveTest", () => {
     expect(textOf(html)).not.toContain("once more");
   });
 
-  it("waits for a search to test", () => {
-    const html = card(COPY, null);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Test this search/);
-    expect(textOf(html)).toContain("First ask a question or click the map");
+  it("is not there before there is a search to test", () => {
+    expect(card(COPY, null)).toBe("");
   });
 
   it("refuses a value that is no whole number", () => {
@@ -99,10 +97,8 @@ describe("LiveTest", () => {
     expect(textOf(card(COPY, SEARCH, "12.5"))).toContain("a whole number from 1 to 10,000");
   });
 
-  it("gives the reason when a copy has no live test, and no button", () => {
-    const html = card({ ...COPY, live: { host: "db.example", problem: "the vectors were made on this computer" } });
-    expect(textOf(html)).toContain("the vectors were made on this computer");
-    expect(html).not.toContain("<button");
+  it("is not there for a copy that has no live test", () => {
+    expect(card({ ...COPY, live: { host: "db.example", problem: "the vectors were made on this computer" } })).toBe("");
   });
 
   it("is not there for data that is no copy of a database", () => {

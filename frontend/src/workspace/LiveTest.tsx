@@ -113,27 +113,18 @@ export function LiveTest({
     0,
   );
   const { live, question_model: model } = dataset;
-  if (live === null) return null;
-  if (live.problem !== null) {
-    return (
-      <section className="card live" aria-label={TITLE}>
-        <h3>{TITLE}</h3>
-        <p className="note">There is no live test here: {live.problem}.</p>
-      </section>
-    );
-  }
+  // Nothing to test, or no way to test it: a card would only take space.
+  if (live === null || live.problem !== null || search === null) return null;
   const test = () => wantedKey !== null && setClick({ search: wantedKey, times: (click?.times ?? 0) + 1 });
   const { waiting, error, answer } = onScreen(wantedKey, click, request);
-  const modelHost = search?.question !== undefined ? (model?.host ?? null) : null;
+  const modelHost = search.question !== undefined ? (model?.host ?? null) : null;
   return (
     <section className="card live" aria-label={TITLE} aria-busy={waiting ?? false}>
       <h3>{TITLE}</h3>
       <p className="note">
-        {search === null
-          ? `First ask a question or click the map. Then you can send the same search to ${live.host}.`
-          : `The search above runs on the copy. The button sends 2 searches to ${live.host}: one like your app does, and an exact one that compares every vector there. It only reads.${
-              modelHost === null ? "" : ` Your question goes to ${modelHost} once more.`
-            }`}
+        {`The search above runs on the copy. The button sends 2 searches to ${live.host}: one like your app does, and an exact one that compares every vector there. It only reads.${
+          modelHost === null ? "" : ` Your question goes to ${modelHost} once more.`
+        }`}
       </p>
       <div className="fields">
         <TextField
@@ -164,7 +155,7 @@ export function LiveTest({
           Use this key and test again
         </KeyForm>
       )}
-      {waiting && <Skeleton rows={Math.min(search?.k ?? 0, 10)} />}
+      {waiting && <Skeleton rows={Math.min(search.k, 10)} />}
       {answer && <LiveAnswer dataset={dataset} answer={answer} />}
     </section>
   );
