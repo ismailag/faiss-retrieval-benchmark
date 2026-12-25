@@ -187,7 +187,8 @@ def _fast_reason(
 
 
 def _best(exact: Setting, fast: Setting | None) -> tuple[Literal["exact", "fast"], str]:
-    exact_ms = f"{exact.p50_us.median / 1e3:,.1f} ms"
+    p50_ms = exact.p50_us.median / 1e3
+    exact_ms = f"{p50_ms:,.1f} ms" if p50_ms >= 0.1 else "less than 0.1 ms"
     limit = f"{EXACT_IS_FAST_ENOUGH_US / 1e3:.0f} ms"
     if exact.p50_us.median <= EXACT_IS_FAST_ENOUGH_US:
         return "exact", (
