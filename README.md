@@ -54,11 +54,14 @@ New BGE-M3 vectors let you ask, but you then test that model, not the vectors th
 
 ## Read the result
 
-- **Texts found and texts lost** compares the fast index with an exact search, which looks at every vector and never loses one. If the exact search does not find the right text either, no index setting helps: look at the texts, how they are cut, or the model.
-- **Your real database** repeats the same search in your Qdrant when you click the button, and shows which texts Qdrant itself lost. The part above it runs on the copy.
-- **Search settings** start at the values of your Qdrant collection, or at usual ones. `efSearch` and `nprobe` work at once. `M`, `efConstruction` and `nlist` need **Rebuild the index**.
+- **Texts** compares the fast index with an exact search, which looks at every vector and never loses one. If the exact search does not find the right text either, no index setting helps: look at the texts, how they are cut, or the model.
+- **Settings** start at the values of your Qdrant collection, or at usual ones. `efSearch` and `nprobe` work at once. Under **More settings**, `M`, `efConstruction` and `nlist` need **Rebuild the index**.
 - **Find the best settings** measures many settings with your own vectors and names the best index. For a small collection that is often exact search: it is fast enough, and it loses nothing.
-- **Map quality** shows how much of each vector's neighborhood the map keeps. The search never uses the map.
+
+The rest is closed until you open it:
+
+- **Show the map** draws your data as dots, and searches from the spot that you click. The search itself never uses the map.
+- **More** holds the numbers of the search, **Map quality** (how much of each vector's neighborhood the map keeps) and, for a copy of a Qdrant collection, **Your real database**: a button repeats the same search in your Qdrant and shows which texts Qdrant itself lost. Everything else runs on the copy.
 
 More detail, and the same steps as commands, are in the [guide](docs/guide.md).
 
