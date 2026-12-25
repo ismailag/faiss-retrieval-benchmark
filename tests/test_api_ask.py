@@ -172,6 +172,38 @@ def test_a_spot_still_searches_a_dataset_embedded_here(client: TestClient) -> No
     assert body["embed_ms"] is None
 
 
+@pytest.mark.parametrize("index", [{}, {"hnsw": None, "ivf": {"nlist": 4, "nprobe": 2}}])
+def test_a_question_needs_no_map(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, index: dict[str, Any]
+) -> None:
+    """A map takes up to minutes to draw, and the search does not use it."""
+    with_map = client.post(URL.format("docs-tiny"), json={**ASK, **index}).json()
+
+    def no_map(*_: Any) -> None:
+        raise AssertionError("the map was drawn")
+
+    monkeypatch.setattr("vecbench.playground._stored_map", no_map)
+    response = client.post(URL.format("docs-tiny"), json={**ASK, **index, "dataset": None})
+
+    assert response.status_code == 200, response.text
+    without = response.json()
+    for part in ("exact", "approx", "matched_ids", "missed_ids", "recall", "passages"):
+        assert without[part] == with_map[part]
+    assert (without["query"], without["positions"], without["map_recall"]) == ([], None, None)
+    if index:
+        assert without["ivf"]["points_compared"] == with_map["ivf"]["points_compared"]
+        assert (without["ivf"]["centroids"], without["ivf"]["cell_of_point"]) == ([], [])
+
+
+def test_a_spot_needs_its_map(client: TestClient) -> None:
+    body = {**ASK, "question": None, "query": [0.0, 0.0], "dataset": None}
+
+    response = client.post(URL.format("docs-tiny"), json=body)
+
+    assert response.status_code == 422
+    assert "a spot needs the map that it is on" in response.text
+
+
 @pytest.mark.parametrize(
     "change",
     [

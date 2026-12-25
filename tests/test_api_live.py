@@ -130,6 +130,22 @@ def test_a_question_shows_what_the_source_lost(
     assert searches[0]["params"] == {"hnsw_ef": 77}
 
 
+def test_a_question_is_tested_without_a_map(
+    client: TestClient, data_dir: Path, qdrant: QdrantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_map(*_: Any) -> None:
+        raise AssertionError("the map was drawn")
+
+    monkeypatch.setattr("vecbench.playground._stored_map", no_map)
+    with serve_qdrant(qdrant) as url, serve_model() as model:
+        _copy(url, data_dir)
+        check_model(data_dir, "docs", QuestionModel(name="tiny", url=model.url))
+        response = _live(client, dataset=None, query=None, question="ship war tree")
+
+    assert response.status_code == 200, response.text
+    assert len(response.json()["exact"]) == 5
+
+
 def test_live_search_reports_a_refused_key_without_the_key(
     app: FastAPI, client: TestClient, data_dir: Path, qdrant: QdrantClient
 ) -> None:
