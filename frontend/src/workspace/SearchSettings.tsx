@@ -41,51 +41,53 @@ export function SearchSettings({
   const changed =
     edited.m !== params.m || edited.ef_construction !== params.ef_construction || edited.nlist !== params.nlist;
   return (
-    <section className="controls card" data-of="search" aria-label="Search settings">
-      <fieldset className="controls-index">
-        <legend>Fast index</legend>
-        <IndexChoice params={params} tooFewForCells={searched < minPointsPerCell} onChange={onChange} />
-      </fieldset>
-      <fieldset>
-        <legend>Search</legend>
-        <Slider name="k" label="Top-K" max={searched} {...shared} />
-        {ivf ? (
-          <Slider name="nprobe" label="nprobe (cells scanned)" max={params.nlist} {...shared} />
-        ) : (
-          <Slider name="ef_search" label="efSearch" min={params.k} {...shared} />
-        )}
-      </fieldset>
-      <fieldset>
-        <legend>{ivf ? "IVF cells" : "HNSW graph"}</legend>
-        {ivf ? (
-          <Slider name="nlist" label="nlist (cells)" max={Math.floor(searched / minPointsPerCell)} {...build} />
-        ) : (
-          <>
-            <Slider name="m" label="M (links per node)" {...build} />
-            <Slider name="ef_construction" label="efConstruction" {...build} />
-          </>
-        )}
-        <button
-          type="button"
-          className="button"
-          disabled={!changed}
-          onClick={() => onChange(consistent(edited, minPointsPerCell, searched))}
-        >
-          Rebuild the index
-        </button>
-        {searching && (
+    <section className="settings" aria-label="Search settings">
+      <h3>Settings</h3>
+      <Slider name="k" label="Results (top-K)" max={searched} {...shared} />
+      {ivf ? (
+        <Slider name="nprobe" label="nprobe (cells scanned)" max={params.nlist} {...shared} />
+      ) : (
+        <Slider name="ef_search" label="efSearch" min={params.k} {...shared} />
+      )}
+      <details>
+        <summary>
+          More settings
           <span className="note">
-            <Waiting late>Searching with these settings…</Waiting>
+            {ivf ? `IVF · nlist ${params.nlist}` : `HNSW · M ${params.m} · efConstruction ${params.ef_construction}`}
           </span>
-        )}
-      </fieldset>
-      <p className="note controls-note">
-        The search reads {searchedVectors(dataset)} of {dataset.name}, in all {dataset.dim.toLocaleString("en-US")} dimensions, with cosine
-        similarity.{" "}
-        {ivf
-          ? ivfHint(minPointsPerCell, "vectors")
-          : "HNSW misses when the graph is weak or the search keeps too few candidates: raise M, efConstruction or efSearch."}
-      </p>
+        </summary>
+        <div className="side-fold">
+          <IndexChoice params={params} tooFewForCells={searched < minPointsPerCell} onChange={onChange} />
+          {ivf ? (
+            <Slider name="nlist" label="nlist (cells)" max={Math.floor(searched / minPointsPerCell)} {...build} />
+          ) : (
+            <>
+              <Slider name="m" label="M (links per node)" {...build} />
+              <Slider name="ef_construction" label="efConstruction" {...build} />
+            </>
+          )}
+          <button
+            type="button"
+            className="button"
+            disabled={!changed}
+            onClick={() => onChange(consistent(edited, minPointsPerCell, searched))}
+          >
+            Rebuild the index
+          </button>
+          {searching && (
+            <span className="note">
+              <Waiting late>Searching with these settings…</Waiting>
+            </span>
+          )}
+          <p className="note">
+            The search reads {searchedVectors(dataset)} of {dataset.name}, in all {dataset.dim.toLocaleString("en-US")} dimensions, with
+            cosine similarity.{" "}
+            {ivf
+              ? ivfHint(minPointsPerCell, "vectors")
+              : "HNSW misses when the graph is weak or the search keeps too few candidates: raise M, efConstruction or efSearch."}
+          </p>
+        </div>
+      </details>
     </section>
   );
 }

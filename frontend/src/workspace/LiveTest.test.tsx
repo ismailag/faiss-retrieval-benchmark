@@ -27,12 +27,12 @@ const answer = (result: LiveSearchResponse) => textOf(renderToStaticMarkup(<Live
 
 describe("liveSentence", () => {
   it("counts what the real database lost, and names the best of it", () => {
-    expect(liveSentence(LOST)).toBe("Your Qdrant lost 1 of 3 texts. The best lost text was rank 2.");
-    expect(liveSentence(FOUND)).toBe("Your Qdrant found all 3 texts that its exact search found.");
+    expect(liveSentence(LOST)).toBe("Your Qdrant lost 1 of the 3 best texts. The best lost one is number 2.");
+    expect(liveSentence(FOUND)).toBe("Your Qdrant found all 3 best texts.");
   });
 
   it("counts the texts that there are, not the ones that were asked for", () => {
-    expect(liveSentence({ ...FOUND, k: 10 })).toContain("all 3 texts");
+    expect(liveSentence({ ...FOUND, k: 10 })).toContain("all 3 best texts");
     expect(liveSentence({ ...FOUND, exact: [] })).toBe("Your Qdrant holds no texts now.");
   });
 });

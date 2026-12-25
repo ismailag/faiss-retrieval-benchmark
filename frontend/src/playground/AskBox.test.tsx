@@ -17,12 +17,6 @@ describe("AskBox", () => {
     expect(box("idle")).not.toMatch(/<input[^>]* disabled/);
   });
 
-  it("says that the point on the map is approximate and the search is not", () => {
-    expect(box("answered")).toContain("about where your question lies");
-    expect(box("answered")).toContain("not its place on the map");
-    expect(box("idle")).not.toContain("about where your question lies");
-  });
-
   it("warns when no text is close to an answered question, and only then", () => {
     expect(box("answered", DOCS, { warning: "No text is close." })).toContain("No text is close.");
     expect(box("searching", DOCS, { warning: "No text is close." })).not.toContain("No text is close.");
@@ -41,13 +35,12 @@ describe("AskBox", () => {
   });
 
   it("shows that it works while the user waits, and only then", () => {
-    for (const state of ["drawing", "searching"] as const) expect(box(state)).toContain('class="spinner"');
+    expect(box("searching")).toContain('class="spinner"');
     for (const state of ["idle", "answered"] as const) expect(box(state)).not.toContain("spinner");
   });
 
   it("says why the first question is slow", () => {
     expect(box("searching")).toContain("loads the model");
-    expect(box("drawing")).toContain("The map of this data is drawn first");
   });
 });
 
@@ -60,7 +53,7 @@ describe("AskBox with the user's own model", () => {
   });
 
   it("never says that nothing leaves this computer", () => {
-    for (const state of ["idle", "drawing", "searching", "answered"] as const) {
+    for (const state of ["idle", "searching", "answered"] as const) {
       expect(box(state, OWN)).not.toContain("Nothing leaves");
       expect(box(state, OWN)).not.toContain("BGE-M3");
     }
@@ -80,6 +73,7 @@ describe("AskBox on a dataset that takes no questions", () => {
   it("tells a missing model from a missing text", () => {
     expect(textOf(box("idle", OTHER_MODEL))).toContain("First set the model that made its vectors");
     expect(textOf(box("idle", NO_TEXT))).toContain("holds no text");
+    expect(textOf(box("idle", NO_TEXT))).toContain("click a spot on the map");
     expect(textOf(box("idle", NO_TEXT))).not.toContain("model");
   });
 });

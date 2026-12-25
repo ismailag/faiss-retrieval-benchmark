@@ -24,8 +24,8 @@ export function appEf(typed: string): number | null | undefined {
 export function liveSentence({ exact }: LiveSearchResponse): string {
   const lost = exact.filter((text) => text.lost);
   if (exact.length === 0) return "Your Qdrant holds no texts now.";
-  if (lost.length === 0) return `Your Qdrant found all ${exact.length} texts that its exact search found.`;
-  return `Your Qdrant lost ${lost.length} of ${exact.length} texts. The best lost text was rank ${lost[0]?.rank}.`;
+  if (lost.length === 0) return `Your Qdrant found all ${exact.length} best texts.`;
+  return `Your Qdrant lost ${lost.length} of the ${exact.length} best texts. The best lost one is number ${lost[0]?.rank}.`;
 }
 
 /** The texts that the real database found and lost, and what its numbers stand for. */
@@ -48,7 +48,7 @@ export function LiveAnswer({ dataset, answer }: { dataset: StoredDataset; answer
       )}
       <div className="miss-lists">
         <div>
-          <h4>Exact search in your Qdrant, best first</h4>
+          <h4>The best texts, by exact search in your Qdrant</h4>
           <TextList texts={exact.map((text) => ({ ...text, kind: text.lost ? "lost" : "found" }))} />
         </div>
         {instead.length > 0 && (

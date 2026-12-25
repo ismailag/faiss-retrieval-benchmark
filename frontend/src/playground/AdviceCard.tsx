@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { type Advice, type AdviceSetting, type ConfigResponse, type StoredDataset, api } from "../api";
 import { useRequest } from "../useRequest";
 import { Skeleton } from "../waiting";
@@ -31,18 +31,20 @@ export function settingsFrom(
   return exactly ? next : null;
 }
 
-/** Both answers of the advisor, each with its measured reasons. */
+/** Both answers of the advisor. How they were measured is folded, with `children` after it. */
 export function AdviceView({
   advice,
   settings,
   inUse,
   onUse,
+  children,
 }: {
   advice: Advice;
   /** The parameters the button sets; null when the page cannot use the advised index. */
   settings: Params | null;
   inUse: boolean;
   onUse: (params: Params) => void;
+  children?: ReactNode;
 }) {
   const { fast } = advice;
   return (
@@ -56,7 +58,7 @@ export function AdviceView({
         <div>
           <h4>Best fast index</h4>
           <p className="advice-name">{fast ? fast.label : "None"}</p>
-          <p className="note">{advice.fast_reason}</p>
+          {!fast && <p className="note">{advice.fast_reason}</p>}
           {fast && (
             <button type="button" className="button" disabled={inUse || settings === null} onClick={() => settings && onUse(settings)}>
               {inUse ? "In use" : "Use these settings"}
@@ -67,11 +69,18 @@ export function AdviceView({
           )}
         </div>
       </div>
-      <p className="note">
-        Measured on this computer over all {advice.n_base.toLocaleString("en-US")} vectors with the dataset's own{" "}
-        {advice.n_queries.toLocaleString("en-US")} queries, one thread per query. The recall is an average: one
-        question can lose more texts, most of all when no text is close to it. Only exact search never loses one.
-      </p>
+      <details>
+        <summary>How this was measured</summary>
+        <div className="side-fold">
+          {fast && <p className="note">{advice.fast_reason}</p>}
+          <p className="note">
+            Measured on this computer over all {advice.n_base.toLocaleString("en-US")} vectors with the dataset's own{" "}
+            {advice.n_queries.toLocaleString("en-US")} queries, one thread per query. The recall is an average: one
+            question can lose more texts, most of all when no text is close to it. Only exact search never loses one.
+          </p>
+          {children}
+        </div>
+      </details>
     </>
   );
 }
@@ -106,20 +115,8 @@ export function AdviceCard({
   const settings =
     advice.data && fast ? settingsFrom(fast, advice.data.k, params, limits, min_points_per_cell, dataset.n_searched) : null;
   return (
-    <section className="card advice" aria-label="Index advisor">
-      <header>
-        <h3>Which index should I use?</h3>
-        <div className="advice-target">
-          <span className="note">Average recall</span>
-          <div className="segmented" role="group" aria-label="average recall a fast index must reach">
-            {TARGETS.map((t) => (
-              <button key={t} type="button" aria-pressed={t === target} onClick={() => setTarget(t)}>
-                ≥ {t.toFixed(2)}
-              </button>
-            ))}
-          </div>
-        </div>
-      </header>
+    <section className="advice" aria-label="Best settings">
+      <h3>Best settings</h3>
       {advice.error && (
         <>
           <p className="note">{advice.error}</p>
@@ -130,22 +127,31 @@ export function AdviceCard({
       {!advice.error && advice.data === null && (
         <>
           <p className="note">
-            Not measured yet. This builds many indexes over your data and measures each one: about a minute for a few
-            thousand vectors, hours for a million. You can stop it at any time.
+            Not measured yet. This takes about a minute for a few thousand vectors, and hours for a million. You can stop
+            it at any time.
           </p>
           {measure("Find the best settings")}
         </>
       )}
       {!advice.error && advice.data && (
-        <>
-          <AdviceView
-            advice={advice.data}
-            settings={settings}
-            inUse={settings !== null && JSON.stringify(settings) === JSON.stringify(params)}
-            onUse={onUse}
-          />
+        <AdviceView
+          advice={advice.data}
+          settings={settings}
+          inUse={settings !== null && JSON.stringify(settings) === JSON.stringify(params)}
+          onUse={onUse}
+        >
+          <div className="advice-target">
+            <span className="note">Average recall that a fast index must reach</span>
+            <div className="segmented" role="group" aria-label="average recall a fast index must reach">
+              {TARGETS.map((t) => (
+                <button key={t} type="button" aria-pressed={t === target} onClick={() => setTarget(t)}>
+                  ≥ {t.toFixed(2)}
+                </button>
+              ))}
+            </div>
+          </div>
           {measure("Measure again")}
-        </>
+        </AdviceView>
       )}
     </section>
   );

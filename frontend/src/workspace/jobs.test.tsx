@@ -95,6 +95,8 @@ describe("jobText", () => {
       "text kept from the field 'body' (1 vector has none)",
     );
     expect(jobText({ ...JOB, status: "succeeded", message: "imported docs; SHA-256 abc" }).detail).toBe("");
+    const all = message.replace("(1 vector has none)", "(0 vectors have none)");
+    expect(jobText({ ...JOB, status: "succeeded", message: all }).detail).toBe("text kept from the field 'body'");
   });
 });
 
@@ -113,8 +115,8 @@ describe("jobShare", () => {
 });
 
 describe("JobBar", () => {
-  const bar = (job: Job | null, stopping = false, silent = false) =>
-    renderToStaticMarkup(<JobBar jobs={{ ...NO_JOBS, job, stopping, silent }} />);
+  const bar = (job: Job | null, stopping = false, silent = false, shown: string | null = null) =>
+    renderToStaticMarkup(<JobBar jobs={{ ...NO_JOBS, job, stopping, silent }} shown={shown} />);
 
   it("shows that a job runs: a turning mark, the time and how far it is", () => {
     const html = bar({ ...JOB, message: "embedded 640 of 3,193 texts" });
@@ -140,6 +142,11 @@ describe("JobBar", () => {
     expect(bar(JOB, true)).toMatch(/<button[^>]*disabled[^>]*>Stopping…/);
     expect(bar({ ...JOB, status: "succeeded" })).toContain('href="#/data/docs"');
     expect(bar({ ...JOB, status: "failed" })).not.toContain("href");
+  });
+
+  it("does not offer to open the page that is open", () => {
+    expect(bar({ ...JOB, status: "succeeded" }, false, false, "docs")).not.toContain("href");
+    expect(bar({ ...JOB, status: "succeeded" }, false, false, "other")).toContain('href="#/data/docs"');
   });
 });
 

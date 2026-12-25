@@ -2,12 +2,15 @@ import type { QuestionModel, SearchResponse } from "../api";
 import { Skeleton, Waiting } from "../waiting";
 import { INDEX } from "./Results";
 
-/** What the approximate search lost, in one line: how many texts, and how good the best one was. */
-export function missSentence(result: SearchResponse): string {
-  const { name } = INDEX[result.approx_index];
-  if (result.missed_ids.length === 0) return `${name} found all ${result.k} texts that exact search found.`;
-  const best = Math.min(...result.missed_ids.map((id) => result.exact.ids.indexOf(id))) + 1;
-  return `${name} lost ${result.missed_ids.length} of ${result.k} texts. The best lost text was rank ${best}.`;
+/**
+ * What the fast search lost, in one line: how many texts, and how good the best one was. The best
+ * texts are those of exact search.
+ */
+export function missSentence({ k, exact, missed_ids }: SearchResponse): string {
+  if (k === 1) return `The fast search ${missed_ids.length === 0 ? "found" : "lost"} the best text.`;
+  if (missed_ids.length === 0) return `The fast search found all ${k} best texts.`;
+  const best = Math.min(...missed_ids.map((id) => exact.ids.indexOf(id))) + 1;
+  return `The fast search lost ${missed_ids.length} of the ${k} best texts. The best lost one is number ${best}.`;
 }
 
 /**
@@ -64,7 +67,19 @@ export function TextList({ texts }: { texts: readonly ListedText[] }) {
   );
 }
 
-const TITLE = "Texts found and texts lost";
+const TITLE = "Texts";
+
+/** The place of the texts before the first question. */
+export function TextsPlaceholder({ k }: { k: number }) {
+  return (
+    <section className="card miss-cost" aria-label={TITLE}>
+      <h3>{TITLE}</h3>
+      <p className="note">
+        Your best texts come here after you ask, up to {k}. The ones that a fast search loses are marked.
+      </p>
+    </section>
+  );
+}
 
 /** The place of the texts while they are searched. The question box says what happens. */
 export function MissCostSkeleton({ rows }: { rows: number }) {
@@ -113,12 +128,12 @@ export function MissCost({
       <p className="miss-sentence">{missSentence(result)}</p>
       <div className="miss-lists">
         <div>
-          <h4>Exact search, best first</h4>
+          <h4>The best texts, by exact search</h4>
           <TextList texts={exact} />
         </div>
         {(instead.length > 0 || result.empty_slots > 0) && (
           <div>
-            <h4>{name} gave these instead</h4>
+            <h4>The fast search ({name}) gave these instead</h4>
             <TextList texts={instead} />
             {result.empty_slots > 0 && (
               <p className="note">
@@ -128,7 +143,7 @@ export function MissCost({
           </div>
         )}
       </div>
-      <p className="note">The number after each mark is the cosine similarity.</p>
+      <p className="note">The number after each mark is the similarity (cosine): higher is closer.</p>
     </section>
   );
 }

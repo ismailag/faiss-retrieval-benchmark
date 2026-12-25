@@ -46,16 +46,23 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "
 
 describe("missSentence", () => {
   it("counts the lost texts and names the best of them", () => {
-    expect(missSentence(RESULT)).toBe("HNSW lost 1 of 3 texts. The best lost text was rank 2.");
+    expect(missSentence(RESULT)).toBe("The fast search lost 1 of the 3 best texts. The best lost one is number 2.");
   });
 
-  it("takes the best rank, not the first id in the list", () => {
+  it("takes the best number, not the first id in the list", () => {
     const lost = { ...RESULT, matched_ids: [9], missed_ids: [7, 5] };
-    expect(missSentence(lost)).toBe("HNSW lost 2 of 3 texts. The best lost text was rank 1.");
+    expect(missSentence(lost)).toBe("The fast search lost 2 of the 3 best texts. The best lost one is number 1.");
   });
 
   it("says when nothing was lost", () => {
-    expect(missSentence({ ...PERFECT, approx_index: "ivf" })).toBe("IVF found all 3 texts that exact search found.");
+    expect(missSentence(PERFECT)).toBe("The fast search found all 3 best texts.");
+  });
+
+  it("speaks of one text when the user asks for one", () => {
+    expect(missSentence({ ...PERFECT, k: 1 })).toBe("The fast search found the best text.");
+    expect(missSentence({ ...RESULT, k: 1, exact: { ids: [7], scores: [0.82] } })).toBe(
+      "The fast search lost the best text.",
+    );
   });
 });
 
@@ -94,7 +101,7 @@ describe("MissCost", () => {
 
   it("lists what came in instead, with its rank in the approximate list", () => {
     const shown = text(panel(RESULT));
-    expect(shown).toMatch(/instead.* 3 approx-only 0\.64 about trees/);
+    expect(shown).toMatch(/The fast search \(HNSW\) gave these instead.* 3 approx-only 0\.64 about trees/);
     expect(text(panel(PERFECT))).not.toContain("instead");
   });
 
@@ -119,7 +126,7 @@ describe("MissCost", () => {
 describe("the texts while a search runs", () => {
   it("keeps their place before the first answer", () => {
     const html = renderToStaticMarkup(<MissCostSkeleton rows={10} />);
-    expect(textOf(html)).toContain("Texts found and texts lost");
+    expect(textOf(html)).toContain("Texts");
     expect(html.match(/class="skeleton-line"/g)).toHaveLength(10);
   });
 

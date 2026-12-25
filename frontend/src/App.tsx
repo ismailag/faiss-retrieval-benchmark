@@ -69,11 +69,13 @@ export function App() {
             Learn
           </a>
         </nav>
-        <span className="status-pill">
-          {health.data
-            ? `FAISS ${health.data.faiss_version} · ${health.data.omp_threads} thread per request`
-            : "API: connecting…"}
-        </span>
+        {(route.page === "learn" || !health.data) && (
+          <span className="status-pill">
+            {health.data
+              ? `FAISS ${health.data.faiss_version} · ${health.data.omp_threads} thread per request`
+              : "API: connecting…"}
+          </span>
+        )}
       </header>
       {health.error && (
         <div className="banner">
@@ -84,7 +86,7 @@ export function App() {
       {datasets.error && !health.error && (
         <div className="banner">Your data could not be listed: {datasets.error}</div>
       )}
-      <JobBar jobs={jobs} />
+      <JobBar jobs={jobs} shown={"dataset" in route ? route.dataset : null} />
       <main className="page">{page()}</main>
     </>
   );

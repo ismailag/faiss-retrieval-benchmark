@@ -89,6 +89,7 @@ dl.setup dd {
 
 @media (max-width: 1000px) {
   .dashboard,
+  .work,
   .space-stage,
   .controls,
   .controls fieldset.controls-dataset {
