@@ -2,7 +2,6 @@ import { type BufferAttribute, Vector3 } from "three";
 import type { SearchResponse } from "../../api";
 import { scene } from "../../theme";
 import {
-  type Encoding,
   type Mode,
   type SpacePoints,
   type Toggle,
@@ -16,9 +15,10 @@ import {
   placeOf,
   vec3,
 } from "./encoding";
-import { Cloud, LineLayer, type MarkItem, MarkLayer, QueryLayer, SphereLayer, type ViewScale } from "./layers";
-import { Fader, Tween } from "./motion";
+import { Cloud, LineLayer, MarkLayer, QueryLayer, SphereLayer, type ViewScale } from "./layers";
+import { BREATH_FRAME_MS, Tween, breath } from "./motion";
 import { dragTo, pick, project, rayPlane } from "./picking";
+import { ResultLayers, STALE_ALPHA } from "./results";
 import { type Rig, Stage, type StageOptions, type StageView, type ViewElements, createRig } from "./stage";
 
 /**
@@ -31,17 +31,11 @@ import { type Rig, Stage, type StageOptions, type StageView, type ViewElements, 
 const DRAG_TOLERANCE_PX = 4;
 const PICK_RADIUS_PX = 9;
 const QUERY_GRAB_PX = 14;
-const STALE_ALPHA = 0.38;
-const MARK_SIZE = 20;
-const CELL_SIZE = 20;
 /** Transition lengths, in milliseconds. */
 const FADE_MS = 260;
 const RADIUS_MS = 300;
 const STALE_MS = 160;
 const HOVER_MS = 150;
-/** The query's halo breathes once in this many milliseconds, drawn at about 30 frames a second. */
-const BREATH_MS = 2800;
-const BREATH_FRAME_MS = 33;
 
 export interface EngineOptions extends StageOptions {
   onQuery: (query: number[]) => void;
@@ -49,38 +43,21 @@ export interface EngineOptions extends StageOptions {
   onHover: (id: number | null) => void;
 }
 
-interface MarkEntry extends MarkItem {
-  key: string;
-}
-
-interface LinkEntry {
-  key: string;
-  from: Vec3;
-  to: Vec3;
-  color: string;
-}
-
 interface View extends StageView {
   mode: Mode;
   cloud: Cloud | null;
-  marks: MarkLayer;
+  results: ResultLayers;
   hover: MarkLayer;
-  links: LineLayer;
   sphereLayer: SphereLayer;
   halo: QueryLayer;
   query: QueryLayer;
   drop: LineLayer;
-  encoding: Encoding | null;
-  markFader: Fader<MarkEntry>;
-  linkFader: Fader<LinkEntry>;
   radius: Tween;
   sphereAlpha: Tween;
   /** The last search region drawn; kept while it fades out. */
   sphere: { center: Vec3; radius: number } | null;
   /** A transition of this view ran on the last frame: draw its end state once more. */
   animating: boolean;
-  markPositions: Float32Array;
-  markXY: Float32Array;
 }
 
 interface Drag {
@@ -127,28 +104,21 @@ export class Engine extends Stage<View> {
       ...this.createStageView(els, this.rig(0)),
       mode,
       cloud: null,
-      marks: new MarkLayer(5),
+      results: new ResultLayers(),
       hover: new MarkLayer(7),
-      links: new LineLayer(4),
       sphereLayer: new SphereLayer(this.flat),
       halo: new QueryLayer("halo"),
       query: new QueryLayer("core"),
       drop: new LineLayer(6),
-      encoding: null,
-      markFader: new Fader<MarkEntry>(FADE_MS),
-      linkFader: new Fader<LinkEntry>(FADE_MS),
       radius: new Tween([0], RADIUS_MS),
       sphereAlpha: new Tween([0], FADE_MS),
       sphere: null,
       animating: false,
-      markPositions: new Float32Array(0),
-      markXY: new Float32Array(0),
     };
     view.scene.add(
       ...view.sphereLayer.objects,
       view.halo.object,
-      view.links.object,
-      view.marks.object,
+      ...view.results.objects,
       view.drop.object,
       view.hover.object,
       view.query.object,
@@ -231,31 +201,8 @@ export class Engine extends Stage<View> {
     this.staleAlpha.set([this.stale ? STALE_ALPHA : 1], now, this.reduced);
     for (const view of this.views) {
       const encoding = points && this.result ? encode(view.mode, points, this.result, this.hidden) : null;
-      view.encoding = encoding;
       view.cloud?.setScanned(encoding?.scanned ?? null);
-      const marks: MarkEntry[] = (encoding?.marks ?? []).map((m) => ({
-        key: m.key,
-        position: m.position,
-        color: m.color,
-        shape: m.shape,
-        // Unscanned cell centers stay in the background: there are many.
-        alpha: m.category === "cell" ? 0.6 : 1,
-        size: m.category.startsWith("cell") ? CELL_SIZE : MARK_SIZE,
-      }));
-      view.markFader.set(marks, now, snap);
-      view.markPositions = Float32Array.from(marks.flatMap((m) => [...m.position]));
-      view.markXY = new Float32Array(marks.length * 2);
-      const colorOf = new Map(encoding?.marks.map((m) => [m.id, m.color]) ?? []);
-      view.linkFader.set(
-        (encoding?.links ?? []).map((link) => ({
-          key: link.key,
-          from: link.from,
-          to: link.to,
-          color: colorOf.get(link.id) ?? scene.correct,
-        })),
-        now,
-        snap,
-      );
+      view.results.set(encoding, now, snap);
       // The center never moves through space; only the radius eases between two results.
       const sphere = encoding?.sphere ?? null;
       if (sphere) {
@@ -290,30 +237,11 @@ export class Engine extends Stage<View> {
     this.shading = shading;
     let busy = shading;
     for (const view of this.views) {
-      const moving =
-        view.markFader.busy(now) ||
-        view.linkFader.busy(now) ||
-        view.radius.busy(now) ||
-        view.sphereAlpha.busy(now);
+      const moving = view.results.busy(now) || view.radius.busy(now) || view.sphereAlpha.busy(now);
       const ending = view.animating;
       view.animating = moving;
       if (!moving && !ending && !reshade && !this.layersDirty) continue;
-      view.marks.set(
-        view.markFader.frame(now).map(({ item, alpha }) => ({ ...item, alpha: item.alpha * alpha * stale })),
-      );
-      view.links.set(
-        view.linkFader.frame(now).map(({ item, alpha, progress }) => ({
-          from: item.from,
-          // A new line grows out of the query towards its neighbor.
-          to: [
-            item.from[0] + (item.to[0] - item.from[0]) * progress,
-            item.from[1] + (item.to[1] - item.from[1]) * progress,
-            item.from[2] + (item.to[2] - item.from[2]) * progress,
-          ],
-          color: item.color,
-          alpha: [0.18 * alpha * stale, 0.62 * alpha * stale],
-        })),
-      );
+      view.results.draw(now, stale);
       const shownAlpha = view.sphereAlpha.value(now)[0] ?? 0;
       const sphere =
         view.sphere && shownAlpha > 0
@@ -338,7 +266,7 @@ export class Engine extends Stage<View> {
   focus(): void {
     const q = this.queryPosition;
     if (!q) return;
-    this.focusOn(q, this.stale ? 0 : (this.views[0]?.encoding?.sphere?.radius ?? 0));
+    this.focusOn(q, this.stale ? 0 : (this.views[0]?.results.encoding?.sphere?.radius ?? 0));
   }
 
   /**
@@ -495,7 +423,7 @@ export class Engine extends Stage<View> {
   protected override ensureProjected(view: View): void {
     if (view.projected || !this.positions) return;
     super.ensureProjected(view);
-    project(view.markPositions, view.rig.camera, view.rect.width, view.rect.height, view.markXY);
+    view.results.project(view.rig.camera, view.rect.width, view.rect.height);
   }
 
   protected updateHover(): void {
@@ -518,8 +446,8 @@ export class Engine extends Stage<View> {
         ];
       } else {
         this.ensureProjected(view);
-        const hit = pick(view.markXY, view.cloudXY, p.x, p.y, PICK_RADIUS_PX);
-        const mark = hit?.kind === "mark" ? view.encoding?.marks[hit.index] : undefined;
+        const hit = pick(view.results.screen, view.cloudXY, p.x, p.y, PICK_RADIUS_PX);
+        const mark = hit?.kind === "mark" ? view.results.encoding?.marks[hit.index] : undefined;
         if (mark && this.result) {
           const cell = isCell(mark);
           if (!cell) hovered = mark.id;
@@ -544,7 +472,7 @@ export class Engine extends Stage<View> {
     }
     if (key === "" && this.highlighted !== null) {
       const id = this.highlighted;
-      at = this.views.map((view) => placeOf(view.encoding?.marks ?? [], id)).find((place) => place !== null) ?? null;
+      at = this.views.map((view) => placeOf(view.results.encoding?.marks ?? [], id)).find((place) => place !== null) ?? null;
       if (at) key = `list:${id}:${at.join()}`;
     }
     if (key !== this.hoverKey || (overQuery ? 1 : 0) !== this.queryHover) {
@@ -559,11 +487,11 @@ export class Engine extends Stage<View> {
   }
 
   protected prepare(view: View, scale: ViewScale, now: number): void {
-    const pulse = this.reduced ? 0 : 0.5 + 0.5 * Math.sin((now / BREATH_MS) * Math.PI * 2);
+    const pulse = this.reduced ? 0 : breath(now);
     const q = this.queryPosition;
     const level = this.floorLevel;
     const dropping = !this.flat && q !== null && (this.drag !== null || this.queryHover > 0);
-    view.marks.setScale(scale);
+    view.results.setScale(scale);
     view.hover.setScale(scale);
     const hover = this.hover.value(now)[0] ?? 0;
     for (const part of [view.halo, view.query]) {
@@ -579,9 +507,8 @@ export class Engine extends Stage<View> {
 
   override dispose(): void {
     for (const view of this.views) {
-      view.marks.dispose();
+      view.results.dispose();
       view.hover.dispose();
-      view.links.dispose();
       view.sphereLayer.dispose();
       view.halo.dispose();
       view.query.dispose();

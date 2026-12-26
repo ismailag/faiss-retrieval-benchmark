@@ -11,6 +11,13 @@ export type Easing = (t: number) => number;
 export const easeOut: Easing = (t) => 1 - (1 - t) ** 3;
 export const easeInOut: Easing = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
+/** The query's halo breathes once in this many milliseconds, drawn at about 30 frames a second. */
+const BREATH_MS = 2800;
+export const BREATH_FRAME_MS = 33;
+
+/** How far the halo has breathed out, from 0 to 1. */
+export const breath = (now: number): number => 0.5 + 0.5 * Math.sin((now / BREATH_MS) * Math.PI * 2);
+
 /** Numbers that move to a target over `duration` milliseconds. */
 export class Tween {
   private from: number[];
