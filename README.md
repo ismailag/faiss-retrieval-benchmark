@@ -54,14 +54,18 @@ New BGE-M3 vectors let you ask, but you then test that model, not the vectors th
 
 ## Read the result
 
-- **Texts** compares the fast index with an exact search, which looks at every vector and never loses one. If the exact search does not find the right text either, no index setting helps: look at the texts, how they are cut, or the model.
-- **Settings** start at the values of your Qdrant collection, or at usual ones. `efSearch` and `nprobe` work at once. Under **More settings**, `M`, `efConstruction` and `nlist` need **Rebuild the index**.
+- **Retrieved chunks** compares the fast index with an exact search, which looks at every vector and never loses one. If the exact search does not find the right text either, no index setting helps: look at the texts, how they are cut, or the model.
+- **Settings** start at the values of your Qdrant collection, or at usual ones. `efSearch` and `nprobe` work at once. Under **Advanced settings**, `M`, `efConstruction` and `nlist` need **Rebuild the index**.
 - **Find the best settings** measures many settings with your own vectors and names the best index. For a small collection that is often exact search: it is fast enough, and it loses nothing.
 
-The rest is closed until you open it:
+- **The numbers** under the search field are for this one query: recall, latency, speedup and, for IVF, the scanned vectors.
 
-- **Show the map** draws your data as dots, and searches from the spot that you click. The search itself never uses the map.
-- **More** holds the numbers of the search, **Map quality** (how much of each vector's neighborhood the map keeps) and, for a copy of a Qdrant collection, **Your real database**: a button repeats the same search in your Qdrant and shows which texts Qdrant itself lost. Everything else runs on the copy.
+The middle of the page shows one view at a time:
+
+- **Vector space** draws your data as dots, and searches from the spot that you click. The search itself never uses the map.
+- **Map quality** shows how much of each vector's neighborhood the map keeps.
+- **Query details** holds the ranks and the scores of the search.
+- **Live database**, for a copy of a Qdrant collection, has a button that repeats the same search in your Qdrant and shows which texts Qdrant itself missed. Everything else runs on the copy.
 
 More detail, and the same steps as commands, are in the [guide](docs/guide.md).
 
