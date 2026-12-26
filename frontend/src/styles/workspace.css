@@ -688,6 +688,7 @@
 /* An "i" in a circle: there is more to read. */
 .about > summary::after {
   content: "i";
+  flex: none;
   width: 17px;
   height: 17px;
   border: 1px solid var(--ink-3);

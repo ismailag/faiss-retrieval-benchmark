@@ -267,7 +267,9 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   flex: none;
 }
 
+/* Two digits always have their place: a new result must not break the row and move the map. */
 .legend-count {
+  min-width: 2ch;
   color: var(--ink-3);
   font: var(--text-xs) var(--mono);
   font-variant-numeric: tabular-nums;
@@ -313,6 +315,15 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   .legend-item {
     gap: 5px;
     padding: 0 5px;
+  }
+
+  .legend:has(> :nth-child(6)) {
+    column-gap: 2px;
+    margin-left: -4px;
+  }
+
+  .legend:has(> :nth-child(6)) .legend-item {
+    padding: 0 3px;
   }
 
   .space-tools {
