@@ -25,7 +25,7 @@
 @container main (min-width: 940px) {
   .projection-dock {
     display: grid;
-    grid-template-columns: auto minmax(230px, 280px) minmax(260px, 1fr);
+    grid-template-columns: 264px minmax(230px, 260px) minmax(260px, 1fr);
     column-gap: var(--space-5);
   }
 
@@ -38,7 +38,7 @@
 }
 
 .projection-headline .map-stats {
-  gap: 8px 22px;
+  gap: 8px 14px;
 }
 
 .projection-headline .map-stat {
@@ -189,15 +189,20 @@
 }
 
 .timeline-key {
-  font: 12px var(--mono);
+  font: 12px var(--font);
   font-variant-numeric: tabular-nums;
 }
 
 .timeline-key i {
   display: inline-block;
   width: 14px;
-  margin: 0 5px 3px 12px;
+  margin: 0 5px 3px 0;
   border-top: 1.5px solid var(--accent);
+}
+
+.timeline-key i + i,
+.timeline-key i.timeline-key-own {
+  margin-left: 12px;
 }
 
 .timeline-key i.timeline-key-random {
