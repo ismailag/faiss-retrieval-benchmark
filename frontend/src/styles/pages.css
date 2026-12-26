@@ -101,26 +101,35 @@
 /* --- the list of datasets ---------------------------------------------------------------- */
 
 .datasets {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  max-width: 1280px;
 }
 
-.datasets .card {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-5);
+.datasets th,
+.datasets td {
+  padding: 10px var(--space-4) 10px 0;
+  white-space: normal;
 }
 
-.datasets .note {
-  margin: 2px 0 0;
+.datasets th:last-child,
+.datasets td:last-child {
+  padding-right: 0;
+}
+
+.datasets td.text:not(:first-child) {
+  color: var(--ink-2);
 }
 
 .dataset-name {
   overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: var(--text-m);
   font-weight: 500;
+  text-decoration: none;
+}
+
+.dataset-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .empty {
@@ -138,6 +147,10 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
+  max-width: 320px;
+  margin-left: auto;
+  font-family: var(--font);
   gap: var(--space-2);
 }
 

@@ -86,7 +86,7 @@ function Loaded({ result }: { result: BenchmarkResult }) {
         <p className="note" style={{ margin: 0 }}>
           These numbers come from <code>uv run vecbench bench --published --report</code> (preset{" "}
           <code>{result.config.preset}</code>),
-          not from the playground. {result.definitions.recall_at_k}
+          not from the searches on the other pages. {result.definitions.recall_at_k}
         </p>
         <dl className="setup">
           <dt>Data</dt>
@@ -135,7 +135,7 @@ function Loaded({ result }: { result: BenchmarkResult }) {
         </dl>
       </div>
 
-      <div className="card wide">
+      <div className="card wide tradeoff">
         <div className="card-head">
           <h3>Recall against single-query latency</h3>
           <div className="segmented" role="group" aria-label="latency statistic">
@@ -161,7 +161,7 @@ function Loaded({ result }: { result: BenchmarkResult }) {
         {note}
       </div>
 
-      <div className="card wide">
+      <div className="card wide tradeoff">
         <h3>Recall against throughput</h3>
         <TradeoffChart
           result={result}
