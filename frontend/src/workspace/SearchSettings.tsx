@@ -54,7 +54,7 @@ export function SearchSettings({
         <summary>
           Advanced settings
           <span className="note">
-            {ivf ? `IVF · nlist ${params.nlist}` : `HNSW · M ${params.m} · efConstruction ${params.ef_construction}`}
+            {ivf ? `nlist ${params.nlist}` : `M ${params.m} · efConstruction ${params.ef_construction}`}
           </span>
         </summary>
         <div className="more-body">

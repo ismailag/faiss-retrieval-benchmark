@@ -52,10 +52,14 @@ describe("SearchSettings", () => {
   });
 
   it("names the index in use without opening the fold", () => {
+    const chosen = (approx: ApproxIndex) =>
+      textOf(/<button[^>]*aria-pressed="true"[^>]*>.*?<\/button>/.exec(search(DOCS, approx).split("<details")[0] ?? "")?.[0] ?? "");
     const summary = (approx: ApproxIndex) => textOf(/<summary>.*?<\/summary>/.exec(search(DOCS, approx))?.[0] ?? "");
     const { m, ef_construction, nlist } = props(DOCS).params;
-    expect(summary("hnsw")).toContain(`HNSW · M ${m} · efConstruction ${ef_construction}`);
-    expect(summary("ivf")).toContain(`IVF · nlist ${nlist}`);
+    expect(chosen("hnsw").trim()).toBe("HNSW");
+    expect(summary("hnsw")).toContain(`M ${m} · efConstruction ${ef_construction}`);
+    expect(chosen("ivf").trim()).toBe("IVF");
+    expect(summary("ivf")).toContain(`nlist ${nlist}`);
   });
 
   it("asks a tiny dataset for no more results than it has vectors, and offers it no cells", () => {

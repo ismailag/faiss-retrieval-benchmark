@@ -336,6 +336,7 @@
   font-size: var(--text-s);
   font-weight: 500;
   list-style: none;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -363,12 +364,12 @@
 }
 
 .more > summary .note {
+  min-width: 0;
   margin-left: auto;
   overflow: hidden;
   color: var(--ink-3);
   font: var(--text-xs) var(--mono);
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .more-body {
