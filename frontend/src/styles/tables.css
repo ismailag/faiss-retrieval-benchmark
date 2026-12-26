@@ -61,19 +61,19 @@ td.text {
 }
 
 .status.correct::before {
-  background: var(--correct);
+  background: var(--scene-correct);
   border-radius: 50%;
 }
 
 .status.approx-only::before {
   width: 7px;
   height: 7px;
-  background: var(--approx-only);
+  background: var(--scene-approx-only);
   transform: rotate(45deg);
 }
 
 .status.missed::before {
-  border: 1.5px solid var(--missed);
+  border: 1.5px solid var(--scene-missed);
   border-radius: 50%;
 }
 

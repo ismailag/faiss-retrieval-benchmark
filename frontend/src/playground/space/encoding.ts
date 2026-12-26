@@ -1,5 +1,5 @@
 import type { SearchResponse } from "../../api";
-import { palette } from "../../theme";
+import { scene } from "../../theme";
 
 /**
  * The one map from a search result to what the vector space draws: which ids get a mark, in
@@ -66,11 +66,11 @@ export interface Encoding {
 }
 
 const STYLE: Record<Category, { color: string; shape: Shape }> = {
-  correct: { color: palette.correct, shape: "disc" },
-  missed: { color: palette.missed, shape: "ring" },
-  approxOnly: { color: palette.approxOnly, shape: "diamond" },
-  cell: { color: palette.centroid, shape: "squareOutline" },
-  cellScanned: { color: palette.centroid, shape: "square" },
+  correct: { color: scene.correct, shape: "disc" },
+  missed: { color: scene.missed, shape: "ring" },
+  approxOnly: { color: scene.approxOnly, shape: "diamond" },
+  cell: { color: scene.centroid, shape: "squareOutline" },
+  cellScanned: { color: scene.centroid, shape: "square" },
 };
 
 const TOGGLE: Record<Category, Toggle> = {

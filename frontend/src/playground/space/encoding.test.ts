@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PointsResponse, SearchResponse } from "../../api";
-import { palette } from "../../theme";
+import { scene } from "../../theme";
 import { type Toggle, describeCell, describePoint, encode, idOf, isStale, ordinal } from "./encoding";
 
 // Six 3-D points and one IVF search with k = 3. The FAISS distances are deliberately not the
@@ -98,20 +98,20 @@ describe("encode", () => {
     const marks = pointMarks(encode("exact", POINTS, RESULT, NONE));
     expect(marks.map((m) => m.id)).toEqual([0, 1, 2]);
     for (const mark of marks) {
-      expect(mark).toMatchObject({ category: "correct", shape: "disc", color: palette.correct });
+      expect(mark).toMatchObject({ category: "correct", shape: "disc", color: scene.correct });
     }
   });
 
   it("draws correct as mint discs, missed as coral rings, approx-only as amber diamonds", () => {
     const byId = new Map(pointMarks(encode("approx", POINTS, RESULT, NONE)).map((m) => [m.id, m]));
     for (const id of [0, 1]) {
-      expect(byId.get(id)).toMatchObject({ category: "correct", shape: "disc", color: palette.correct });
+      expect(byId.get(id)).toMatchObject({ category: "correct", shape: "disc", color: scene.correct });
     }
-    expect(byId.get(2)).toMatchObject({ category: "missed", shape: "ring", color: palette.missed });
+    expect(byId.get(2)).toMatchObject({ category: "missed", shape: "ring", color: scene.missed });
     expect(byId.get(4)).toMatchObject({
       category: "approxOnly",
       shape: "diamond",
-      color: palette.approxOnly,
+      color: scene.approxOnly,
     });
   });
 

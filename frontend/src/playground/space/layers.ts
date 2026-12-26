@@ -15,7 +15,7 @@ import {
   ShaderMaterial,
   SphereGeometry,
 } from "three";
-import { aurora, palette } from "../../theme";
+import { aurora, scene } from "../../theme";
 import type { Shape, Vec3 } from "./encoding";
 import type { Blend } from "./motion";
 import * as glsl from "./shaders";
@@ -83,8 +83,8 @@ const cloudUniforms = (worldSize: number) => ({
   uIvf: { value: 0 },
   uAlpha: { value: 0.62 },
   uDim: { value: 0.42 },
-  uColor: { value: rgb(palette.vector) },
-  uScannedColor: { value: rgb(palette.vectorScanned) },
+  uColor: { value: rgb(scene.vector) },
+  uScannedColor: { value: rgb(scene.vectorScanned) },
 });
 
 export class Cloud {
@@ -133,7 +133,7 @@ const auroraUniforms = (worldSize: number) => ({
   // three.js uploads a vec3 array only from one flat list of numbers.
   uStops: { value: aurora.flatMap((stop) => rgb(stop.color)) },
   uStopAt: { value: aurora.map((stop) => stop.at) },
-  uNeutral: { value: rgb(palette.ink3) },
+  uNeutral: { value: rgb(scene.ink3) },
   uMix: { value: 1 },
   uWorldSize: { value: worldSize },
   uPxPerUnit: { value: 1 },
@@ -219,7 +219,7 @@ export interface MarkItem {
 export class MarkLayer {
   readonly object: Points;
   private readonly material: ShaderMaterial;
-  private readonly uniforms = { uPixelRatio: { value: 1 }, uOutline: { value: rgb(palette.page) } };
+  private readonly uniforms = { uPixelRatio: { value: 1 }, uOutline: { value: rgb(scene.page) } };
   private capacity = 0;
 
   constructor(renderOrder: number) {
@@ -344,7 +344,7 @@ export class SphereLayer {
   readonly shell: Mesh;
   private readonly equator: LineLayer;
   private readonly material: ShaderMaterial;
-  private readonly uniforms = { uColor: { value: rgb(palette.sphere) }, uAlpha: { value: 1 } };
+  private readonly uniforms = { uColor: { value: rgb(scene.sphere) }, uAlpha: { value: 1 } };
 
   constructor(flat: boolean) {
     this.material = flat
@@ -362,7 +362,7 @@ export class SphereLayer {
         const a = (i / segments) * Math.PI * 2;
         const b = ((i + 1) / segments) * Math.PI * 2;
         const at = (t: number): Vec3 => (flat ? [Math.cos(t), Math.sin(t), 0] : [Math.cos(t), 0, Math.sin(t)]);
-        return { from: at(a), to: at(b), color: palette.sphere, alpha: [edge, edge] as [number, number] };
+        return { from: at(a), to: at(b), color: scene.sphere, alpha: [edge, edge] as [number, number] };
       }),
     );
   }
@@ -394,8 +394,8 @@ export class SphereLayer {
 const queryUniforms = (part: "halo" | "core") => ({
   uSize: { value: 46 },
   uPixelRatio: { value: 1 },
-  uColor: { value: rgb(palette.query) },
-  uOutline: { value: rgb(palette.page) },
+  uColor: { value: rgb(scene.query) },
+  uOutline: { value: rgb(scene.page) },
   uHover: { value: 0 },
   uPulse: { value: 0 },
   uPart: { value: part === "halo" ? 0 : 1 },
@@ -438,7 +438,7 @@ export class QueryLayer {
 
 /** A large plane with grid lines: under the data in 3-D (x-z), behind it in 2-D (x-y). */
 const gridUniforms = (planeXY: boolean) => ({
-  uColor: { value: rgb(palette.floor) },
+  uColor: { value: rgb(scene.floor) },
   uStep: { value: 1 },
   uCenter: { value: [0, 0, 0] },
   uReach: { value: 1 },

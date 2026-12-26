@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import type { Passage } from "../../api";
-import { auroraGradient, palette } from "../../theme";
+import { auroraGradient, scene } from "../../theme";
 import { Skeleton } from "../../waiting";
 import { percent } from "./ScaleLegend";
 import type { Group, Neighbor } from "./scores";
@@ -16,20 +16,20 @@ const GROUPS: { group: Group; name: string; about: (dim: number) => string; icon
     group: "preserved",
     name: "Preserved",
     about: (dim) => `near in ${dim}-D and on the map`,
-    icon: <circle cx={8} cy={8} r={4.8} fill="none" stroke={palette.ink} strokeWidth={1} />,
+    icon: <circle cx={8} cy={8} r={4.8} fill="none" stroke={scene.ink} strokeWidth={1} />,
   },
   {
     group: "displaced",
     name: "Displaced",
     about: (dim) => `near in ${dim}-D, drawn farther away`,
-    icon: <circle cx={8} cy={8} r={4.2} fill="none" stroke={palette.missed} strokeWidth={2} />,
+    icon: <circle cx={8} cy={8} r={4.2} fill="none" stroke={scene.missed} strokeWidth={2} />,
   },
   {
     group: "false",
     name: "False",
     about: (dim) => `near on the map, farther in ${dim}-D`,
     icon: (
-      <rect x={4.4} y={4.4} width={7.2} height={7.2} transform="rotate(45 8 8)" fill="none" stroke={palette.approxOnly} strokeWidth={1.5} />
+      <rect x={4.4} y={4.4} width={7.2} height={7.2} transform="rotate(45 8 8)" fill="none" stroke={scene.approxOnly} strokeWidth={1.5} />
     ),
   },
 ];

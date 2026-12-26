@@ -2,10 +2,30 @@
    defines them. This file only adds type, spacing and shape. */
 :root {
   color-scheme: dark;
-  --font: "Inter", "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, monospace;
-  --radius: 10px;
-  --radius-small: 6px;
+  --font: "Geist Variable", "Geist", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, monospace;
+
+  /* Type: five sizes, from a table header to the title of a page. */
+  --text-xs: 11px;
+  --text-s: 12px;
+  --text-m: 13px;
+  --text-l: 15px;
+  --text-xl: 20px;
+
+  /* Space: multiples of 4 px. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --radius: 6px;
+  --radius-small: 4px;
+  /* Height of a button, a field and a toggle, so that they line up in a row. */
+  --control: 28px;
+  --hover: color-mix(in srgb, var(--ink) 5%, transparent);
+  --selected: color-mix(in srgb, var(--accent) 9%, transparent);
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
@@ -16,14 +36,10 @@
 body {
   margin: 0;
   min-height: 100vh;
-  background:
-    radial-gradient(1200px 600px at 15% -10%, rgba(100, 139, 255, 0.07), transparent 60%),
-    radial-gradient(900px 500px at 95% 10%, rgba(101, 223, 245, 0.04), transparent 60%),
-    var(--page);
+  background: var(--page);
   color: var(--ink);
-  font: 14px/1.5 var(--font);
+  font: var(--text-m)/1.5 var(--font);
   -webkit-font-smoothing: antialiased;
-  font-feature-settings: "cv11", "ss01";
 }
 
 code,
@@ -241,9 +257,9 @@ a {
 .banner {
   margin: 16px 28px 0;
   padding: 10px 14px;
-  border: 1px solid color-mix(in srgb, var(--missed) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--scene-missed) 55%, transparent);
   border-radius: var(--radius-small);
-  background: color-mix(in srgb, var(--missed) 8%, var(--surface));
+  background: color-mix(in srgb, var(--scene-missed) 8%, var(--surface));
 }
 
 .page .banner {
@@ -257,7 +273,7 @@ a {
 }
 
 .card {
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 16px 18px;

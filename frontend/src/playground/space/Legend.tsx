@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { SearchResponse } from "../../api";
-import { palette } from "../../theme";
+import { scene } from "../../theme";
 import { type Toggle, ordinal } from "./encoding";
 
 /**
@@ -20,43 +20,43 @@ function Icon({ children }: { children: ReactNode }) {
 const ICONS = {
   query: (
     <Icon>
-      <circle cx={8} cy={8} r={5.5} fill="none" stroke={palette.query} strokeWidth={1} opacity={0.9} />
-      <circle cx={8} cy={8} r={2.2} fill={palette.query} />
+      <circle cx={8} cy={8} r={5.5} fill="none" stroke={scene.query} strokeWidth={1} opacity={0.9} />
+      <circle cx={8} cy={8} r={2.2} fill={scene.query} />
     </Icon>
   ),
   vector: (
     <Icon>
-      <circle cx={8} cy={8} r={2.4} fill={palette.vector} opacity={0.9} />
+      <circle cx={8} cy={8} r={2.4} fill={scene.vector} opacity={0.9} />
     </Icon>
   ),
   scanned: (
     <Icon>
-      <circle cx={8} cy={8} r={2.4} fill={palette.vectorScanned} />
+      <circle cx={8} cy={8} r={2.4} fill={scene.vectorScanned} />
     </Icon>
   ),
   correct: (
     <Icon>
-      <circle cx={8} cy={8} r={3.6} fill={palette.correct} />
+      <circle cx={8} cy={8} r={3.6} fill={scene.correct} />
     </Icon>
   ),
   missed: (
     <Icon>
-      <circle cx={8} cy={8} r={3.6} fill="none" stroke={palette.missed} strokeWidth={1.5} />
+      <circle cx={8} cy={8} r={3.6} fill="none" stroke={scene.missed} strokeWidth={1.5} />
     </Icon>
   ),
   approxOnly: (
     <Icon>
-      <rect x={5} y={5} width={6} height={6} transform="rotate(45 8 8)" fill={palette.approxOnly} />
+      <rect x={5} y={5} width={6} height={6} transform="rotate(45 8 8)" fill={scene.approxOnly} />
     </Icon>
   ),
   sphere: (
     <Icon>
-      <circle cx={8} cy={8} r={6} fill={palette.sphere} fillOpacity={0.1} stroke={palette.sphere} strokeWidth={1} />
+      <circle cx={8} cy={8} r={6} fill={scene.sphere} fillOpacity={0.1} stroke={scene.sphere} strokeWidth={1} />
     </Icon>
   ),
   cells: (
     <Icon>
-      <rect x={4.5} y={4.5} width={7} height={7} fill="none" stroke={palette.centroid} strokeWidth={1.2} />
+      <rect x={4.5} y={4.5} width={7} height={7} fill="none" stroke={scene.centroid} strokeWidth={1.2} />
     </Icon>
   ),
 } as const;

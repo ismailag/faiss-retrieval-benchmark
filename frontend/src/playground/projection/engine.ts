@@ -1,5 +1,5 @@
 import type { BufferAttribute } from "three";
-import { palette } from "../../theme";
+import { scene } from "../../theme";
 import { type SpacePoints, type Vec3, vec3 } from "../space/encoding";
 import { AuroraCloud, LineLayer, type MarkItem, MarkLayer, QueryLayer, type ViewScale } from "../space/layers";
 import { Blend, Fader } from "../space/motion";
@@ -26,9 +26,9 @@ const DRAG_TOLERANCE_PX = 4;
 
 /** Outlines, so the dot's own color stays visible inside; each group has its own shape. */
 export const GROUP_STYLE: Record<Group, { color: string; shape: MarkItem["shape"]; size: number }> = {
-  preserved: { color: palette.ink, shape: "hover", size: 17 },
-  displaced: { color: palette.missed, shape: "ring", size: 28 },
-  false: { color: palette.approxOnly, shape: "diamondOutline", size: 24 },
+  preserved: { color: scene.ink, shape: "hover", size: 17 },
+  displaced: { color: scene.missed, shape: "ring", size: 28 },
+  false: { color: scene.approxOnly, shape: "diamondOutline", size: 24 },
 };
 
 /** How strongly k neighbors are drawn: many fade and shrink, so they never cover the colors. */
@@ -218,7 +218,7 @@ export class ProjectionEngine extends Stage<View> {
         position: item.to,
         alpha: alpha * strength.mark,
       }));
-      if (from) marks.push({ position: from, color: palette.query, shape: "hover", alpha: 1, size: 28 });
+      if (from) marks.push({ position: from, color: scene.query, shape: "hover", alpha: 1, size: 28 });
       view.marks.set(marks);
       view.links.set(
         from
@@ -247,7 +247,7 @@ export class ProjectionEngine extends Stage<View> {
     if (row === this.hovered) return;
     this.hovered = row;
     for (const view of this.views) {
-      view.hover.set(at ? [{ position: at, color: palette.query, shape: "hover", alpha: 0.85, size: 22 }] : []);
+      view.hover.set(at ? [{ position: at, color: scene.query, shape: "hover", alpha: 0.85, size: 22 }] : []);
     }
     this.dirty = true;
   }

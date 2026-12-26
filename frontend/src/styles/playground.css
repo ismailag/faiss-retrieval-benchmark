@@ -250,7 +250,7 @@
   padding: 12px 18px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  background: var(--surface);
   cursor: pointer;
 }
 
@@ -372,7 +372,7 @@
 .ask .ask-warning {
   margin-bottom: 4px;
   padding-left: 10px;
-  border-left: 2px solid var(--approx-only);
+  border-left: 2px solid var(--scene-approx-only);
 }
 
 .ask .fields {
@@ -447,13 +447,13 @@
 }
 
 .texts li[data-kind="lost"] {
-  border-left-color: var(--missed);
-  background: color-mix(in srgb, var(--missed) 7%, transparent);
+  border-left-color: var(--scene-missed);
+  background: color-mix(in srgb, var(--scene-missed) 7%, transparent);
 }
 
 .texts li[data-kind="approx-only"] {
-  border-left-color: var(--approx-only);
-  background: color-mix(in srgb, var(--approx-only) 6%, transparent);
+  border-left-color: var(--scene-approx-only);
+  background: color-mix(in srgb, var(--scene-approx-only) 6%, transparent);
 }
 
 .texts summary {
@@ -522,12 +522,12 @@
 }
 
 .button.danger {
-  border-color: var(--missed);
+  border-color: var(--scene-missed);
 }
 
 .problem {
   margin: 0;
-  color: var(--missed);
+  color: var(--scene-missed);
 }
 
 .steps {
@@ -631,11 +631,11 @@
 }
 
 .job[data-status="succeeded"] {
-  border-left-color: var(--correct);
+  border-left-color: var(--scene-correct);
 }
 
 .job[data-status="failed"] {
-  border-left-color: var(--missed);
+  border-left-color: var(--scene-missed);
 }
 
 .job p {

@@ -1,6 +1,6 @@
 import { type BufferAttribute, Vector3 } from "three";
 import type { SearchResponse } from "../../api";
-import { palette } from "../../theme";
+import { scene } from "../../theme";
 import {
   type Encoding,
   type Mode,
@@ -237,7 +237,7 @@ export class Engine extends Stage<View> {
           key: link.key,
           from: link.from,
           to: link.to,
-          color: colorOf.get(link.id) ?? palette.correct,
+          color: colorOf.get(link.id) ?? scene.correct,
         })),
         now,
         snap,
@@ -527,7 +527,7 @@ export class Engine extends Stage<View> {
       this.queryHover = overQuery ? 1 : 0;
       this.hover.set([this.queryHover], performance.now(), this.reduced);
       for (const view of this.views) {
-        view.hover.set(at ? [{ position: at, color: palette.query, shape: "hover", alpha: 0.85, size: 22 }] : []);
+        view.hover.set(at ? [{ position: at, color: scene.query, shape: "hover", alpha: 0.85, size: 22 }] : []);
       }
       this.dirty = true;
     }
@@ -547,7 +547,7 @@ export class Engine extends Stage<View> {
     }
     view.drop.set(
       dropping && q
-        ? [{ from: q, to: [q[0], level, q[2]], color: palette.query, alpha: [0.55, 0.08] }]
+        ? [{ from: q, to: [q[0], level, q[2]], color: scene.query, alpha: [0.55, 0.08] }]
         : [],
     );
   }
