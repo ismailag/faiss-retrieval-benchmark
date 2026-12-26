@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useRef, useState } from "react";
 import { type ConfigResponse, type DatasetParams, type SearchRequest, api } from "../api";
 import { Controls, DimensionChoice } from "../playground/Controls";
+import { MissCost } from "../playground/MissCost";
 import { MetricStrip, MetricsBar, NeighborTable } from "../playground/Results";
 import { type Dimension, type Params, paramsFrom } from "../playground/params";
 import { approxLabel, approxRequest, loadingMessage, method } from "../playground/query";
@@ -26,6 +27,9 @@ export function Points({ config }: { config: ConfigResponse }) {
   const [queries, setQueries] = useState(START_QUERY);
   const [hidden, toggle] = useHidden();
   const [sync, setSync] = useState(true);
+  // The list and the map show each other's result: the one under the pointer or the focus.
+  const [listed, setListed] = useState<number | null>(null);
+  const [marked, setMarked] = useState<number | null>(null);
 
   const dataset: DatasetParams = {
     dim: params.dim,
@@ -89,6 +93,8 @@ export function Points({ config }: { config: ConfigResponse }) {
         sync={sync}
         onSync={setSync}
         onQuery={pick}
+        highlight={listed}
+        onHover={setMarked}
         head={head}
         footer={
           <Legend
@@ -142,7 +148,16 @@ export function Points({ config }: { config: ConfigResponse }) {
         </>
       }
       settings={<Controls params={params} config={config} onChange={setParams} />}
-      results={result && <NeighborTable result={result} />}
+      results={
+        result && (
+          <MissCost
+            result={result}
+            loading={search.loading || points.loading}
+            active={marked}
+            onPoint={setListed}
+          />
+        )
+      }
     />
   );
 }

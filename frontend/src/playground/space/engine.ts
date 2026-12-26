@@ -11,7 +11,9 @@ import {
   describePoint,
   encode,
   idOf,
+  isCell,
   isStale,
+  placeOf,
   vec3,
 } from "./encoding";
 import { Cloud, LineLayer, type MarkItem, MarkLayer, QueryLayer, SphereLayer, type ViewScale } from "./layers";
@@ -43,6 +45,8 @@ const BREATH_FRAME_MS = 33;
 
 export interface EngineOptions extends StageOptions {
   onQuery: (query: number[]) => void;
+  /** The pointer is over the mark of the result with this id; null when it leaves it. */
+  onHover: (id: number | null) => void;
 }
 
 interface MarkEntry extends MarkItem {
@@ -96,6 +100,10 @@ export class Engine extends Stage<View> {
   private drag: Drag | null = null;
   private pressed: { x: number; y: number } | null = null;
   private hoverKey = "";
+  /** The result under the pointer, as last reported. */
+  private hovered: number | null = null;
+  /** The result that the page points at, outside the views. */
+  private highlighted: number | null = null;
   private queryHover = 0;
   private readonly staleAlpha = new Tween([1], STALE_MS);
   private readonly hover = new Tween([0], HOVER_MS);
@@ -198,6 +206,12 @@ export class Engine extends Stage<View> {
     this.requested = query;
     this.hidden = hidden;
     this.applyResult();
+  }
+
+  /** Put the hover ring on the result with this id while the pointer is on no point; null: on none. */
+  setHighlight(id: number | null): void {
+    this.highlighted = id;
+    this.hoverDirty = true;
   }
 
   private get stale(): boolean {
@@ -491,6 +505,7 @@ export class Engine extends Stage<View> {
     let lines: string[] | null = null;
     let at: Vec3 | null = null;
     let overQuery = false;
+    let hovered: number | null = null;
     if (p && !this.drag && this.points) {
       const view = p.view;
       overQuery = this.queryDistance(view, p.x, p.y) <= QUERY_GRAB_PX;
@@ -506,7 +521,8 @@ export class Engine extends Stage<View> {
         const hit = pick(view.markXY, view.cloudXY, p.x, p.y, PICK_RADIUS_PX);
         const mark = hit?.kind === "mark" ? view.encoding?.marks[hit.index] : undefined;
         if (mark && this.result) {
-          const cell = mark.category === "cell" || mark.category === "cellScanned";
+          const cell = isCell(mark);
+          if (!cell) hovered = mark.id;
           key = `${view.mode}:${mark.key}`;
           lines = cell ? describeCell(this.result, mark.id) : describePoint(view.mode, this.points, this.result, mark.id);
           at = mark.position;
@@ -521,6 +537,15 @@ export class Engine extends Stage<View> {
       this.showTip(view, lines);
       const cursor = overQuery ? "move" : at ? "pointer" : this.flat ? "crosshair" : "";
       view.els.root.style.cursor = p?.view === view ? cursor : "";
+    }
+    if (hovered !== this.hovered) {
+      this.hovered = hovered;
+      this.options.onHover(hovered);
+    }
+    if (key === "" && this.highlighted !== null) {
+      const id = this.highlighted;
+      at = this.views.map((view) => placeOf(view.encoding?.marks ?? [], id)).find((place) => place !== null) ?? null;
+      if (at) key = `list:${id}:${at.join()}`;
     }
     if (key !== this.hoverKey || (overQuery ? 1 : 0) !== this.queryHover) {
       this.hoverKey = key;

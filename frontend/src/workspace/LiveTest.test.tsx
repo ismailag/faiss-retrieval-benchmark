@@ -27,19 +27,19 @@ const answer = (result: LiveSearchResponse) => textOf(renderToStaticMarkup(<Live
 
 describe("liveSentence", () => {
   it("counts what the real database lost, and names the best of it", () => {
-    expect(liveSentence(LOST)).toBe("Your Qdrant lost 1 of the 3 best texts. The best lost one is number 2.");
-    expect(liveSentence(FOUND)).toBe("Your Qdrant found all 3 best texts.");
+    expect(liveSentence(LOST)).toBe("Your Qdrant missed 1 of the 3 nearest chunks. The best of them has rank 2.");
+    expect(liveSentence(FOUND)).toBe("Your Qdrant found all 3 nearest chunks.");
   });
 
   it("counts the texts that there are, not the ones that were asked for", () => {
-    expect(liveSentence({ ...FOUND, k: 10 })).toContain("all 3 best texts");
+    expect(liveSentence({ ...FOUND, k: 10 })).toContain("all 3 nearest chunks");
     expect(liveSentence({ ...FOUND, exact: [] })).toBe("Your Qdrant holds no texts now.");
   });
 });
 
 describe("the answer of the real database", () => {
   it("marks the lost texts and lists what came instead, as text and never as markup", () => {
-    expect(answer(LOST)).toMatch(/1 found 0\.91 rivers.*2 lost 0\.82.*3 found 0\.73 no text.*instead.*3 approx-only 0\.64 trees/);
+    expect(answer(LOST)).toMatch(/1 found 0\.91 rivers.*2 missed 0\.82.*3 found 0\.73 no text.*instead.*3 approx-only 0\.64 trees/);
     expect(renderToStaticMarkup(<LiveAnswer dataset={COPY} answer={LOST} />)).toContain("&lt;b&gt;lakes&lt;/b&gt;");
     expect(answer(FOUND)).not.toContain("instead");
   });

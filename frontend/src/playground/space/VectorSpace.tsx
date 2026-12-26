@@ -33,6 +33,10 @@ export interface VectorSpaceProps {
   sync: boolean;
   onSync: (sync: boolean) => void;
   onQuery: (query: number[]) => void;
+  /** The result that the list of results points at; its mark gets the ring of a hover. */
+  highlight: number | null;
+  /** The result whose mark is under the pointer, for the list. */
+  onHover: (id: number | null) => void;
   /** In the toolbar, before the tools of the views. */
   head?: ReactNode;
   /** Drawn under the views: the legend. */
@@ -62,6 +66,8 @@ export default function VectorSpace({
   sync,
   onSync,
   onQuery,
+  highlight,
+  onHover,
   head,
   footer,
   waiting,
@@ -71,6 +77,8 @@ export default function VectorSpace({
   const engine = useRef<Engine | null>(null);
   const report = useRef(onQuery);
   report.current = onQuery;
+  const reportHover = useRef(onHover);
+  reportHover.current = onHover;
   const latestMap = useRef(map);
   latestMap.current = map;
   const [failure, setFailure] = useState<"webgl" | "lost" | null>(null);
@@ -91,6 +99,7 @@ export default function VectorSpace({
         dim,
         camera: kept?.map === latestMap.current ? kept.camera : undefined,
         onQuery: (q) => report.current(q),
+        onHover: (id) => reportHover.current(id),
         onLost: () => setFailure("lost"),
       });
     } catch {
@@ -103,6 +112,7 @@ export default function VectorSpace({
       if (state) camera.current = { map: latestMap.current, camera: state };
       created.dispose();
       engine.current = null;
+      reportHover.current(null);
     };
     // The playground mounts a new vector space when the dimension changes.
   }, [dim, camera]);
@@ -113,6 +123,7 @@ export default function VectorSpace({
     [result, pending, query, hidden],
   );
   useEffect(() => engine.current?.setSync(sync), [sync]);
+  useEffect(() => engine.current?.setHighlight(highlight), [highlight]);
 
   if (failure) {
     return (

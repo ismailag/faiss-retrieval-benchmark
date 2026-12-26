@@ -618,38 +618,93 @@
 }
 
 .texts li {
+  margin: 0 calc(-1 * var(--space-2));
   border-top: 1px solid var(--line);
 }
 
-.texts summary {
-  display: grid;
-  grid-template-columns: 22px 92px 36px minmax(0, 1fr);
-  gap: 0 8px;
-  align-items: baseline;
-  padding: 7px 0;
+.texts summary,
+.texts-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  padding: 0 var(--space-2);
   font-size: var(--text-s);
+  list-style: none;
+}
+
+.texts summary {
   cursor: pointer;
 }
 
+.texts summary::-webkit-details-marker {
+  display: none;
+}
+
+.texts li:hover {
+  background: var(--hover);
+}
+
+.texts details[open],
+.texts li[data-active] {
+  background: var(--selected);
+}
+
 .texts-rank,
-.texts-score {
+.texts-score,
+.texts code {
   color: var(--ink-2);
   font: var(--text-xs) var(--mono);
   font-variant-numeric: tabular-nums;
+}
+
+.texts-rank {
+  flex: 0 0 16px;
+  color: var(--ink-3);
   text-align: right;
 }
 
-.texts-body {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
+.texts .status {
+  flex: none;
 }
 
-.texts details[open] .texts-body {
-  display: block;
+/* Only what went wrong has its word in sight, at the end of the line. */
+.texts-kind {
+  order: 1;
+  flex: none;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+}
+
+.texts-score {
+  flex: none;
+}
+
+.texts-start {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.texts-whole {
+  max-height: 260px;
+  padding: 0 var(--space-3) var(--space-3) 46px;
+  color: var(--ink);
+  font-size: var(--text-m);
+  line-height: 1.55;
   white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+.texts-whole code {
+  display: block;
+  margin-top: var(--space-2);
+  color: var(--ink-3);
 }
 
 .live .fields {

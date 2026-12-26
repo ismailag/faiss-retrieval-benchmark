@@ -89,7 +89,7 @@ describe("Workspace", () => {
   });
 
   it("says where the chunks will stand before the first question", () => {
-    expect(textOf(page())).toContain("Your best texts come here");
+    expect(textOf(page())).toContain("nearest chunks appear here after a search");
   });
 
   it("asks for the question model only when there is text and no model yet", () => {

@@ -149,6 +149,15 @@ export function encode(
   };
 }
 
+/** A mark of a cell center, and not of a result. */
+export const isCell = ({ category }: Mark) => category === "cell" || category === "cellScanned";
+
+/** Where the result with this id is drawn; null when it is not, so also when the legend hides it. */
+export function placeOf(marks: readonly Mark[], id: number): Vec3 | null {
+  const place = marks.find((m) => m.id === id && !isCell(m))?.position;
+  return place?.every(Number.isFinite) ? place : null;
+}
+
 /**
  * Hover text for the vector with this result id: FAISS rank and score for listed ids, else (L2
  * only) a labeled browser value.

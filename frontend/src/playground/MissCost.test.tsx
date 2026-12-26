@@ -45,24 +45,27 @@ const panel = (result: SearchResponse) => renderToStaticMarkup(<MissCost result=
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 describe("missSentence", () => {
-  it("counts the lost texts and names the best of them", () => {
-    expect(missSentence(RESULT)).toBe("The fast search lost 1 of the 3 best texts. The best lost one is number 2.");
+  it("counts the missed chunks and gives the rank of the best of them", () => {
+    expect(missSentence(RESULT)).toBe("HNSW missed 1 of the 3 nearest chunks. The best of them has rank 2.");
+    expect(missSentence({ ...RESULT, approx_index: "ivf" })).toContain("IVF missed 1 of the 3");
   });
 
-  it("takes the best number, not the first id in the list", () => {
+  it("takes the best rank, not the first id in the list", () => {
     const lost = { ...RESULT, matched_ids: [9], missed_ids: [7, 5] };
-    expect(missSentence(lost)).toBe("The fast search lost 2 of the 3 best texts. The best lost one is number 1.");
+    expect(missSentence(lost)).toBe("HNSW missed 2 of the 3 nearest chunks. The best of them has rank 1.");
   });
 
-  it("says when nothing was lost", () => {
-    expect(missSentence(PERFECT)).toBe("The fast search found all 3 best texts.");
+  it("says when nothing was missed", () => {
+    expect(missSentence(PERFECT)).toBe("HNSW found all 3 nearest chunks.");
   });
 
-  it("speaks of one text when the user asks for one", () => {
-    expect(missSentence({ ...PERFECT, k: 1 })).toBe("The fast search found the best text.");
-    expect(missSentence({ ...RESULT, k: 1, exact: { ids: [7], scores: [0.82] } })).toBe(
-      "The fast search lost the best text.",
-    );
+  it("speaks of one chunk when the user asks for one", () => {
+    expect(missSentence({ ...PERFECT, k: 1 })).toBe("HNSW found the nearest chunk.");
+    expect(missSentence({ ...RESULT, k: 1, exact: { ids: [7], scores: [0.82] } })).toBe("HNSW missed the nearest chunk.");
+  });
+
+  it("speaks of vectors when the data has no text", () => {
+    expect(missSentence({ ...PERFECT, passages: null })).toBe("HNSW found all 3 nearest vectors.");
   });
 });
 
@@ -94,14 +97,20 @@ describe("weakMatch", () => {
 });
 
 describe("MissCost", () => {
-  it("lists the exact texts in order and marks the lost ones", () => {
+  it("lists the exact chunks in order and marks the missed ones", () => {
     const shown = text(panel(RESULT));
-    expect(shown).toMatch(/1 found 0\.91 about rivers .*2 lost 0\.82 .*3 found 0\.73 /);
+    expect(shown).toMatch(/1 found 0\.91 about rivers .*2 missed 0\.82 .*3 found 0\.73 /);
+  });
+
+  it("opens a chunk to its whole text and its id, which the map and the tables show too", () => {
+    const [, opened = ""] = /<details>.*?<\/summary>(.*?)<\/details>/s.exec(panel(RESULT)) ?? [];
+    expect(text(opened)).toContain("about rivers");
+    expect(text(opened)).toContain("id 5");
   });
 
   it("lists what came in instead, with its rank in the approximate list", () => {
     const shown = text(panel(RESULT));
-    expect(shown).toMatch(/The fast search \(HNSW\) gave these instead.* 3 approx-only 0\.64 about trees/);
+    expect(shown).toMatch(/Returned by HNSW instead.* 3 approx-only 0\.64 about trees/);
     expect(text(panel(PERFECT))).not.toContain("instead");
   });
 
@@ -120,8 +129,20 @@ describe("MissCost", () => {
     expect(warned()).not.toContain("hint-warning");
   });
 
-  it("is hidden for a dataset without text", () => {
-    expect(panel({ ...RESULT, passages: null })).toBe("");
+  it("lists the ids for data without text, and says what the score is", () => {
+    const stored = panel({ ...RESULT, passages: null });
+    expect(text(stored)).toMatch(/Retrieved vectors cosine similarity.*1 found 0\.91 id 5 .*2 missed 0\.82 id 7 .*instead.*3 approx-only 0\.64 id 11 /);
+    // Nothing more to read, so nothing opens.
+    expect(stored).not.toContain("<details");
+    expect(text(panel({ ...RESULT, passages: null, metric: "l2" }))).toContain("Retrieved vectors Euclidean distance");
+  });
+
+  it("lights up the chunk whose mark is under the pointer on the map, and no other", () => {
+    const lit = (active: number | null) =>
+      renderToStaticMarkup(<MissCost result={RESULT} loading={false} active={active} />).match(/<li[^>]*data-active[^>]*>.*?<\/li>/gs) ?? [];
+    expect(lit(7)).toHaveLength(1);
+    expect(text(lit(7)[0] ?? "")).toContain("2 missed");
+    expect(lit(null)).toHaveLength(0);
   });
 
   it("says that the empty slots of IVF brought no text", () => {
@@ -133,7 +154,7 @@ describe("MissCost", () => {
 describe("the place of the chunks before the first search", () => {
   it("says what comes here", () => {
     const place = textOf(renderToStaticMarkup(<TextsPlaceholder k={10} />));
-    expect(place).toContain("Your best texts come here after you search, up to 10");
+    expect(place).toContain("The 10 nearest chunks appear here after a search");
   });
 });
 
@@ -147,7 +168,7 @@ describe("the texts while a search runs", () => {
   it("says that the texts on screen are from the search before", () => {
     const shown = (loading: boolean) => renderToStaticMarkup(<MissCost result={RESULT} loading={loading} />);
     expect(shown(true)).toContain('aria-busy="true"');
-    expect(textOf(shown(true))).toContain("These texts are from the search before");
+    expect(textOf(shown(true))).toContain("These chunks are from the search before");
     expect(textOf(shown(false))).not.toContain("search before");
   });
 });

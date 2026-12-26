@@ -24,8 +24,8 @@ export function appEf(typed: string): number | null | undefined {
 export function liveSentence({ exact }: LiveSearchResponse): string {
   const lost = exact.filter((text) => text.lost);
   if (exact.length === 0) return "Your Qdrant holds no texts now.";
-  if (lost.length === 0) return `Your Qdrant found all ${exact.length} best texts.`;
-  return `Your Qdrant lost ${lost.length} of the ${exact.length} best texts. The best lost one is number ${lost[0]?.rank}.`;
+  if (lost.length === 0) return `Your Qdrant found all ${exact.length} nearest chunks.`;
+  return `Your Qdrant missed ${lost.length} of the ${exact.length} nearest chunks. The best of them has rank ${lost[0]?.rank}.`;
 }
 
 /** The texts that the real database found and lost, and what its numbers stand for. */
@@ -48,18 +48,18 @@ export function LiveAnswer({ dataset, answer }: { dataset: StoredDataset; answer
       )}
       <div className="miss-lists">
         <div>
-          <h4>The best texts, by exact search in your Qdrant</h4>
-          <TextList texts={exact.map((text) => ({ ...text, kind: text.lost ? "lost" : "found" }))} />
+          <h4>Exact search in your Qdrant, top {exact.length}</h4>
+          <TextList texts={exact.map((text) => ({ ...text, kind: text.lost ? "missed" : "found" }))} />
         </div>
         {instead.length > 0 && (
           <div>
-            <h4>Your Qdrant gave these instead</h4>
+            <h4>Returned by your Qdrant instead</h4>
             <TextList texts={instead.map((text) => ({ ...text, kind: "approx-only" }))} />
           </div>
         )}
       </div>
       <p className="note">
-        This is one search: the next one can lose more or fewer texts. If your app uses filters, hybrid search or a
+        This is one search: the next one can miss more or fewer chunks. If your app uses filters, hybrid search or a
         reranker, its results differ. The number after each mark is the score that Qdrant gives.
       </p>
     </>

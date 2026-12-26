@@ -114,6 +114,9 @@ export function Workspace({
   }, [passed]);
   const [hidden, toggle] = useHidden();
   const [sync, setSync] = useState(true);
+  // The list and the map show each other's result: the one under the pointer or the focus.
+  const [listed, setListed] = useState<number | null>(null);
+  const [marked, setMarked] = useState<number | null>(null);
 
   const sample: StoredViewParams = { dim: params.dim, seed: params.seed, n_points: params.n_points };
   const mapWanted = JSON.stringify(sample);
@@ -210,6 +213,8 @@ export function Workspace({
         sync={sync}
         onSync={setSync}
         onQuery={pick}
+        highlight={listed}
+        onHover={setMarked}
         head={mapHead}
         footer={
           <Legend
@@ -279,17 +284,18 @@ export function Workspace({
 
   const chunks = () => {
     if (failed) return asked === null && failed;
-    if (result?.passages) {
+    if (result) {
       // A search that only adds the places on the map changes no text.
       return (
         <MissCost
           result={result}
           loading={searching && answer?.wanted !== wanted}
           warning={weakMatch(result, model)}
+          active={marked}
+          onPoint={setListed}
         />
       );
     }
-    if (result) return <NeighborTable result={result} />;
     if (searching) return <MissCostSkeleton rows={Math.min(params.k, 10)} />;
     return dataset.has_text && model && <TextsPlaceholder k={params.k} />;
   };

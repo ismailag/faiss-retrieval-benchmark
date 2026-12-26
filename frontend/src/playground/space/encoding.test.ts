@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PointsResponse, SearchResponse } from "../../api";
 import { scene } from "../../theme";
-import { type Toggle, describeCell, describePoint, encode, idOf, isStale, ordinal } from "./encoding";
+import { type Toggle, describeCell, describePoint, encode, idOf, isStale, ordinal, placeOf } from "./encoding";
 
 // Six 3-D points and one IVF search with k = 3. The FAISS distances are deliberately not the
 // geometric ones, so a test can tell which source a value came from.
@@ -159,6 +159,27 @@ describe("encode", () => {
     expect(e.marks.map((m) => m.category)).toEqual(["correct", "correct"]);
     expect(e.links.map((l) => l.id)).toEqual([0, 1]);
     expect(e.sphere).toBeNull();
+  });
+});
+
+describe("placeOf", () => {
+  const marks = encode("approx", POINTS, RESULT, NONE).marks;
+
+  it("finds the mark of a result, found or not", () => {
+    expect(placeOf(marks, 4)).toEqual([2, 0, 0]);
+    expect(placeOf(marks, 2)).toEqual([0, 1, 0]);
+  });
+
+  it("does not take a cell for the result with the same number", () => {
+    // Id 1 is a result and also a cell; id 0 of a search without it is only a cell.
+    expect(placeOf(marks, 1)).toEqual([1, 0, 0]);
+    expect(placeOf(marks.filter((m) => m.key !== "correct:0"), 0)).toBeNull();
+  });
+
+  it("is null for what is not drawn: no result, hidden in the legend, or without a place", () => {
+    expect(placeOf(marks, 5)).toBeNull();
+    expect(placeOf(encode("approx", POINTS, RESULT, new Set<Toggle>(["missed"])).marks, 2)).toBeNull();
+    expect(placeOf(encode("approx", { points: [] }, RESULT, NONE).marks, 2)).toBeNull();
   });
 });
 
