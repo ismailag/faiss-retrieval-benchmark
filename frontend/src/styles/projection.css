@@ -8,14 +8,6 @@
     var(--ground);
 }
 
-.space-stage[data-views="1"] .space-view {
-  aspect-ratio: auto;
-  /* Leaves room for the k timeline and the color scale under it, without scrolling. */
-  height: calc(100vh - 272px);
-  min-height: 420px;
-  max-height: 980px;
-}
-
 /* A t-SNE map's axes have no units. */
 .projection .space-ticks {
   display: none;
@@ -23,8 +15,8 @@
 
 .projection-headline {
   position: absolute;
-  top: 16px;
-  left: 20px;
+  top: 12px;
+  left: 16px;
   z-index: 2;
   max-width: 300px;
   pointer-events: none;
@@ -32,9 +24,8 @@
 
 .projection-headline h2 {
   margin: 0;
-  font-size: 21px;
-  font-weight: 400;
-  letter-spacing: 0.005em;
+  font-size: var(--text-m);
+  font-weight: 500;
 }
 
 .projection-headline .map-stats {
@@ -43,47 +34,29 @@
 
 .projection-headline .map-stat {
   pointer-events: auto;
+  cursor: help;
 }
 
 .projection-hero {
-  margin: 10px 0 0;
-  font-size: 32px;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
+  margin: 6px 0 0;
+  font: 500 24px / 1.2 var(--mono);
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 
 .projection-hero small {
   display: block;
   margin-top: 2px;
-  font-size: 11.5px;
+  font: var(--text-xs) var(--font);
   letter-spacing: 0;
   color: var(--ink-2);
-}
-
-.projection-tools {
-  position: absolute;
-  top: 12px;
-  right: 14px;
-  z-index: 2;
 }
 
 .projection-dock {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 16px 40px;
-}
-
-
-
-.projection-empty .note {
-  max-width: 64ch;
-  margin: 8px auto 16px;
-}
-
-.projection-empty .toolbar {
-  justify-content: center;
+  gap: var(--space-2) 40px;
 }
 
 /* --- the color scale ----------------------------------------------------------------------- */
@@ -309,17 +282,16 @@
 
 .inspector {
   position: absolute;
-  top: 52px;
-  right: 14px;
+  top: 12px;
+  right: 12px;
   z-index: 2;
-  width: 268px;
-  max-height: calc(100% - 68px);
+  width: 280px;
+  max-height: calc(100% - 24px);
   overflow-y: auto;
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
-  backdrop-filter: blur(6px);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
   scrollbar-width: thin;
 }
 

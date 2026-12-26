@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type MapInfo, mapNote, mapStats } from "./Legend";
+import { coordinates, gestures, type MapInfo, mapNote, mapStats } from "./Legend";
 
 const MAP: MapInfo = {
   datasetDim: 100,
@@ -82,5 +82,24 @@ describe("t-SNE map numbers", () => {
       "Searched",
       "Drawn",
     ]);
+  });
+});
+
+describe("the line next to the legend", () => {
+  it("says at once that a map is a projection, and how much it keeps", () => {
+    expect(coordinates(2, MAP)).toMatch(/^t-SNE map · keeps \d+% of the 10 nearest neighbors$/);
+    expect(coordinates(2, { ...MAP, quality: [] })).toBe("t-SNE map");
+  });
+
+  it("does not call made-up points a map", () => {
+    expect(coordinates(3)).toBe("3-D points, Euclidean distance");
+  });
+});
+
+describe("gestures", () => {
+  it("names the way to search in each dimension", () => {
+    expect(gestures(2, true)).toContain("click anywhere to search");
+    expect(gestures(3, true)).toContain("click a dot to search from its spot");
+    expect(gestures(3, false)).toContain("click a point to search from it");
   });
 });

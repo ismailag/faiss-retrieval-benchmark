@@ -8,18 +8,13 @@ const OWN: StoredDataset = { ...DOCS, question_model: { name: "my-model", host: 
 const OTHER_MODEL: StoredDataset = { ...DOCS, dim: 384, question_model: null };
 const NO_TEXT: StoredDataset = { ...DOCS, name: "glove", has_text: false, question_model: null };
 
-const box = (state: AskState, dataset = DOCS, more: { warning?: string; error?: string } = {}) =>
+const box = (state: AskState, dataset = DOCS, more: { error?: string } = {}) =>
   renderToStaticMarkup(<AskBox dataset={dataset} state={state} onAsk={() => {}} onChangeModel={() => {}} {...more} />);
 
 describe("AskBox", () => {
   it("cannot send an empty question", () => {
     expect(box("idle")).toMatch(/<button[^>]* disabled/);
     expect(box("idle")).not.toMatch(/<input[^>]* disabled/);
-  });
-
-  it("warns when no text is close to an answered question, and only then", () => {
-    expect(box("answered", DOCS, { warning: "No text is close." })).toContain("No text is close.");
-    expect(box("searching", DOCS, { warning: "No text is close." })).not.toContain("No text is close.");
   });
 
   it("says why there is no answer", () => {
@@ -52,6 +47,11 @@ describe("AskBox with the user's own model", () => {
     expect(textOf(box("searching", OWN))).toContain("Your question went to llm.example:8443");
   });
 
+  it("says that a question goes there more than once", () => {
+    expect(textOf(box("idle", OWN))).toContain("again when you change a setting, and when the map is ready");
+    expect(textOf(box("idle"))).not.toContain("again when");
+  });
+
   it("never says that nothing leaves this computer", () => {
     for (const state of ["idle", "searching", "answered"] as const) {
       expect(box(state, OWN)).not.toContain("Nothing leaves");
@@ -62,12 +62,13 @@ describe("AskBox with the user's own model", () => {
 });
 
 describe("AskBox on a dataset that takes no questions", () => {
-  it("stays on screen, but the field and the Ask button are off", () => {
+  it("stays on screen, but the field and the Search button are off", () => {
     const html = box("idle", OTHER_MODEL);
-    expect(textOf(html)).toContain("Ask your data a question");
+    expect(textOf(html)).toContain("Search docs");
     expect(html).toMatch(/<input[^>]* disabled/);
     expect(html).toMatch(/<button type="submit"[^>]* disabled/);
-    expect(html).not.toContain("press Enter");
+    expect(html).not.toContain("Type a question");
+    expect(box("idle")).toContain("Type a question");
   });
 
   it("tells a missing model from a missing text", () => {

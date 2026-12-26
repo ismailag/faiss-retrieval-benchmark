@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Waiting } from "../../waiting";
 import { TITLES } from "./encoding";
 
@@ -9,15 +10,18 @@ import { TITLES } from "./encoding";
 export function SpaceSkeleton({
   message,
   titles = [TITLES.exact, TITLES.approx],
+  head,
 }: {
   message: string;
   /** One view per title, side by side. */
   titles?: readonly string[];
+  /** In the toolbar, as in the view that comes. */
+  head?: ReactNode;
 }) {
   return (
     <section className="space space-skeleton" aria-label="Vector space" aria-busy="true">
       <header className="space-head">
-        <h2>Vector space</h2>
+        {head}
         <span className="skeleton-bar" aria-hidden="true" />
       </header>
       <div className="space-stage" data-views={titles.length}>

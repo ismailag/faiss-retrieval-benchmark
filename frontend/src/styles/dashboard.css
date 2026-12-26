@@ -43,26 +43,8 @@ dl.setup dd {
   color: var(--ink-2);
 }
 
-@media (max-width: 1200px) {
-  .controls {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .tab .tag,
-  .brand small {
-    display: none;
-  }
-}
-
 @media (max-width: 1000px) {
-  .dashboard,
-  .work,
-  .space-stage,
-  .controls,
-  .controls fieldset.controls-dataset {
+  .dashboard {
     grid-template-columns: 1fr;
-  }
-  .space-view + .space-view {
-    border-left: none;
-    border-top: 1px solid var(--line);
   }
 }

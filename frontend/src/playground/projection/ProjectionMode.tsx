@@ -1,4 +1,5 @@
-import { type RefObject, Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { type ReactNode, type RefObject, Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { About } from "../../About";
 import { type StoredPointsResponse, type StoredViewParams, api } from "../../api";
 import { useRequest } from "../../useRequest";
 import { Waiting } from "../../waiting";
@@ -71,6 +72,7 @@ export function ProjectionMode({
   settings,
   onSettings,
   camera,
+  head,
 }: {
   /** The stored dataset's name. */
   dataset: string;
@@ -85,6 +87,8 @@ export function ProjectionMode({
   settings: ProjectionSettings;
   onSettings: (settings: ProjectionSettings) => void;
   camera: RefObject<KeptCamera | null>;
+  /** In the toolbar, before the tools of the view. */
+  head?: ReactNode;
 }) {
   // Only once the map is here: the server fits a map once per request that finds none.
   const measured = useRequest(
@@ -139,7 +143,7 @@ export function ProjectionMode({
     setPlaying(!playing);
   };
 
-  if (!map) return <SpaceSkeleton message={loading} titles={[TITLE]} />;
+  if (!map) return <SpaceSkeleton head={head} message={loading} titles={[TITLE]} />;
   const dim = view.dim === 3 ? 3 : 2;
   const describe = (row: number) => {
     const share = raw?.[row];
@@ -151,7 +155,7 @@ export function ProjectionMode({
   return (
     <>
       {measured.error && <div className="banner">The map could not be measured: {measured.error}</div>}
-      <Suspense fallback={<SpaceSkeleton message="Loading the projection view…" titles={[TITLE]} />}>
+      <Suspense fallback={<SpaceSkeleton head={head} message="Loading the projection view…" titles={[TITLE]} />}>
         <ProjectionSpace
           key={`${dataset}:${dim}`}
           dim={dim}
@@ -162,6 +166,7 @@ export function ProjectionMode({
           describe={describe}
           selection={selection}
           onSelect={select}
+          head={head}
           inspector={
             row !== null &&
             raw && (
@@ -225,16 +230,18 @@ export function ProjectionMode({
                   onSmooth={(smoothed) => onSettings({ ...settings, smoothed })}
                 />
               </div>
-              <p className="legend-note">
-                A dot's color is the share of its {k} nearest neighbors in {map.dataset_dim}-D (cosine) that are also
-                among its {k} nearest dots on the t-SNE map. Both searches are exact, over the same{" "}
-                {count(map.points.length)} sampled vectors of {count(map.n_stored)}, and leave out the vector
-                itself. In a denser sample the neighbors would be others.
-              </p>
-              <p className="space-hint">
-                {dim === 3 ? "Drag to rotate · scroll to zoom · right-drag to pan" : "Drag to pan · scroll to zoom"} ·
-                click a dot to inspect it · Escape clears it · R resets the view
-              </p>
+              <About title={`Recall over ${count(map.points.length)} of ${count(map.n_stored)} vectors`}>
+                <p>
+                  A dot's color is the share of its {k} nearest neighbors in {map.dataset_dim}-D (cosine) that are also
+                  among its {k} nearest dots on the t-SNE map. Both searches are exact, over the same{" "}
+                  {count(map.points.length)} sampled vectors of {count(map.n_stored)}, and leave out the vector
+                  itself. In a denser sample the neighbors would be others.
+                </p>
+                <p>
+                  {dim === 3 ? "Drag to rotate · scroll to zoom · right-drag to pan" : "Drag to pan · scroll to zoom"} ·
+                  click a dot to inspect it · Escape clears it · R resets the view
+                </p>
+              </About>
             </>
           }
         />

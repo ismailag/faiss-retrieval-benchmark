@@ -113,6 +113,13 @@ describe("MissCost", () => {
     expect(text(panel(RESULT))).toContain("3 found 0.73 no text in the source");
   });
 
+  it("warns next to the texts when none is close to the question, and only then", () => {
+    const warned = (warning?: string) =>
+      renderToStaticMarkup(<MissCost result={RESULT} loading={false} warning={warning} />);
+    expect(warned("No text is close.")).toContain("No text is close.");
+    expect(warned()).not.toContain("hint-warning");
+  });
+
   it("is hidden for a dataset without text", () => {
     expect(panel({ ...RESULT, passages: null })).toBe("");
   });
@@ -123,20 +130,17 @@ describe("MissCost", () => {
   });
 });
 
-describe("the place of the texts without a question", () => {
-  const place = (spotted: boolean) => textOf(renderToStaticMarkup(<TextsPlaceholder k={10} spotted={spotted} />));
-
-  it("says what comes here, or where the texts of a spot are", () => {
-    expect(place(false)).toContain("Your best texts come here after you ask, up to 10");
-    expect(place(true)).toContain("The last search was from a spot on the map. Its texts are under the map.");
-    expect(place(true)).not.toContain("after you ask");
+describe("the place of the chunks before the first search", () => {
+  it("says what comes here", () => {
+    const place = textOf(renderToStaticMarkup(<TextsPlaceholder k={10} />));
+    expect(place).toContain("Your best texts come here after you search, up to 10");
   });
 });
 
 describe("the texts while a search runs", () => {
   it("keeps their place before the first answer", () => {
     const html = renderToStaticMarkup(<MissCostSkeleton rows={10} />);
-    expect(textOf(html)).toContain("Texts");
+    expect(textOf(html)).toContain("Retrieved chunks");
     expect(html.match(/class="skeleton-line"/g)).toHaveLength(10);
   });
 

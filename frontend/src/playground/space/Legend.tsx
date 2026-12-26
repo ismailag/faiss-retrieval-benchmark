@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
+import { About } from "../../About";
 import type { SearchResponse } from "../../api";
 import { scene } from "../../theme";
 import { type Toggle, ordinal } from "./encoding";
 
 /**
  * The legend both views share. Its icons are the shapes the views draw, and each result class
- * can be hidden in both views. Under it, one line says what the coordinates and the search
- * region mean.
+ * can be hidden in both views. Next to them, one line says what the coordinates are; it opens what
+ * they and the search region mean.
  */
 
 function Icon({ children }: { children: ReactNode }) {
@@ -180,6 +181,22 @@ export function mapNote(map: MapInfo): string {
   );
 }
 
+/** What the coordinates are, in one line: a map says at once how much of the neighborhoods it keeps. */
+export function coordinates(dim: 2 | 3, map?: MapInfo): string {
+  if (!map) return `${dim}-D points, Euclidean distance`;
+  const kept = map.quality.find((q) => q.k === 10)?.recall;
+  return kept === undefined ? "t-SNE map" : `t-SNE map · keeps ${Math.round(kept * 100)}% of the 10 nearest neighbors`;
+}
+
+/** How the mouse moves the view and the query. */
+export function gestures(dim: 2 | 3, onMap: boolean): string {
+  if (dim === 2) {
+    return "Drag to pan · scroll to zoom · drag the query to move it · click anywhere to search from that spot";
+  }
+  const dot = onMap ? "click a dot to search from its spot" : "click a point to search from it";
+  return `Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and down) · ${dot}`;
+}
+
 export function Legend({ dim, result, approx, hidden, onToggle, method, map }: LegendProps) {
   const region = dim === 3 ? "sphere" : "circle";
   const radius = result?.exact.scores[result.exact.scores.length - 1];
@@ -224,32 +241,35 @@ export function Legend({ dim, result, approx, hidden, onToggle, method, map }: L
           </li>
         ))}
       </ul>
-      {map ? (
-        <>
-          <dl className="map-stats" aria-label="How well the map keeps neighborhoods">
-            {mapStats(
-              map,
-              result && result.map_recall !== null ? { k: result.k, mapRecall: result.map_recall } : undefined,
-            ).map((stat) => (
-              <div key={stat.label} className="map-stat" title={stat.hint}>
-                <dt>{stat.label}</dt>
-                <dd>{stat.value}</dd>
-              </div>
-            ))}
-          </dl>
-          <p className="legend-note">
-            {mapNote(map)} {method}
+      <About title={coordinates(dim, map)}>
+        {map ? (
+          <>
+            <dl className="map-stats" aria-label="How well the map keeps neighborhoods">
+              {mapStats(
+                map,
+                result && result.map_recall !== null ? { k: result.k, mapRecall: result.map_recall } : undefined,
+              ).map((stat) => (
+                <div key={stat.label} className="map-stat">
+                  <dt>{stat.label}</dt>
+                  <dd>{stat.value}</dd>
+                  <dd className="note">{stat.hint}</dd>
+                </div>
+              ))}
+            </dl>
+            <p>
+              {mapNote(map)} {method}
+            </p>
+          </>
+        ) : (
+          <p>
+            The coordinates are the {dim}-D vectors themselves, not a projection; distances are Euclidean. The {region}{" "}
+            reaches the {result ? ordinal(result.k) : "k-th"} true neighbor
+            {radius !== undefined && ` (distance ${radius.toFixed(4)})`}, the same in both views: every true neighbor,
+            correct or missed, lies within it; an approximate-only result lies on or outside it. {method}
           </p>
-        </>
-      ) : (
-        <p className="legend-note">
-          The coordinates are the {dim}-D vectors themselves, not a projection; distances are Euclidean.
-          The {region} reaches the {result ? ordinal(result.k) : "k-th"} true neighbor
-          {radius !== undefined && ` (distance ${radius.toFixed(4)})`}, the same in both views: every
-          true neighbor, correct or missed, lies within it; an approximate-only result lies on or
-          outside it. {method}
-        </p>
-      )}
+        )}
+        <p>{gestures(dim, map !== undefined)}</p>
+      </About>
     </div>
   );
 }

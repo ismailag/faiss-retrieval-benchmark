@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useRef, useState } from "react";
 import { type ConfigResponse, type DatasetParams, type SearchRequest, api } from "../api";
-import { Controls } from "../playground/Controls";
+import { Controls, DimensionChoice } from "../playground/Controls";
 import { MetricsBar, NeighborTable } from "../playground/Results";
 import { type Dimension, type Params, paramsFrom } from "../playground/params";
 import { approxLabel, approxRequest, loadingMessage, method } from "../playground/query";
@@ -9,6 +9,8 @@ import { SpaceSkeleton } from "../playground/space/SpaceSkeleton";
 import type { KeptCamera } from "../playground/space/stage";
 import { useHidden } from "../playground/useHidden";
 import { useRequest } from "../useRequest";
+import { Skeleton } from "../waiting";
+import { Frame, ViewTabs } from "../workspace/Frame";
 
 // three.js loads with the vector space, the first time a page draws it.
 const VectorSpace = lazy(() => import("../playground/space/VectorSpace"));
@@ -53,47 +55,84 @@ export function Points({ config }: { config: ConfigResponse }) {
   );
 
   const error = points.error ?? search.error;
-  return (
-    <div className="stack">
-      {error && <div className="banner">Request failed: {error}</div>}
-      {!shown && !error && <SpaceSkeleton message={loadingMessage(undefined)} />}
-      {shown && (
-        <Suspense fallback={<SpaceSkeleton message="Loading the vector space…" />}>
-          <VectorSpace
-            key={params.dim}
+  const [view, setView] = useState<"space" | "numbers">("space");
+  const tabs = (
+    <ViewTabs
+      views={[
+        { view: "space", name: "Vector space" },
+        { view: "numbers", name: "Query details" },
+      ]}
+      view={view}
+      onView={setView}
+    />
+  );
+  const head = (
+    <>
+      {tabs}
+      <DimensionChoice dimensions={config.dimensions} params={params} onChange={setParams} />
+    </>
+  );
+  const vectorSpace = shown ? (
+    <Suspense fallback={<SpaceSkeleton head={head} message="Loading the vector space…" />}>
+      <VectorSpace
+        key={params.dim}
+        dim={params.dim}
+        points={shown}
+        map={points.dataKey ?? ""}
+        camera={camera}
+        metric="l2"
+        result={result}
+        pending={search.dataKey !== searchKey}
+        query={query}
+        approx={approxLabel(params)}
+        hidden={hidden}
+        sync={sync}
+        onSync={setSync}
+        onQuery={pick}
+        head={head}
+        footer={
+          <Legend
             dim={params.dim}
-            points={shown}
-            map={points.dataKey ?? ""}
-            camera={camera}
-            metric="l2"
             result={result}
-            pending={search.dataKey !== searchKey}
-            query={query}
-            approx={approxLabel(params)}
+            approx={params.approx}
             hidden={hidden}
-            sync={sync}
-            onSync={setSync}
-            onQuery={pick}
-            footer={
-              <Legend
-                dim={params.dim}
-                result={result}
-                approx={params.approx}
-                hidden={hidden}
-                onToggle={toggle}
-                method={method(params)}
-              />
-            }
+            onToggle={toggle}
+            method={method(params)}
           />
-        </Suspense>
-      )}
-      <Controls params={params} config={config} onChange={setParams} />
-      {result && (
+        }
+      />
+    </Suspense>
+  ) : (
+    !error && <SpaceSkeleton head={head} message={loadingMessage(undefined)} />
+  );
+  return (
+    <Frame
+      title="Made-up points"
+      about={`${params.n_points.toLocaleString("en-US")} points · ${params.dim} dimensions`}
+      search={<p className="note">To search, click a point or drag the query.</p>}
+      stage={
         <>
-          <MetricsBar result={result} loading={search.loading || points.loading} />
-          <NeighborTable result={result} />
+          {error && <div className="banner">Request failed: {error}</div>}
+          {view === "space" && vectorSpace}
+          {view === "numbers" && (
+            <>
+              <header className="space-head">{tabs}</header>
+              <div className="view-body">
+                {result ? (
+                  <>
+                    <MetricsBar result={result} loading={search.loading || points.loading} />
+                    <NeighborTable result={result} />
+                  </>
+                ) : (
+                  !error && <Skeleton rows={4} message="Searching…" />
+                )}
+              </div>
+            </>
+          )}
         </>
-      )}
-    </div>
+      }
+      settings={<Controls params={params} config={config} onChange={setParams} />}
+      results={result && <NeighborTable result={result} />}
+    />
   );
 }

@@ -67,17 +67,17 @@ export function TextList({ texts }: { texts: readonly ListedText[] }) {
   );
 }
 
-const TITLE = "Texts";
+const TITLE = "Retrieved chunks";
 
-/** The place of the texts while there is no question: before the first one, or after a click on the map. */
-export function TextsPlaceholder({ k, spotted }: { k: number; spotted: boolean }) {
+/** The place of the chunks before the first search. */
+export function TextsPlaceholder({ k }: { k: number }) {
   return (
-    <section className="card miss-cost" aria-label={TITLE}>
-      <h3>{TITLE}</h3>
+    <section className="miss-cost" aria-label={TITLE}>
+      <header className="side-head">
+        <h2>{TITLE}</h2>
+      </header>
       <p className="note">
-        {spotted
-          ? "The last search was from a spot on the map. Its texts are under the map."
-          : `Your best texts come here after you ask, up to ${k}. The ones that a fast search loses are marked.`}
+        {`Your best texts come here after you search, up to ${k}. The ones that a fast search loses are marked.`}
       </p>
     </section>
   );
@@ -86,8 +86,10 @@ export function TextsPlaceholder({ k, spotted }: { k: number; spotted: boolean }
 /** The place of the texts while they are searched. The question box says what happens. */
 export function MissCostSkeleton({ rows }: { rows: number }) {
   return (
-    <section className="card miss-cost" aria-label={TITLE}>
-      <h3>{TITLE}</h3>
+    <section className="miss-cost" aria-label={TITLE}>
+      <header className="side-head">
+        <h2>{TITLE}</h2>
+      </header>
       <Skeleton rows={rows} />
     </section>
   );
@@ -100,9 +102,12 @@ export function MissCostSkeleton({ rows }: { rows: number }) {
 export function MissCost({
   result,
   loading,
+  warning,
 }: {
   result: SearchResponse;
   loading: boolean;
+  /** Set when the texts may hold no answer to this question. */
+  warning?: string;
 }) {
   if (result.passages === null) return null;
   const texts = new Map(result.passages.map((p) => [p.row, p.text]));
@@ -120,14 +125,17 @@ export function MissCost({
   const instead = listed(result.approx, () => "approx-only").filter((_, i) => incorrect.has(result.approx.ids[i] ?? -1));
 
   return (
-    <section className="card miss-cost" aria-busy={loading}>
-      <h3>{TITLE}</h3>
+    <section className="miss-cost" aria-busy={loading}>
+      <header className="side-head">
+        <h2>{TITLE}</h2>
+      </header>
       {loading && (
         <p className="note">
           <Waiting late>Searching again. These texts are from the search before.</Waiting>
         </p>
       )}
       <p className="miss-sentence">{missSentence(result)}</p>
+      {warning && <p className="hint-warning">{warning}</p>}
       <div className="miss-lists">
         <div>
           <h4>The best texts, by exact search</h4>

@@ -33,6 +33,8 @@ export interface VectorSpaceProps {
   sync: boolean;
   onSync: (sync: boolean) => void;
   onQuery: (query: number[]) => void;
+  /** In the toolbar, before the tools of the views. */
+  head?: ReactNode;
   /** Drawn under the views: the legend. */
   footer?: ReactNode;
   /** Set while a new map of the same dataset or a slow search loads: what is drawn dims under
@@ -60,6 +62,7 @@ export default function VectorSpace({
   sync,
   onSync,
   onQuery,
+  head,
   footer,
   waiting,
 }: VectorSpaceProps) {
@@ -113,18 +116,21 @@ export default function VectorSpace({
 
   if (failure) {
     return (
-      <div className="banner">
-        {failure === "webgl"
-          ? "The vector space needs WebGL, which this browser does not provide. The question, the texts and the numbers still work."
-          : "The vector space stopped: the browser lost its GPU context. Reload the page to draw it again."}
-      </div>
+      <section className="space" aria-label="Vector space">
+        <header className="space-head">{head}</header>
+        <div className="banner">
+          {failure === "webgl"
+            ? "The vector space needs WebGL, which this browser does not provide. The search, the chunks and the numbers still work."
+            : "The vector space stopped: the browser lost its GPU context. Reload the page to draw it again."}
+        </div>
+      </section>
     );
   }
 
   return (
     <section className="space" aria-label="Vector space">
       <header className="space-head">
-        <h2>Vector space</h2>
+        {head}
         <div className="space-tools">
           <button
             type="button"
@@ -199,18 +205,7 @@ export default function VectorSpace({
           </div>
         ))}
       </div>
-      <footer className="space-foot">
-        {footer}
-        <p className="space-hint">
-          {metric === "cosine"
-            ? dim === 3
-              ? "Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and down) · click a dot to search from its spot"
-              : "Drag to pan · scroll to zoom · drag the query to move it · click anywhere to search from that spot"
-            : dim === 3
-              ? "Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and down) · click a point to search from it"
-              : "Drag to pan · scroll to zoom · drag the query to move it · click anywhere to search from there"}
-        </p>
-      </footer>
+      {footer && <footer className="space-foot">{footer}</footer>}
     </section>
   );
 }

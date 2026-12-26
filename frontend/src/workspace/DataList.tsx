@@ -58,13 +58,13 @@ export function DataList({ datasets, onRemoved }: { datasets: readonly StoredDat
     </a>
   );
   return (
-    <div className="stack narrow">
+    <div className="sheet">
       <header className="page-head">
         <h1>Your data</h1>
         {datasets.length > 0 && connect}
       </header>
       {datasets.length === 0 ? (
-        <section className="card empty">
+        <section className="empty">
           <h2>No data yet</h2>
           <p className="note">
             Copy the vectors of your Qdrant collection or S3 Vectors index to this computer. Then ask questions, see

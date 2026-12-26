@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { StoredDataset } from "../api";
 import { CONFIG, DOCS, textOf } from "../playground/fixtures";
 import { type ApproxIndex, storedParams } from "../playground/params";
-import { MapSettings, SearchSettings } from "./SearchSettings";
+import { SearchSettings } from "./SearchSettings";
 
 const props = (dataset: StoredDataset, approx: ApproxIndex = "hnsw") => ({
   dataset,
@@ -13,7 +13,6 @@ const props = (dataset: StoredDataset, approx: ApproxIndex = "hnsw") => ({
 });
 const search = (dataset: StoredDataset, approx?: ApproxIndex, searching = false) =>
   renderToStaticMarkup(<SearchSettings {...props(dataset, approx)} searching={searching} />);
-const map = (dataset: StoredDataset) => renderToStaticMarkup(<MapSettings {...props(dataset)} />);
 
 describe("SearchSettings", () => {
   it("holds back the build settings until the button is pressed", () => {
@@ -46,6 +45,12 @@ describe("SearchSettings", () => {
     expect(atOnce).not.toContain("Rebuild the index");
   });
 
+  it("offers the choice of the index before its settings, outside the fold", () => {
+    const atOnce = textOf(search(DOCS).split("<details")[0] ?? "");
+    expect(atOnce.indexOf("HNSW")).toBeGreaterThan(-1);
+    expect(atOnce.indexOf("IVF")).toBeLessThan(atOnce.indexOf("Top-K"));
+  });
+
   it("names the index in use without opening the fold", () => {
     const summary = (approx: ApproxIndex) => textOf(/<summary>.*?<\/summary>/.exec(search(DOCS, approx))?.[0] ?? "");
     const { m, ef_construction, nlist } = props(DOCS).params;
@@ -61,14 +66,12 @@ describe("SearchSettings", () => {
   });
 });
 
-describe("MapSettings", () => {
+describe("the sample that the map draws", () => {
   it("offers at most one dot for each searched vector", () => {
-    expect(map(DOCS)).toMatch(/id="n_points"[^>]*max="4800"/);
+    expect(search(DOCS)).toMatch(/id="n_points"[^>]*max="4800"/);
   });
 
   it("has no choice of dots when the map draws them all anyway", () => {
-    const tiny = map({ ...DOCS, n_vectors: 90, n_searched: 90 });
-    expect(tiny).not.toContain('id="n_points"');
-    expect(tiny).toContain("3-D");
+    expect(search({ ...DOCS, n_vectors: 90, n_searched: 90 })).not.toContain('id="n_points"');
   });
 });

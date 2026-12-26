@@ -10,12 +10,12 @@ const controls = (approx: ApproxIndex) =>
   );
 
 describe("settings of the made-up points", () => {
-  it("offer the point generator, both indexes and both dimensions", () => {
+  it("offer the point generator and both indexes", () => {
     const html = controls("hnsw");
     for (const id of ["n_points", "n_clusters", "spread", "seed", "k", "ef_search", "m", "ef_construction"]) {
       expect(html).toContain(`id="${id}"`);
     }
-    for (const word of ["HNSW", "IVF", "2-D", "3-D"]) expect(textOf(html)).toContain(word);
+    for (const word of ["HNSW", "IVF"]) expect(textOf(html)).toContain(word);
   });
 
   it("have no rebuild button: the index is built again for every search", () => {

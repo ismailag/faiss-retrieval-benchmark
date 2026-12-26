@@ -1,57 +1,53 @@
 /* --- vector space ---------------------------------------------------------------------- */
 
+/* It fills the place it is in: the stage takes what its toolbar and its legend leave. */
 .space {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  overflow: hidden;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .space-head {
+  flex: none;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 18px;
+  gap: var(--space-4);
+  height: 40px;
+  padding: 0 var(--space-4);
   border-bottom: 1px solid var(--line);
-}
-
-.space-head h2 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 400;
-  letter-spacing: 0.005em;
 }
 
 .space-tools {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  margin-left: auto;
 }
 
 .space-tools button {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  height: var(--control);
+  padding: 0 8px;
   border: none;
+  border-radius: var(--radius-small);
   background: none;
   color: var(--ink-2);
-  padding: 5px 10px;
-  border-radius: var(--radius-small);
-  font-size: 12.5px;
+  font: var(--text-s) var(--font);
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .space-tools button:hover:not(:disabled) {
+  background: var(--hover);
   color: var(--ink);
-  background: var(--surface-2);
 }
 
 .space-tools-gap {
   width: 1px;
-  height: 18px;
+  height: 16px;
   margin: 0 6px;
   background: var(--line);
 }
@@ -83,8 +79,11 @@
   --accent: var(--scene-accent);
   --ground: color-mix(in srgb, var(--scene-surface) 55%, var(--scene-page));
   position: relative;
+  flex: 1;
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 0;
   color: var(--ink);
   background:
     radial-gradient(70% 60% at 25% 45%, rgba(100, 139, 255, 0.06), transparent 70%),
@@ -106,9 +105,8 @@
 .space-view {
   position: relative;
   z-index: 1;
-  aspect-ratio: 1 / 0.74;
-  min-height: 360px;
-  max-height: 68vh;
+  min-width: 0;
+  min-height: 0;
   cursor: grab;
   outline: none;
   user-select: none;
@@ -129,9 +127,9 @@
 
 .space-view-head {
   position: absolute;
-  top: 16px;
-  left: 20px;
-  right: 20px;
+  top: 12px;
+  left: 16px;
+  right: 16px;
   display: flex;
   justify-content: space-between;
   align-items: baseline;
@@ -141,9 +139,8 @@
 
 .space-view-head h3 {
   margin: 0;
-  font-size: 21px;
-  font-weight: 400;
-  letter-spacing: 0.005em;
+  font-size: var(--text-m);
+  font-weight: 500;
 }
 
 .space-index {
@@ -153,7 +150,7 @@
 }
 
 .space-index span {
-  font-size: 14px;
+  font-size: var(--text-s);
   color: var(--ink-2);
 }
 
@@ -186,7 +183,6 @@
   color: var(--ink);
   font: 11px/1.5 var(--mono);
   padding: 6px 9px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
 
 .space-axes {
@@ -218,24 +214,26 @@
 }
 
 .space-foot {
+  flex: none;
+  padding: 6px var(--space-4);
   border-top: 1px solid var(--line);
-  padding: 12px 18px 10px;
-}
-
-.space-hint {
-  margin: 8px 0 0;
-  color: var(--ink-3);
-  font-size: 11px;
 }
 
 /* --- legend ----------------------------------------------------------------------------- */
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
 
 .legend-items {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 6px;
-  margin: 0;
+  gap: 0 2px;
+  min-width: 0;
+  margin: 0 0 0 -6px;
   padding: 0;
   list-style: none;
 }
@@ -243,13 +241,15 @@
 .legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 4px 9px 4px 6px;
+  gap: 5px;
+  height: 24px;
+  padding: 0 7px 0 5px;
   border: 1px solid transparent;
   border-radius: var(--radius-small);
   background: none;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--text-s);
+  white-space: nowrap;
 }
 
 button.legend-item {
@@ -257,8 +257,8 @@ button.legend-item {
 }
 
 button.legend-item:hover {
+  background: var(--hover);
   color: var(--ink);
-  border-color: var(--line);
 }
 
 button.legend-item[aria-pressed="false"] {
@@ -283,46 +283,37 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   color: var(--ink-3);
 }
 
-.legend-note {
-  margin: 8px 0 0;
-  max-width: 120ch;
-  color: var(--ink-2);
-  font-size: 11.5px;
-  line-height: 1.55;
-}
-
-/* A stored dataset's map: its numbers, label over value, each with its meaning as a hint. */
+/* The numbers of a map: a name over a value, and what it means under both or as a hint. */
 .map-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 28px;
+  gap: var(--space-2) 28px;
   margin: 10px 0 0;
 }
 
-.map-stat {
-  cursor: help;
+.about-body .map-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-5);
+  margin: 0 0 var(--space-3);
 }
 
 .map-stat dt {
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   color: var(--ink-3);
+  font-size: var(--text-xs);
 }
 
 .map-stat dd {
-  margin: 2px 0 0;
-  font: 13px var(--mono);
-  font-variant-numeric: tabular-nums;
+  margin: 1px 0 0;
   color: var(--ink);
+  font: var(--text-m) var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.map-stat dd.note {
+  color: var(--ink-2);
+  font: var(--text-xs) / 1.45 var(--font);
 }
-
 
 /* --- loading ---------------------------------------------------------------------------- */
 
@@ -343,6 +334,7 @@ button.legend-item[aria-pressed="false"] .legend-icon {
 }
 
 .skeleton-bar {
+  margin-left: auto;
   width: 180px;
   height: 10px;
   border-radius: 999px;
@@ -362,7 +354,7 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   gap: 8px;
   padding: 6px 14px;
   border: 1px solid var(--line-strong);
-  border-radius: 18px;
+  border-radius: var(--radius);
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   color: var(--ink-2);
   font-size: 12.5px;
@@ -410,5 +402,32 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   }
   50% {
     opacity: 1;
+  }
+}
+
+/* Two views need some width each; under that, they stand on top of each other. */
+@media (max-width: 1000px) {
+  .space-stage:not([data-views="1"]) {
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .space-view + .space-view {
+    border-top: 1px solid var(--line);
+    border-left: none;
+  }
+
+  .space-head {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 40px;
+  }
+
+  .view-tabs {
+    min-height: 40px;
+  }
+
+  .legend {
+    flex-wrap: wrap;
   }
 }

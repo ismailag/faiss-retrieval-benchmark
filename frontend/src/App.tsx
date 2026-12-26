@@ -22,9 +22,9 @@ export function App() {
   const datasets = useRequest(`datasets:${jobs.ended}:${removed}`, () => api.datasets(), 0);
 
   const opening = (
-    <section className="card">
+    <div className="sheet">
       <Skeleton rows={6} message="Opening the page…" />
-    </section>
+    </div>
   );
   const page = () => {
     // The banner above says what went wrong.
@@ -45,18 +45,18 @@ export function App() {
     }
     if (datasets.loading) return opening;
     return (
-      <p>
-        There is no dataset {route.dataset} on this computer. <a href={hashOf(HOME)}>Show your data</a>
-      </p>
+      <div className="sheet">
+        <p>
+          There is no dataset {route.dataset} on this computer. <a href={hashOf(HOME)}>Show your data</a>
+        </p>
+      </div>
     );
   };
 
   return (
     <>
       <header className="topbar">
-        <div className="brand">
-          vecbench<small>test vector search on your own data</small>
-        </div>
+        <span className="brand">vecbench</span>
         <nav className="tabs" aria-label="Pages">
           <a className="tab" href={hashOf(HOME)} aria-current={route.page === "learn" ? undefined : "page"}>
             Your data
@@ -70,7 +70,7 @@ export function App() {
           </a>
         </nav>
         {(route.page === "learn" || !health.data) && (
-          <span className="status-pill">
+          <span className="topbar-status">
             {health.data
               ? `FAISS ${health.data.faiss_version} · ${health.data.omp_threads} thread per request`
               : "API: connecting…"}

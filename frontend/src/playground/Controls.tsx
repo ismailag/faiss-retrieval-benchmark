@@ -218,51 +218,49 @@ export function Controls({
   const minPointsPerCell = config.min_points_per_cell;
   const shared = { params, limits: config.limits, minPointsPerCell, onChange };
   return (
-    <section className="controls card" aria-label="Settings of the points and the search">
-      <fieldset className="controls-index">
-        <legend>Approximate index</legend>
+    <section className="settings" aria-label="Settings of the points and the search">
+      <header className="side-head">
+        <h2>Retrieval</h2>
         <IndexChoice params={params} onChange={onChange} />
-        <span className="controls-label">Dimensions</span>
-        <DimensionChoice dimensions={config.dimensions} params={params} onChange={onChange} />
-      </fieldset>
-      <fieldset className="controls-dataset">
-        <legend>Points</legend>
-        <Slider name="n_points" label="Points" step={100} {...shared} />
-        <Slider name="n_clusters" label="Clusters" {...shared} />
-        <Slider name="spread" label="Cluster spread" step={0.01} {...shared} />
-        <SeedInput label="Seed" params={params} onChange={onChange} />
-      </fieldset>
-      <fieldset>
-        <legend>Search</legend>
-        <Slider name="k" label="Top-K" {...shared} />
-        {ivf ? (
-          <Slider name="nprobe" label="nprobe (cells scanned)" max={params.nlist} {...shared} />
-        ) : (
-          <Slider name="ef_search" label="efSearch" min={params.k} {...shared} />
-        )}
-      </fieldset>
+      </header>
+      <Slider name="k" label="Top-K" {...shared} />
       {ivf ? (
-        <fieldset>
-          <legend>IVF cells · retrained per change</legend>
-          <Slider
-            name="nlist"
-            label="nlist (cells)"
-            max={Math.floor(params.n_points / minPointsPerCell)}
-            {...shared}
-          />
-        </fieldset>
+        <>
+          <Slider name="nprobe" label="nprobe (cells scanned)" max={params.nlist} {...shared} />
+          <Slider name="nlist" label="nlist (cells)" max={Math.floor(params.n_points / minPointsPerCell)} {...shared} />
+        </>
       ) : (
-        <fieldset>
-          <legend>HNSW graph · rebuilt per change</legend>
+        <>
+          <Slider name="ef_search" label="efSearch" min={params.k} {...shared} />
           <Slider name="m" label="M (links per node)" {...shared} />
           <Slider name="ef_construction" label="efConstruction" {...shared} />
-        </fieldset>
+        </>
       )}
-      <p className="note controls-note">
-        {ivf
-          ? ivfHint(minPointsPerCell, "points")
-          : "In two and three dimensions HNSW misses only with a weak graph: raise M or efConstruction and the misses vanish. The same settings miss more often in 3-D than in 2-D, and far more often at 100 dimensions; see Benchmarks."}
-      </p>
+      <details className="more">
+        <summary>
+          Points
+          <span className="note">
+            {params.n_points.toLocaleString("en-US")} in {params.n_clusters} clusters
+          </span>
+        </summary>
+        <div className="more-body">
+          <Slider name="n_points" label="Points" step={100} {...shared} />
+          <Slider name="n_clusters" label="Clusters" {...shared} />
+          <Slider name="spread" label="Cluster spread" step={0.01} {...shared} />
+          <SeedInput label="Seed" params={params} onChange={onChange} />
+        </div>
+      </details>
+      <details className="more">
+        <summary>
+          Why does it miss?
+          <span className="note">{ivf ? "Cells, retrained per change" : "Graph, rebuilt per change"}</span>
+        </summary>
+        <p className="note more-body">
+          {ivf
+            ? ivfHint(minPointsPerCell, "points")
+            : "In two and three dimensions HNSW misses only with a weak graph: raise M or efConstruction and the misses vanish. The same settings miss more often in 3-D than in 2-D, and far more often at 100 dimensions; see Benchmarks."}
+        </p>
+      </details>
     </section>
   );
 }

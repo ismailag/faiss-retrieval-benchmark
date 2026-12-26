@@ -396,7 +396,7 @@ export function Connect({ jobs, taken }: { jobs: Jobs; taken: readonly string[] 
     </div>
   );
   return (
-    <div className="stack narrow">
+    <div className="sheet">
       <header className="page-head">
         <h1>Connect data</h1>
       </header>

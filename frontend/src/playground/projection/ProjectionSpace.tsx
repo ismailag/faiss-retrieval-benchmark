@@ -28,6 +28,8 @@ export interface ProjectionSpaceProps {
   inspector: ReactNode;
   /** Over the view: the numbers of the whole map. */
   headline: ReactNode;
+  /** In the toolbar, before the tools of the view. */
+  head?: ReactNode;
   footer: ReactNode;
   /** Set while a new map loads: the old one dims under this message. */
   redrawing?: string;
@@ -44,6 +46,7 @@ export default function ProjectionSpace({
   onSelect,
   inspector,
   headline,
+  head,
   footer,
   redrawing,
 }: ProjectionSpaceProps) {
@@ -91,16 +94,34 @@ export default function ProjectionSpace({
 
   if (failure) {
     return (
-      <div className="banner">
-        {failure === "webgl"
-          ? "The projection view needs WebGL, which this browser does not provide."
-          : "The projection view stopped: the browser lost its GPU context. Reload the page to draw it again."}
-      </div>
+      <section className="space" aria-label="Projection quality">
+        <header className="space-head">{head}</header>
+        <div className="banner">
+          {failure === "webgl"
+            ? "The projection view needs WebGL, which this browser does not provide."
+            : "The projection view stopped: the browser lost its GPU context. Reload the page to draw it again."}
+        </div>
+      </section>
     );
   }
 
   return (
     <section className="space projection" aria-label="Projection quality">
+      <header className="space-head">
+        {head}
+        <div className="space-tools">
+          {selection && (
+            <button type="button" onClick={() => engine.current?.focus()} title="Center on the selected vector (F)">
+              <FocusIcon />
+              Focus vector
+            </button>
+          )}
+          <button type="button" onClick={() => engine.current?.reset()} title="Back to the starting view (R)">
+            <ResetIcon />
+            Reset view
+          </button>
+        </div>
+      </header>
       <div className="space-stage" data-views={1} ref={stage} data-redrawing={redrawing ? "" : undefined}>
         {redrawing && (
           <p className="space-redrawing" role="status">
@@ -139,18 +160,6 @@ export default function ProjectionSpace({
           />
         </div>
         <div className="projection-headline">{headline}</div>
-        <div className="space-tools projection-tools">
-          {selection && (
-            <button type="button" onClick={() => engine.current?.focus()} title="Center on the selected vector (F)">
-              <FocusIcon />
-              Focus vector
-            </button>
-          )}
-          <button type="button" onClick={() => engine.current?.reset()} title="Back to the starting view (R)">
-            <ResetIcon />
-            Reset view
-          </button>
-        </div>
         {inspector}
       </div>
       <footer className="space-foot">{footer}</footer>
