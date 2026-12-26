@@ -29,8 +29,14 @@
 .card-head {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* The two charts start at the same height, with a choice next to the title and without one. */
+.tradeoff h3 {
+  margin: 0;
+  line-height: var(--control);
 }
 
 dl.setup {

@@ -134,7 +134,11 @@ describe("MissCost", () => {
     expect(text(stored)).toMatch(/Retrieved vectors cosine similarity.*1 found 0\.91 id 5 .*2 missed 0\.82 id 7 .*instead.*3 approx-only 0\.64 id 11 /);
     // Nothing more to read, so nothing opens.
     expect(stored).not.toContain("<details");
-    expect(text(panel({ ...RESULT, passages: null, metric: "l2" }))).toContain("Retrieved vectors Euclidean distance");
+  });
+
+  it("gives distances enough digits: near points differ only in the third", () => {
+    const near = { ...RESULT, passages: null, metric: "l2" as const, exact: { ids: [5, 7, 9], scores: [0.0031, 0.0058, 0.0104] } };
+    expect(text(panel(near))).toMatch(/Retrieved vectors Euclidean distance.*1 found 0\.0031 id 5 .*2 missed 0\.0058 id 7 /);
   });
 
   it("lights up the chunk whose mark is under the pointer on the map, and no other", () => {

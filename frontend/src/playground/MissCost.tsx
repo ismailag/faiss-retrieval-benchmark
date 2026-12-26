@@ -64,7 +64,16 @@ export interface Pointing {
 }
 
 /** The results of a search in one line each: rank, mark, score and the start of the text. */
-export function TextList({ texts, active, onPoint }: { texts: readonly ListedText[] } & Pointing) {
+export function TextList({
+  texts,
+  digits = 2,
+  active,
+  onPoint,
+}: {
+  texts: readonly ListedText[];
+  /** Digits of a score after the point. */
+  digits?: number;
+} & Pointing) {
   // A click leaves the focus on a result: the map goes on showing it when the pointer leaves.
   const focused = useRef<number | null>(null);
   const focus = (id: number | null) => {
@@ -78,8 +87,8 @@ export function TextList({ texts, active, onPoint }: { texts: readonly ListedTex
           <>
             <span className="texts-rank">{rank}</span>
             <span className={`status ${CHIP[kind]}`} aria-hidden="true" />
-            <span className={kind === "found" ? "hidden-label" : "texts-kind"}>{kind}</span>
-            <span className="texts-score">{score.toFixed(2)}</span>
+            <span className={kind === "missed" ? "texts-kind" : "hidden-label"}>{kind}</span>
+            <span className="texts-score">{score.toFixed(digits)}</span>
             <span className="texts-start">
               {text === undefined ? <code>id {id}</code> : text || <em>no text in the source</em>}
             </span>
@@ -182,6 +191,8 @@ export function MissCost({
 
   const texts = result.passages && new Map(result.passages.map((p) => [p.row, p.text]));
   const noun = nounOf(result);
+  // Distances between near points are small.
+  const digits = result.metric === "cosine" ? 2 : 4;
   const { name } = INDEX[result.approx_index];
   const missed = new Set(result.missed_ids);
   const incorrect = new Set(result.incorrect_ids);
@@ -220,12 +231,12 @@ export function MissCost({
       <div className="miss-lists">
         <div>
           <h4>Exact search, top {result.k}</h4>
-          <TextList texts={exact} active={active} onPoint={onPoint} />
+          <TextList texts={exact} digits={digits} active={active} onPoint={onPoint} />
         </div>
         {(instead.length > 0 || result.empty_slots > 0) && (
           <div>
             <h4>Returned by {name} instead</h4>
-            <TextList texts={instead} active={active} onPoint={onPoint} />
+            <TextList texts={instead} digits={digits} active={active} onPoint={onPoint} />
             {result.empty_slots > 0 && (
               <p className="note">
                 {result.empty_slots} result slots stayed empty: the scanned cells held too few vectors.

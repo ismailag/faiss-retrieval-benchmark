@@ -5,6 +5,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
+  max-width: 1600px;
   margin-bottom: var(--space-4);
 }
 
@@ -101,7 +102,7 @@
 /* --- the list of datasets ---------------------------------------------------------------- */
 
 .datasets {
-  max-width: 1280px;
+  max-width: 1600px;
 }
 
 .datasets th,
@@ -113,6 +114,11 @@
 .datasets th:last-child,
 .datasets td:last-child {
   padding-right: 0;
+}
+
+.datasets th.text,
+.datasets td.text:not(:first-child) {
+  padding-left: var(--space-6);
 }
 
 .datasets td.text:not(:first-child) {

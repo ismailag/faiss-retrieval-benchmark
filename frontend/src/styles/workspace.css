@@ -212,10 +212,16 @@
   margin: 7px 0;
 }
 
-/* Under its line: above it is the search field. */
+/* Under the row: above it is the search field. */
 .strip .about-body {
-  top: calc(100% + 6px);
+  top: calc(100% + 24px);
   bottom: auto;
+}
+
+/* A page without a search field says how to search instead. */
+.frame-head > .note {
+  margin: 0;
+  line-height: 36px;
 }
 
 .frame-stage {
@@ -256,8 +262,10 @@
   height: 100%;
 }
 
+/* Positioned, so that what is only for screen readers scrolls with its part and not with the page. */
 .side-settings,
 .side-results {
+  position: relative;
   min-width: 0;
   padding: var(--space-3) var(--space-4);
   overflow: auto;
@@ -277,20 +285,23 @@
   border-top: 1px solid var(--line);
 }
 
-/* On a very wide window, the settings and the results stand next to each other. */
-@container side (min-width: 760px) {
-  .side-parts {
-    flex-direction: row;
-  }
+/* On a very wide window, the settings and the results stand next to each other. In a narrow one the
+   panel is as wide as the page, and they stay under each other. */
+@media (min-width: 1001px) {
+  @container side (min-width: 760px) {
+    .side-parts {
+      flex-direction: row;
+    }
 
-  .side-settings {
-    flex: 0 0 340px;
-    max-height: none;
-  }
+    .side-settings {
+      flex: 0 0 340px;
+      max-height: none;
+    }
 
-  .side-results {
-    border-top: none;
-    border-left: 1px solid var(--line);
+    .side-results {
+      border-top: none;
+      border-left: 1px solid var(--line);
+    }
   }
 }
 
@@ -325,6 +336,11 @@
 
 .settings .more {
   margin-top: 2px;
+}
+
+/* Two closed parts in a row share one line. */
+.settings .more + .more {
+  margin-top: -10px;
 }
 
 .more > summary {
@@ -625,11 +641,11 @@
 .texts summary,
 .texts-line {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
-  height: 30px;
-  padding: 0 var(--space-2);
+  padding: 6px var(--space-2);
   font-size: var(--text-s);
+  line-height: 18px;
   list-style: none;
 }
 
@@ -654,7 +670,7 @@
 .texts-score,
 .texts code {
   color: var(--ink-2);
-  font: var(--text-xs) var(--mono);
+  font: var(--text-xs) / 18px var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -664,11 +680,14 @@
   text-align: right;
 }
 
+/* As wide as the widest mark, so that the scores stand under each other. */
 .texts .status {
-  flex: none;
+  flex: 0 0 11px;
+  justify-content: center;
+  height: 18px;
 }
 
-/* Only what went wrong has its word in sight, at the end of the line. */
+/* Only a miss has its word in sight, at the end of the line: the rest is the rule, or has a title. */
 .texts-kind {
   order: 1;
   flex: none;
@@ -686,6 +705,22 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The whole text stands under the line. */
+.texts details[open] .texts-start {
+  visibility: hidden;
+  height: 18px;
+}
+
+/* A wide panel has space for more of each text. */
+@container side (min-width: 520px) {
+  .texts-start {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
 }
 
 .texts-whole {
@@ -867,5 +902,12 @@
   .side {
     border-top: 1px solid var(--line);
     border-left: none;
+  }
+}
+
+/* Two views on top of each other need more height. */
+@media (max-width: 860px) {
+  .frame-stage {
+    height: max(640px, 90vh);
   }
 }

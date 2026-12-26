@@ -195,7 +195,7 @@ function Where({
       }}
     >
       {children}
-      <button type="submit" className="button" disabled={!ready}>
+      <button type="submit" className="button primary" disabled={!ready}>
         Connect
       </button>
     </form>
