@@ -106,7 +106,7 @@ The map of a stored dataset keeps about a quarter of each vector's 10 nearest ne
   <img alt="The 3-D playground: exact search and HNSW search side by side on 3,000 seeded points. The view rotates; the query moves with the arrow keys and recall@10 rises from 0.00 to 1.00" src="playground-3d.gif" width="900">
 </p>
 
-The 3-D view with its default, deliberately weak HNSW graph (`M` 3, `efConstruction` 8, `efSearch` 10) on 3,000 seeded points. At the starting query, HNSW misses all 10 true neighbors (coral rings) and returns other points (amber diamonds). Each arrow-key move of the query runs a new search, and recall@10 climbs back to 1.00 inside a dense cluster.
+The 3-D view with its default, deliberately weak HNSW graph (`M` 3, `efConstruction` 8, `efSearch` 10) on 3,000 seeded points. At the starting query, HNSW misses all 10 true neighbors (coral rings) and returns other points (amber diamonds). Each arrow-key move of the query runs a new search: the first one already finds 9 of the 10, and inside the dense cluster recall@10 reaches 1.00.
 
 The **Made-up points** under **Learn** are searched in **2-D or 3-D with Euclidean distance**, so that "near on screen" means "near in the search". It is for intuition only: in 2-D and 3-D, HNSW misses mostly with small `M` and `efConstruction`, while at 100 or 128 dimensions the same index misses far more often ([the results](benchmarks.md)).
 
