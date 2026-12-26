@@ -13,57 +13,97 @@
   display: flex;
   align-items: stretch;
   gap: var(--space-5);
-  height: 44px;
-  padding: 0 var(--space-4);
+  height: 60px;
+  padding: 0 var(--space-5);
   border-bottom: 1px solid var(--line);
-  background: var(--surface);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  font: 600 var(--text-m) var(--mono);
-  letter-spacing: -0.01em;
+  gap: 12px;
+  color: var(--ink);
+  font: 600 22px var(--font);
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+/* What is on screen, after a short line. */
+.dataset-pick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-left: var(--space-5);
+}
+
+.dataset-pick::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 28px;
+  background: var(--line-strong);
+}
+
+.dataset-pick .icon {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.dataset-pick select {
+  min-width: 0;
+  margin-left: 4px;
+  padding-left: 8px;
+  border-color: transparent;
+  background-color: transparent;
+  font-size: var(--text-l);
+  font-weight: 600;
+}
+
+.dataset-pick select:hover {
+  background-color: var(--surface-2);
+}
+
+.dataset-size {
+  margin-left: var(--space-4);
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tabs {
   display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
 }
 
-/* A page or a view: the active one has a line under it. */
-.tab,
-.view-tabs button {
+/* A page: the active one has a line under it. */
+.tab {
   position: relative;
   display: flex;
   align-items: center;
-  padding: 0 10px;
-  border: none;
-  background: none;
+  padding: 0 14px;
   color: var(--ink-2);
-  font: 500 var(--text-m) var(--font);
+  font: 500 16px var(--font);
   text-decoration: none;
   white-space: nowrap;
-  cursor: pointer;
 }
 
 .tab:hover,
-.view-tabs button:hover {
+.tab[aria-current="page"] {
   color: var(--ink);
 }
 
-.tab[aria-current="page"],
-.view-tabs button[aria-pressed="true"] {
-  color: var(--ink);
-}
-
-.tab[aria-current="page"]::after,
-.view-tabs button[aria-pressed="true"]::after {
+.tab[aria-current="page"]::after {
   content: "";
   position: absolute;
-  right: 10px;
+  right: 12px;
   bottom: -1px;
-  left: 10px;
-  height: 2px;
+  left: 12px;
+  height: 3px;
   background: var(--accent);
 }
 
@@ -71,7 +111,11 @@
   align-self: center;
   margin-left: auto;
   color: var(--ink-3);
-  font: var(--text-xs) var(--mono);
+  font-size: var(--text-xs);
+}
+
+.topbar-status + .tabs {
+  margin-left: 0;
 }
 
 .page {
@@ -87,16 +131,22 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: 6px var(--space-4);
+  padding: 12px var(--space-5);
   border-bottom: 1px solid var(--line);
 }
 
-/* A page to read from top to bottom: lists, forms, benchmarks. */
+/* A page to read from top to bottom: lists, forms, benchmarks. In a very wide window it stays in the
+   middle, at a width that the eye can follow. */
 .sheet {
   flex: 1;
   min-height: 0;
-  padding: var(--space-5) var(--space-6) var(--space-6);
+  padding: var(--space-6) var(--space-6) 64px;
   overflow: auto;
+}
+
+.sheet > * {
+  max-width: 1480px;
+  margin-inline: auto;
 }
 
 /* --- the workspace ------------------------------------------------------------------------- */
@@ -105,71 +155,34 @@
   flex: 1;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr) clamp(340px, 28vw, 900px);
+  grid-template-columns: minmax(0, 1fr) clamp(380px, 30vw, 600px);
   min-height: 0;
 }
 
 .frame-main {
+  container: main / inline-size;
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
 
-.frame-head {
+/* The search over its numbers. */
+.frame-top {
   flex: none;
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-2) var(--space-5);
-  padding: var(--space-3) var(--space-4);
-}
-
-.frame-title {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 34%;
-}
-
-.frame-title h1 {
-  margin: 0;
-  overflow: hidden;
-  font-size: var(--text-l);
-  font-weight: 600;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.frame-title .note {
-  display: block;
-  overflow: hidden;
-  font: var(--text-xs) / 18px var(--mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px var(--space-5) 0;
 }
 
 /* The numbers of the query: one row of a fixed height, so a new result never moves the map. */
 .strip {
-  flex: none;
   display: flex;
   align-items: center;
-  gap: var(--space-5);
   height: 72px;
-  padding: 0 var(--space-4);
-  border-top: 1px solid var(--line);
-}
-
-.strip-name {
-  flex: 0 1 132px;
-  min-width: 0;
-  color: var(--ink-2);
-  font-size: var(--text-s);
-}
-
-.strip-name small {
-  display: block;
-  color: var(--ink-3);
-  font-size: var(--text-xs);
+  padding-bottom: 10px;
 }
 
 .strip dl {
@@ -180,51 +193,113 @@
 }
 
 .strip dl > div {
-  flex: 0 1 200px;
+  position: relative;
+  flex: 1 1 0;
   min-width: 0;
-  padding: 0 var(--space-4);
-  border-left: 1px solid var(--line);
+  max-width: 280px;
+  padding-right: 12px;
+}
+
+.strip dl > div + div {
+  padding-left: 28px;
+}
+
+.strip dl > div + div::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 6px;
+  left: 0;
+  width: 1px;
+  background: var(--line-strong);
 }
 
 .strip dt {
-  color: var(--ink-3);
-  font-size: var(--text-xs);
-  line-height: 14px;
-}
-
-.strip dd {
-  margin: 0;
   overflow: hidden;
-  font: 500 var(--text-xl) / 26px var(--mono);
-  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+  line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.strip .strip-detail {
-  min-height: 14px;
+.strip dt small {
+  margin-left: 8px;
   color: var(--ink-3);
-  font: var(--text-xs) / 14px var(--mono);
+  font-size: var(--text-xs);
+}
+
+.strip dd {
+  margin: 2px 0 0;
+  overflow: hidden;
+  font: 500 var(--text-metric) / 36px var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .strip .skeleton-line {
-  width: 72px;
-  margin: 7px 0;
+  width: 96px;
+  height: 20px;
+  margin: 8px 0;
 }
 
-/* Under the row: above it is the search field. */
-.strip .about-body {
-  top: calc(100% + 24px);
-  bottom: auto;
+/* What the numbers are for, and the way to all of them. */
+.strip-source {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  line-height: 18px;
+}
+
+.strip-source .button {
+  min-height: 32px;
+  padding: 0 12px;
 }
 
 /* A page without a search field says how to search instead. */
-.frame-head > .note {
+.lead {
   margin: 0;
+  color: var(--ink-2);
+  font-size: 16px;
   line-height: 36px;
 }
 
+.lead strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* In a very wide window the numbers stand next to the search: more height for the map, and a search
+   field that does not grow without end. */
+@container main (min-width: 1640px) {
+  .frame-top {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 64px;
+    padding-bottom: 14px;
+  }
+
+  .frame-top > .ask {
+    flex: 0 1 1040px;
+  }
+
+  .strip {
+    flex: 0 1 960px;
+    gap: var(--space-5);
+    height: 60px;
+    padding: 0;
+  }
+}
+
 .frame-stage {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -232,34 +307,54 @@
   border-top: 1px solid var(--line);
 }
 
-.view-tabs {
+.stage-head {
+  flex: none;
   display: flex;
-  align-self: stretch;
-  margin-left: -10px;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: 64px;
+  padding: 0 var(--space-5);
+}
+
+.stage-head h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Without space for the line about the map, its "i" still opens it. */
+@container main (max-width: 900px) {
+  .stage-head .about > summary {
+    gap: 0;
+    font-size: 0;
+  }
+}
+
+.stage-switches {
+  display: flex;
+  gap: var(--space-3);
+  margin-left: auto;
 }
 
 /* A view without a map: numbers and tables, which scroll. */
 .view-body {
   flex: 1;
   min-height: 0;
-  padding: var(--space-4);
+  padding: var(--space-2) var(--space-5) var(--space-5);
   overflow: auto;
 }
 
 /* --- the side panel -------------------------------------------------------------------------- */
 
+/* One panel: what the search does over what it found. */
 .side {
-  container: side / inline-size;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--line);
   background: var(--surface);
-}
-
-.side-parts {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
 }
 
 /* Positioned, so that what is only for screen readers scrolls with its part and not with the page. */
@@ -267,7 +362,7 @@
 .side-results {
   position: relative;
   min-width: 0;
-  padding: var(--space-3) var(--space-4);
+  padding: 0 var(--space-5);
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
@@ -277,6 +372,7 @@
 .side-settings {
   flex: 0 1 auto;
   max-height: 56%;
+  padding-block: var(--space-4) var(--space-2);
 }
 
 .side-results {
@@ -285,38 +381,46 @@
   border-top: 1px solid var(--line);
 }
 
-/* On a very wide window, the settings and the results stand next to each other. In a narrow one the
-   panel is as wide as the page, and they stay under each other. */
-@media (min-width: 1001px) {
-  @container side (min-width: 760px) {
-    .side-parts {
-      flex-direction: row;
-    }
-
-    .side-settings {
-      flex: 0 0 340px;
-      max-height: none;
-    }
-
-    .side-results {
-      border-top: none;
-      border-left: 1px solid var(--line);
-    }
-  }
-}
-
 .side-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: var(--control);
+  gap: 14px;
+  min-height: 44px;
+}
+
+/* The name of the list stays while its rows scroll. */
+.side-results .side-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 calc(-1 * var(--space-5));
+  padding: 14px var(--space-5) 8px;
+  background: var(--surface);
 }
 
 .side-head h2 {
-  margin: 0;
-  font-size: var(--text-m);
+  margin: 0 auto 0 0;
+  font-size: var(--text-xl);
   font-weight: 600;
+}
+
+.count {
+  min-width: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-small);
+  background: var(--raised);
+  color: var(--ink);
+  font: var(--text-xs) / 24px var(--mono);
+  text-align: center;
+}
+
+.side-order {
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+
+.side-order i {
+  font-style: normal;
 }
 
 .side .note {
@@ -326,31 +430,21 @@
 .settings {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
+}
+
+.settings > .side-head {
+  margin-bottom: 6px;
 }
 
 /* A closed part of the side panel: its name on the left, what is set or found on the right. */
-.more {
-  border-top: 1px solid var(--line);
-}
-
-.settings .more {
-  margin-top: 2px;
-}
-
-/* Two closed parts in a row share one line. */
-.settings .more + .more {
-  margin-top: -10px;
-}
-
 .more > summary {
   display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding: 9px 0;
-  color: var(--ink);
-  font-size: var(--text-s);
-  font-weight: 500;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  color: var(--ink-2);
+  font-size: var(--text-m);
   list-style: none;
   white-space: nowrap;
   cursor: pointer;
@@ -360,23 +454,22 @@
   display: none;
 }
 
+/* A small triangle that turns when the part opens. */
 .more > summary::before {
   content: "";
   flex: none;
-  width: 5px;
-  height: 5px;
-  margin-right: 2px;
-  border-right: 1.5px solid var(--ink-3);
-  border-bottom: 1.5px solid var(--ink-3);
-  transform: translateY(-2px) rotate(-45deg);
+  border-block: 5px solid transparent;
+  border-left: 7px solid var(--ink-3);
+  transition: transform 160ms var(--ease);
 }
 
 .more[open] > summary::before {
-  transform: translateY(-3px) rotate(45deg);
+  transform: rotate(90deg);
 }
 
-.more > summary:hover::before {
-  border-color: var(--ink);
+.more > summary:hover,
+.more[open] > summary {
+  color: var(--ink);
 }
 
 .more > summary .note {
@@ -384,7 +477,7 @@
   margin-left: auto;
   overflow: hidden;
   color: var(--ink-3);
-  font: var(--text-xs) var(--mono);
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
 }
 
@@ -392,8 +485,12 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-3);
-  padding: 2px 0 var(--space-3);
+  gap: 10px;
+  padding: 4px 0 var(--space-4);
+}
+
+.more-body .note {
+  line-height: 1.55;
 }
 
 .more-body .control,
@@ -415,28 +512,29 @@
 .more-group {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-top: var(--space-3);
+  gap: 6px;
+  margin-top: var(--space-2);
+  padding-top: var(--space-4);
   border-top: 1px solid var(--line);
 }
 
 .more-group h3 {
   margin: 0;
-  font-size: var(--text-s);
-  font-weight: 500;
+  font-size: var(--text-m);
+  font-weight: 600;
 }
 
 .advice-target {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: 8px;
 }
 
 .advice-answers {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 18px;
 }
 
 .advice-answers .button {
@@ -445,8 +543,8 @@
 
 .advice-answers h4 {
   margin: 0 0 2px;
-  color: var(--ink-3);
-  font-size: var(--text-xs);
+  color: var(--ink-2);
+  font-size: var(--text-s);
   font-weight: 500;
 }
 
@@ -458,25 +556,38 @@
 /* --- the search field --------------------------------------------------------------------- */
 
 .ask {
-  flex: 1;
   min-width: 0;
 }
 
 .ask form[role="search"] {
+  position: relative;
   display: flex;
-  gap: var(--space-2);
+  gap: 14px;
+}
+
+.ask form[role="search"] > .icon {
+  position: absolute;
+  top: 16px;
+  left: 18px;
+  color: var(--ink-2);
+  pointer-events: none;
 }
 
 .ask form[role="search"] input {
   flex: 1;
   min-width: 0;
-  height: 36px;
-  padding: 0 12px;
+  height: 54px;
+  padding: 0 18px 0 54px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--ink);
-  font: 14px var(--font);
+  font: 19px var(--font);
+  letter-spacing: -0.005em;
+}
+
+.ask form[role="search"] input:hover:not(:disabled) {
+  border-color: var(--ink-3);
 }
 
 .ask form[role="search"] input:focus {
@@ -495,7 +606,9 @@
 }
 
 .ask form[role="search"] .button {
-  min-width: 84px;
+  min-width: 136px;
+  height: 54px;
+  font-size: var(--text-l);
 }
 
 .ask-status {
@@ -503,18 +616,25 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4);
-  min-height: 18px;
-  margin-top: 6px;
+  min-height: 20px;
+  margin-top: 8px;
+  color: var(--ink-3);
 }
 
 .ask-status p {
   margin: 0;
-  line-height: 18px;
+  line-height: 20px;
+}
+
+.ask-status .note {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
 }
 
 .ask-status .quiet {
   flex: none;
-  line-height: 18px;
+  color: var(--ink-3);
+  line-height: 20px;
 }
 
 .ask > .fields {
@@ -526,6 +646,7 @@
   position: absolute;
   width: 1px;
   height: 1px;
+  margin: 0;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
@@ -536,15 +657,14 @@
 .about {
   position: relative;
   flex: none;
-  margin-left: auto;
 }
 
 .about > summary {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 24px;
-  color: var(--ink-2);
+  gap: 8px;
+  height: 28px;
+  color: var(--ink-3);
   font-size: var(--text-s);
   list-style: none;
   white-space: nowrap;
@@ -558,11 +678,11 @@
 /* An "i" in a circle: there is more to read. */
 .about > summary::after {
   content: "i";
-  width: 14px;
-  height: 14px;
+  width: 17px;
+  height: 17px;
   border: 1px solid var(--ink-3);
   border-radius: 50%;
-  font: 600 9px / 12px var(--mono);
+  font: 600 11px / 15px var(--mono);
   text-align: center;
 }
 
@@ -576,17 +696,25 @@
   right: 0;
   bottom: calc(100% + 10px);
   z-index: 4;
-  width: min(560px, calc(100vw - 32px));
-  max-height: min(420px, 60vh);
-  padding: var(--space-3) var(--space-4);
+  width: min(600px, calc(100vw - 48px));
+  max-height: min(460px, 60vh);
+  padding: var(--space-4) 20px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   outline: none;
-  background: var(--surface-2);
+  background: var(--raised);
   color: var(--ink-2);
   font-size: var(--text-s);
-  line-height: 1.55;
+  line-height: 1.6;
   overflow: auto;
+}
+
+/* Next to a title it opens over what is under the title. */
+.stage-head .about-body {
+  top: calc(100% + 10px);
+  right: auto;
+  bottom: auto;
+  left: 0;
 }
 
 .about-body p {
@@ -600,28 +728,27 @@
 
 /* --- the chunks behind a search ------------------------------------------------------------ */
 
-.miss-sentence {
-  margin: 0 0 var(--space-3);
+.miss-sentence,
+.hint-warning {
+  margin: 0 0 14px;
   color: var(--ink-2);
   font-size: var(--text-s);
 }
 
 .hint-warning {
-  margin: 0 0 var(--space-3);
-  padding-left: 10px;
-  border-left: 2px solid var(--scene-approx-only);
-  color: var(--ink-2);
-  font-size: var(--text-s);
+  padding-left: 12px;
+  border-left: 3px solid var(--scene-approx-only);
 }
 
 .miss-lists {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-5);
+  padding-bottom: var(--space-5);
 }
 
 .miss-lists h4 {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   color: var(--ink-3);
   font-size: var(--text-xs);
   font-weight: 500;
@@ -633,19 +760,35 @@
   list-style: none;
 }
 
+/* A row goes from edge to edge of the panel. */
 .texts li {
-  margin: 0 calc(-1 * var(--space-2));
+  position: relative;
+  margin: 0 calc(-1 * var(--space-5));
+}
+
+/* The line between two rows starts where the text does. */
+.texts li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: var(--space-5);
+  left: var(--space-5);
   border-top: 1px solid var(--line);
+}
+
+.view-body .texts li {
+  margin: 0;
 }
 
 .texts summary,
 .texts-line {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: 6px var(--space-2);
-  font-size: var(--text-s);
-  line-height: 18px;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 14px;
+  padding: 15px var(--space-5);
+  font-size: var(--text-m);
+  line-height: 22px;
   list-style: none;
 }
 
@@ -661,85 +804,77 @@
   background: var(--hover);
 }
 
-.texts details[open],
+/* Open, or under the pointer on the map. */
+.texts li:has(details[open]),
 .texts li[data-active] {
   background: var(--selected);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .texts-rank,
 .texts-score,
 .texts code {
-  color: var(--ink-2);
-  font: var(--text-xs) / 18px var(--mono);
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
 .texts-rank {
-  flex: 0 0 16px;
   color: var(--ink-3);
-  text-align: right;
-}
-
-/* As wide as the widest mark, so that the scores stand under each other. */
-.texts .status {
-  flex: 0 0 11px;
-  justify-content: center;
-  height: 18px;
-}
-
-/* Only a miss has its word in sight, at the end of the line: the rest is the rule, or has a title. */
-.texts-kind {
-  order: 1;
-  flex: none;
-  color: var(--ink-2);
-  font-size: var(--text-xs);
+  font-size: var(--text-s);
 }
 
 .texts-score {
-  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  color: var(--accent);
+}
+
+/* Not found, or in the place of a better one: the number steps back, its mark and word say why. */
+.texts li:not([data-kind="found"]) .texts-score {
+  color: var(--ink-2);
+}
+
+.texts-score .status {
+  color: var(--ink-2);
+  font: var(--text-xs) / 20px var(--font);
 }
 
 .texts-start {
-  flex: 1;
-  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
-/* The whole text stands under the line. */
+.texts code {
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+
+/* The whole text stands under the row, and the row names the vector. */
+.texts-id,
 .texts details[open] .texts-start {
-  visibility: hidden;
-  height: 18px;
+  display: none;
 }
 
-/* A wide panel has space for more of each text. */
-@container side (min-width: 520px) {
-  .texts-start {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    white-space: normal;
-  }
+.texts details[open] .texts-id {
+  display: block;
 }
 
 .texts-whole {
-  max-height: 260px;
-  padding: 0 var(--space-3) var(--space-3) 46px;
+  max-height: 320px;
+  margin-top: -8px;
+  padding: 0 var(--space-5) var(--space-4) calc(var(--space-5) + 40px);
   color: var(--ink);
   font-size: var(--text-m);
-  line-height: 1.55;
+  line-height: 1.6;
   white-space: pre-wrap;
   overflow: auto;
   overflow-wrap: anywhere;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
-}
-
-.texts-whole code {
-  display: block;
-  margin-top: var(--space-2);
-  color: var(--ink-3);
 }
 
 .live .fields {
@@ -760,9 +895,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2) var(--space-5);
-  padding: var(--space-2) var(--space-4);
+  padding: 12px var(--space-5);
   border-bottom: 1px solid var(--line);
-  border-left: 2px solid var(--accent);
+  border-left: 3px solid var(--accent);
   background: var(--surface-2);
 }
 
@@ -797,10 +932,10 @@
   display: block;
   width: 100%;
   max-width: 560px;
-  height: 4px;
-  margin-top: 6px;
+  height: 5px;
+  margin-top: 8px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 3px;
   background: var(--line-strong);
   overflow: hidden;
 }
@@ -827,13 +962,14 @@
 /* --- smaller windows ------------------------------------------------------------------------- */
 
 @media (max-width: 1200px) {
-  .subbar .note {
+  .subbar .note,
+  .dataset-size {
     display: none;
   }
 }
 
 /* Narrow or very low: one page that scrolls, with a map that keeps a useful size. */
-@media (max-width: 1000px), (max-height: 600px) {
+@media (max-width: 1000px), (max-height: 640px) {
   #root {
     height: auto;
     min-height: 100dvh;
@@ -841,8 +977,7 @@
 
   .frame-stage {
     flex: none;
-    min-height: 280px;
-    height: max(280px, 70vh);
+    height: max(420px, 70vh);
   }
 
   .side-settings {
@@ -853,50 +988,43 @@
     flex: none;
     overflow: visible;
   }
+
+  .side-results .side-head {
+    position: static;
+  }
 }
 
 @media (max-width: 1000px) {
-  .strip {
-    flex-wrap: wrap;
-    gap: var(--space-2) var(--space-4);
-    height: auto;
-    padding-block: var(--space-3);
-  }
-
-  .strip-name {
-    flex: 1;
-  }
-
-  .strip dl {
-    flex: 1 0 100%;
-    flex-wrap: wrap;
-    order: 1;
-    gap: var(--space-3) 0;
-  }
-
-  .strip dl > div {
-    flex: 1 0 150px;
-  }
-
   .frame {
     grid-template-rows: none;
     grid-template-columns: minmax(0, 1fr);
   }
 
   .frame-stage {
-    height: max(420px, 80vh);
+    height: max(520px, 80vh);
   }
 
-  .frame-head {
-    flex-direction: column;
+  .stage-head {
+    flex-wrap: wrap;
+    padding-block: var(--space-3);
   }
 
-  .frame-title {
-    max-width: 100%;
+  .strip {
+    flex-wrap: wrap;
+    gap: var(--space-3) var(--space-4);
+    height: auto;
+    padding-bottom: var(--space-4);
   }
 
-  .ask {
-    align-self: stretch;
+  .strip dl {
+    flex: 1 0 100%;
+  }
+
+  .strip-source {
+    flex: 1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
   }
 
   .side {
@@ -907,7 +1035,24 @@
 
 /* Two views on top of each other need more height. */
 @media (max-width: 860px) {
+  .topbar {
+    gap: var(--space-4);
+    padding: 0 var(--space-4);
+  }
+
+  .dataset-pick {
+    padding-left: var(--space-4);
+  }
+
+  .dataset-pick .icon {
+    display: none;
+  }
+
+  .tab {
+    padding: 0 8px;
+  }
+
   .frame-stage {
-    height: max(640px, 90vh);
+    height: max(700px, 90vh);
   }
 }

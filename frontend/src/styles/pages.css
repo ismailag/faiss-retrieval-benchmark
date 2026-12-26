@@ -5,15 +5,18 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  max-width: 1600px;
-  margin-bottom: var(--space-4);
+  margin-bottom: 28px;
+}
+
+.page-head .note {
+  margin: 0;
 }
 
 .page-head h1 {
   margin: 0;
-  font-size: var(--text-xl);
+  font-size: 28px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
 .stack {
@@ -24,22 +27,25 @@
 
 /* A part of a page: a line above it, no box around it. */
 .card {
-  padding: var(--space-4) 0;
+  padding: var(--space-5) 0;
   border-top: 1px solid var(--line);
 }
 
 .card h2,
 .card h3 {
-  margin: 0 0 var(--space-1);
-  font-size: var(--text-m);
+  margin: 0 0 var(--space-2);
+  font-size: 18px;
   font-weight: 600;
 }
 
 .view-body > .card:first-child,
 .view-body > div > .card:first-child,
-.view-body > .card:first-of-type,
-.side-results > .card {
+.view-body > .card:first-of-type {
   padding-top: 0;
+  border-top: none;
+}
+
+.side-results > .card {
   border-top: none;
 }
 
@@ -51,8 +57,8 @@
 
 .toolbar button {
   height: var(--control);
-  padding: 0 12px;
-  border: 1px solid var(--line);
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
   background: transparent;
   color: var(--ink-2);
@@ -70,9 +76,9 @@
 }
 
 .toolbar button[aria-selected="true"] {
-  border-color: var(--line-strong);
-  background: var(--surface-2);
-  color: var(--ink);
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  background: var(--selected);
+  color: var(--accent);
 }
 
 /* --- the numbers of a search --------------------------------------------------------------- */
@@ -90,8 +96,15 @@
 }
 
 .metric .value {
-  font: 500 18px var(--mono);
+  font: 500 22px / 1.35 var(--mono);
   font-variant-numeric: tabular-nums;
+}
+
+.metrics > .note {
+  flex-basis: 100%;
+  max-width: 1100px;
+  margin: 0;
+  line-height: 1.6;
 }
 
 .metric .range {
@@ -101,13 +114,9 @@
 
 /* --- the list of datasets ---------------------------------------------------------------- */
 
-.datasets {
-  max-width: 1600px;
-}
-
 .datasets th,
 .datasets td {
-  padding: 10px var(--space-4) 10px 0;
+  padding: 14px var(--space-4) 14px 0;
   white-space: normal;
 }
 
@@ -128,8 +137,8 @@
 .dataset-name {
   overflow-wrap: anywhere;
   color: var(--ink);
-  font-size: var(--text-m);
-  font-weight: 500;
+  font-size: var(--text-l);
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -139,13 +148,16 @@
 }
 
 .empty {
-  max-width: 560px;
   padding: var(--space-6) 0;
+}
+
+.empty > * {
+  max-width: 640px;
 }
 
 .empty h2 {
   margin: 0;
-  font-size: var(--text-l);
+  font-size: var(--text-xl);
   font-weight: 600;
 }
 
@@ -168,8 +180,6 @@
 /* --- forms: the connect page and the question model ----------------------------------------- */
 
 .steps {
-  max-width: 720px;
-  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -178,7 +188,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 14px;
+  gap: 18px;
 }
 
 .steps .step {
@@ -189,17 +199,19 @@
   margin: 0;
 }
 
+.step > p,
 .step .note {
+  max-width: 720px;
   margin: 0;
 }
 
 .step-number {
   display: inline-block;
-  width: 20px;
-  margin-right: 10px;
+  width: 28px;
+  margin-right: 14px;
   border: 1px solid var(--line-strong);
   border-radius: 50%;
   color: var(--ink-2);
-  font: var(--text-xs) / 18px var(--mono);
+  font: var(--text-xs) / 26px var(--mono);
   text-align: center;
 }

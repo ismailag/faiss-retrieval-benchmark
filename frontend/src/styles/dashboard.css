@@ -3,27 +3,20 @@
 .dashboard {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4) var(--space-6);
+  gap: var(--space-5) var(--space-6);
 }
 
 .dashboard .wide {
   grid-column: 1 / -1;
 }
 
-/* On a very wide window, the two charts of recall stand next to each other. */
-@media (min-width: 1800px) {
-  .dashboard .tradeoff {
-    grid-column: auto;
-  }
-}
-
 .chart {
   width: 100%;
-  height: 360px;
+  height: 400px;
 }
 
 .chart.short {
-  height: 300px;
+  height: 320px;
 }
 
 .card-head {
@@ -42,8 +35,8 @@
 dl.setup {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 4px 16px;
-  margin: 10px 0 0;
+  gap: 8px 24px;
+  margin: 16px 0 0;
   font-size: var(--text-s);
 }
 

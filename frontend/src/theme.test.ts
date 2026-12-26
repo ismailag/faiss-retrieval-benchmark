@@ -36,7 +36,7 @@ describe("theme", () => {
   });
 
   it("keeps text readable on every surface of the workspace", () => {
-    for (const surface of [palette.page, palette.surface, palette.surface2]) {
+    for (const surface of [palette.page, palette.surface, palette.surface2, palette.raised]) {
       for (const ink of [palette.ink, palette.ink2, palette.ink3, palette.accent]) {
         expect(contrast(ink, surface), `${ink} on ${surface}`).toBeGreaterThanOrEqual(4.5);
       }
@@ -53,6 +53,10 @@ describe("theme", () => {
         : (value.match(/\d+/g) ?? []).slice(0, 3).map(Number);
       expect(Math.max(...channels) - Math.min(...channels), name).toBeLessThanOrEqual(5);
     }
+  });
+
+  it("has one ground for the page and the map, so the map has no edge", () => {
+    expect(palette.page).toBe(scene.page);
   });
 
   it("keeps the labels on the map readable", () => {

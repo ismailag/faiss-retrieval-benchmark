@@ -10,12 +10,14 @@
  * they pass the palette checks on the graphite surface as well.
  */
 export interface Palette {
-  /** Page background. */
+  /** Page background, the same as the ground of the map, so the map has no edge. */
   page: string;
-  /** Panels: the top bar and the inspector. */
+  /** The inspector. */
   surface: string;
-  /** Raised controls, hovered rows, pressed toggles. */
+  /** Fields and buttons. */
   surface2: string;
+  /** What opens over the page. */
+  raised: string;
   /** Thin separators. */
   line: string;
   /** Borders that must stay visible (inputs, buttons). */
@@ -32,11 +34,12 @@ export interface Palette {
 }
 
 export const palette: Palette = {
-  page: "#101113",
-  surface: "#17181b",
-  surface2: "#202125",
+  page: "#0c0d0f",
+  surface: "#101113",
+  surface2: "#17181b",
+  raised: "#202125",
   line: "#2b2d31",
-  lineStrong: "#44474f",
+  lineStrong: "#3e4148",
   ink: "#e8e9eb",
   ink2: "#93969f",
   ink3: "#868993",

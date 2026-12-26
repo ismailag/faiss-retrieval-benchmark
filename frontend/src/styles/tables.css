@@ -9,7 +9,7 @@ table {
 th,
 td {
   text-align: right;
-  padding: 6px 10px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -21,7 +21,7 @@ td {
 }
 
 th {
-  color: var(--ink-3);
+  color: var(--ink-2);
   font-weight: 500;
   font-size: var(--text-xs);
 }
@@ -54,8 +54,8 @@ td.text {
 
 .status::before {
   content: "";
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   display: inline-block;
   flex: none;
 }

@@ -4,29 +4,32 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 10px;
   min-height: var(--control);
-  padding: 3px 12px;
+  padding: 4px 16px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
-  background: transparent;
+  background: var(--surface-2);
   color: var(--ink);
   font: 500 var(--text-s) var(--font);
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .button:hover:not(:disabled) {
-  background: var(--hover);
+  background: var(--raised);
 }
 
 .button.primary {
-  border-color: var(--accent);
+  border-color: transparent;
   background: var(--accent);
   color: var(--page);
+  font-weight: 600;
 }
 
 .button.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, white);
+  background: color-mix(in srgb, var(--accent) 82%, white);
 }
 
 .button.danger {
@@ -40,13 +43,26 @@
   cursor: default;
 }
 
+/* Still the main action, only not now. */
+.button.primary:disabled {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 28%, var(--page));
+  color: var(--ink);
+}
+
+.button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--selected);
+  color: var(--accent);
+}
+
 /* A button that looks like a link: it changes something few people need. */
 .quiet {
   padding: 0;
   border: none;
   background: none;
   color: var(--ink-2);
-  font: var(--text-s) var(--font);
+  font: var(--text-xs) var(--font);
   text-decoration: underline;
   text-decoration-color: var(--line-strong);
   text-underline-offset: 3px;
@@ -58,21 +74,22 @@
   text-decoration-color: currentColor;
 }
 
-/* A choice of a few: one row, the active one raised. */
+/* A choice of a few in one frame; the active one is tinted. */
 .segmented {
   display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius);
+  flex: none;
+  border-radius: var(--radius-small);
   background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 .segmented a,
 .segmented button {
   display: inline-flex;
   align-items: center;
-  height: calc(var(--control) - 4px);
-  padding: 0 10px;
+  justify-content: center;
+  height: var(--control);
+  padding: 0 16px;
   border: none;
   border-radius: var(--radius-small);
   background: none;
@@ -90,45 +107,129 @@
 
 .segmented a[aria-current="page"],
 .segmented button[aria-pressed="true"] {
-  background: var(--line-strong);
-  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 65%, transparent);
+  color: var(--accent);
 }
 
 .segmented button:disabled {
   color: var(--ink-3);
-  opacity: 0.55;
   cursor: default;
+}
+
+/* --- lists to pick from ------------------------------------------------------------------ */
+
+/* The arrow: two gradients, so it takes a theme color, which an SVG data URI cannot. */
+select {
+  appearance: none;
+  height: 40px;
+  padding: 0 38px 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background-color: var(--surface-2);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+  background-position:
+    calc(100% - 19px) 50%,
+    calc(100% - 14px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--ink);
+  font: 500 var(--text-m) var(--font);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+select:hover {
+  background-color: var(--raised);
+}
+
+/* Where the browser can style the open list too, it looks like the page; elsewhere the system draws it. */
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+
+  select::picker-icon {
+    display: none;
+  }
+
+  ::picker(select) {
+    min-width: 200px;
+    margin-top: 6px;
+    padding: 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--raised);
+    color: var(--ink);
+  }
+
+  option {
+    min-height: var(--control);
+    padding: 0 12px;
+    border-radius: var(--radius-small);
+    font-weight: 400;
+  }
+
+  option:hover,
+  option:focus-visible {
+    outline: none;
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+  }
+
+  option:checked {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  option:disabled {
+    color: var(--ink-3);
+  }
+
+  option::checkmark {
+    order: 1;
+    margin-left: auto;
+  }
+
+  select hr {
+    margin: 6px 0;
+    border: none;
+    border-top: 1px solid var(--line-strong);
+  }
 }
 
 /* --- sliders --------------------------------------------------------------------------- */
 
-/* A setting: its name, its exact value as a field, and the slider under both. */
+/* A setting in one row: its name, the slider, and its exact value as a field. */
 .control {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 104px minmax(0, 1fr) 68px;
   align-items: center;
-  gap: 2px var(--space-2);
+  gap: 0 var(--space-4);
   min-width: 0;
+  min-height: 40px;
 }
 
 .control label {
-  color: var(--ink-2);
-  font-size: var(--text-s);
+  color: var(--ink);
+  font-size: var(--text-m);
 }
 
-.control input[type="range"] {
-  grid-column: 1 / -1;
+.control label[title] {
+  cursor: help;
 }
 
 .control-value {
-  width: 60px;
-  height: 22px;
-  padding: 0 6px;
-  border: 1px solid transparent;
+  grid-column: 3;
+  width: 100%;
+  height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
   background: var(--surface-2);
   color: var(--ink);
-  font: var(--text-s) var(--mono);
+  font: var(--text-m) var(--mono);
   font-variant-numeric: tabular-nums;
   text-align: right;
   appearance: textfield;
@@ -139,7 +240,7 @@
 }
 
 .control-value:hover {
-  border-color: var(--line-strong);
+  border-color: var(--ink-3);
 }
 
 .control-value:focus {
@@ -149,29 +250,37 @@
 
 /* The track is filled up to the thumb: `--filled` comes from the slider. */
 input[type="range"] {
-  --thumb: 12px;
-  --track: var(--ink-3);
+  --thumb: 16px;
+  --track: 5px;
+  --bar: linear-gradient(90deg, var(--accent) var(--filled, 0%), var(--line-strong) var(--filled, 0%));
   appearance: none;
   display: block;
   width: 100%;
-  height: 16px;
+  height: 24px;
   margin: 0;
-  border-radius: 8px;
-  background: linear-gradient(90deg, var(--track) var(--filled, 0%), var(--line-strong) var(--filled, 0%)) center /
-    100% 2px no-repeat;
+  border-radius: var(--radius-small);
+  background: none;
   cursor: pointer;
 }
 
-input[type="range"]:hover,
-input[type="range"]:focus-visible {
-  --track: var(--accent);
+/* The two engines need a rule each: a browser drops a rule with a selector it does not know. */
+input[type="range"]::-webkit-slider-runnable-track {
+  height: var(--track);
+  border-radius: 3px;
+  background: var(--bar);
 }
 
-/* The two engines need a rule each: a browser drops a rule with a selector it does not know. */
+input[type="range"]::-moz-range-track {
+  height: var(--track);
+  border-radius: 3px;
+  background: var(--bar);
+}
+
 input[type="range"]::-webkit-slider-thumb {
   appearance: none;
   width: var(--thumb);
   height: var(--thumb);
+  margin-top: calc((var(--track) - var(--thumb)) / 2);
   border: none;
   border-radius: 50%;
   background: var(--ink);
@@ -185,19 +294,29 @@ input[type="range"]::-moz-range-thumb {
   background: var(--ink);
 }
 
+input[type="range"]:hover::-webkit-slider-thumb {
+  background: white;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+input[type="range"]:hover::-moz-range-thumb {
+  background: white;
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
 /* --- fields of a form -------------------------------------------------------------------- */
 
 .fields,
 .field {
   width: 100%;
-  max-width: 460px;
+  max-width: 520px;
 }
 
 .fields {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 14px;
+  gap: 18px;
 }
 
 .fields .note {
@@ -205,17 +324,21 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .field label {
-  color: var(--ink-2);
+  color: var(--ink);
   font-size: var(--text-s);
+  font-weight: 500;
 }
 
-.field input,
 .field select {
   display: block;
   width: 100%;
-  height: 32px;
-  margin: var(--space-1) 0;
-  padding: 0 10px;
+}
+
+.field input {
+  display: block;
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
   background-color: var(--surface-2);
@@ -223,27 +346,16 @@ input[type="range"]::-moz-range-thumb {
   font: var(--text-m) var(--font);
 }
 
-.field input:focus,
-.field select:focus {
+.field input,
+.field select {
+  margin: 6px 0;
+}
+
+.field input:focus {
   border-color: var(--accent);
   outline: none;
 }
 
 .field input::placeholder {
   color: var(--ink-3);
-}
-
-/* The arrow: two gradients, so it takes a theme color, which an SVG data URI cannot. */
-.field select {
-  appearance: none;
-  padding-right: 28px;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
-  background-position:
-    calc(100% - 15px) 50%,
-    calc(100% - 10px) 50%;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
-  text-overflow: ellipsis;
-  cursor: pointer;
 }

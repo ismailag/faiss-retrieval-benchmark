@@ -8,29 +8,31 @@
   min-height: 0;
 }
 
-.space-head {
+/* Under the map: its legend on the left, its tools on the right. No line: it belongs to the map. */
+.space-foot {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
-  height: 40px;
-  padding: 0 var(--space-4);
-  border-bottom: 1px solid var(--line);
+  gap: 4px var(--space-4);
+  min-height: 56px;
+  padding: 6px var(--space-5) 10px;
 }
 
 .space-tools {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   margin-left: auto;
+  margin-right: -12px;
 }
 
 .space-tools button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   height: var(--control);
-  padding: 0 8px;
+  padding: 0 12px;
   border: none;
   border-radius: var(--radius-small);
   background: none;
@@ -40,16 +42,16 @@
   cursor: pointer;
 }
 
-.space-tools button:hover:not(:disabled) {
+.space-tools button:hover {
   background: var(--hover);
   color: var(--ink);
 }
 
 .space-tools-gap {
   width: 1px;
-  height: 16px;
-  margin: 0 6px;
-  background: var(--line);
+  height: 20px;
+  margin: 0 4px;
+  background: var(--line-strong);
 }
 
 .space-sync[aria-pressed="true"] {
@@ -58,11 +60,6 @@
 
 .space-tools button svg {
   flex: none;
-}
-
-.space-tools button:disabled {
-  color: var(--ink-3);
-  cursor: default;
 }
 
 /* The stage has the map's own grays (`scene` in theme.ts), also for the labels, the hover text and
@@ -121,9 +118,9 @@
 
 .space-view-head {
   position: absolute;
-  top: 12px;
-  left: 16px;
-  right: 16px;
+  top: 8px;
+  left: var(--space-5);
+  right: var(--space-5);
   display: flex;
   justify-content: space-between;
   align-items: baseline;
@@ -133,8 +130,8 @@
 
 .space-view-head h3 {
   margin: 0;
-  font-size: var(--text-m);
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .space-index {
@@ -144,13 +141,13 @@
 }
 
 .space-index span {
-  font-size: var(--text-s);
+  font-size: var(--text-xs);
   color: var(--ink-2);
 }
 
 .space-index small {
   display: block;
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 
@@ -175,19 +172,19 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
   color: var(--ink);
-  font: 11px/1.5 var(--mono);
-  padding: 6px 9px;
+  font: 12.5px/1.55 var(--mono);
+  padding: 8px 12px;
 }
 
 .space-axes {
   position: absolute;
-  left: 12px;
-  bottom: 10px;
-  width: 64px;
-  height: 64px;
+  left: 18px;
+  bottom: 8px;
+  width: 72px;
+  height: 72px;
   pointer-events: none;
   overflow: visible;
-  font: 9.5px var(--mono);
+  font: 10px var(--mono);
 }
 
 .space-ticks {
@@ -201,33 +198,21 @@
   position: absolute;
   left: 0;
   top: 0;
-  font: 10px var(--mono);
+  font: 11.5px var(--mono);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.space-foot {
-  flex: none;
-  padding: 6px var(--space-4);
-  border-top: 1px solid var(--line);
 }
 
 /* --- legend ----------------------------------------------------------------------------- */
 
 .legend {
   display: flex;
-  align-items: center;
-  gap: var(--space-4);
-}
-
-.legend-items {
-  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 2px;
+  gap: 0 4px;
   min-width: 0;
-  margin: 0 0 0 -6px;
+  margin: 0 0 0 -10px;
   padding: 0;
   list-style: none;
 }
@@ -235,10 +220,10 @@
 .legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 7px 0 5px;
-  border: 1px solid transparent;
+  gap: 7px;
+  height: 34px;
+  padding: 0 10px;
+  border: none;
   border-radius: var(--radius-small);
   background: none;
   color: var(--ink-2);
@@ -272,9 +257,36 @@ button.legend-item[aria-pressed="false"] .legend-icon {
 }
 
 .legend-count {
-  font-family: var(--mono);
-  font-size: 11px;
   color: var(--ink-3);
+  font: var(--text-xs) var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The colors of the dots in short; it opens the numbers of the map. */
+.scale-key i {
+  width: 92px;
+  height: 7px;
+  border-radius: 2px;
+}
+
+.scale-key::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 4px 2px 0;
+  border: solid var(--ink-3);
+  border-width: 1.5px 0 0 1.5px;
+  transform: rotate(45deg);
+}
+
+.scale-key[aria-expanded="true"] {
+  background: var(--selected);
+  color: var(--accent);
+}
+
+.scale-key[aria-expanded="true"]::after {
+  margin-top: -4px;
+  transform: rotate(225deg);
 }
 
 /* The numbers of a map: a name over a value, and what it means under both or as a hint. */
@@ -282,7 +294,7 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) 28px;
-  margin: 10px 0 0;
+  margin: 12px 0 0;
 }
 
 .about-body .map-stats {
@@ -328,11 +340,10 @@ button.legend-item[aria-pressed="false"] .legend-icon {
 }
 
 .skeleton-bar {
-  margin-left: auto;
-  width: 180px;
-  height: 10px;
-  border-radius: 999px;
-  background: var(--surface-2);
+  width: 260px;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--raised);
 }
 
 /* What the map waits for, over its middle. A new map of the same dataset dims the old one under it. */
@@ -346,12 +357,12 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
+  padding: 10px 18px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  color: var(--ink-2);
-  font-size: 12.5px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--ink);
+  font-size: var(--text-s);
   width: max-content;
   max-width: calc(100% - 32px);
   pointer-events: none;
@@ -409,21 +420,5 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   .space-view + .space-view {
     border-top: 1px solid var(--line);
     border-left: none;
-  }
-}
-
-@media (max-width: 1000px) {
-  .space-head {
-    flex-wrap: wrap;
-    height: auto;
-    min-height: 40px;
-  }
-
-  .view-tabs {
-    min-height: 40px;
-  }
-
-  .legend {
-    flex-wrap: wrap;
   }
 }
