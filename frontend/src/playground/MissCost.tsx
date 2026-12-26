@@ -161,13 +161,25 @@ export function MissCostSkeleton({ rows }: { rows: number }) {
   );
 }
 
+interface Span {
+  top: number;
+  bottom: number;
+}
+
+/** How far a list must scroll until a row of it lies in the part that is seen; 0 when it does. */
+export function toReveal(seen: Span, row: Span): number {
+  if (row.top < seen.top) return row.top - seen.top;
+  return Math.max(0, row.bottom - seen.bottom);
+}
+
 /** Scroll the list, and never the page, until this result is in sight. */
 function reveal(row: Element): void {
   const list = row.closest(".side-results");
   if (!list) return;
-  const [seen, wanted] = [list.getBoundingClientRect(), row.getBoundingClientRect()];
-  if (wanted.top < seen.top) list.scrollTop -= seen.top - wanted.top;
-  else if (wanted.bottom > seen.bottom) list.scrollTop += wanted.bottom - seen.bottom;
+  const { top, bottom } = list.getBoundingClientRect();
+  // The title of the list stays on top of it and covers what is under it.
+  const title = row.closest(".miss-cost")?.querySelector(".side-head")?.getBoundingClientRect().bottom ?? top;
+  list.scrollTop += toReveal({ top: Math.max(top, title), bottom }, row.getBoundingClientRect());
 }
 
 /**

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { SearchResponse } from "../api";
 import { textOf } from "./fixtures";
-import { MissCost, MissCostSkeleton, TextsPlaceholder, missSentence, weakMatch } from "./MissCost";
+import { MissCost, MissCostSkeleton, TextsPlaceholder, missSentence, weakMatch, toReveal } from "./MissCost";
 
 const timing = { median: 1, min: 1, max: 1 };
 
@@ -185,5 +185,20 @@ describe("the texts while a search runs", () => {
     expect(shown(true)).toContain('aria-busy="true"');
     expect(textOf(shown(true))).toContain("These chunks are from the search before");
     expect(textOf(shown(false))).not.toContain("search before");
+  });
+});
+
+describe("bringing a chunk into sight", () => {
+  // The title of the list covers its first 60 pixels.
+  const seen = { top: 160, bottom: 600 };
+
+  it("moves the list by what is hidden, under its title or below its end", () => {
+    expect(toReveal(seen, { top: 120, bottom: 200 })).toBe(-40);
+    expect(toReveal(seen, { top: 560, bottom: 640 })).toBe(40);
+  });
+
+  it("leaves a chunk that is in sight where it is", () => {
+    expect(toReveal(seen, { top: 160, bottom: 240 })).toBe(0);
+    expect(toReveal(seen, { top: 520, bottom: 600 })).toBe(0);
   });
 });
