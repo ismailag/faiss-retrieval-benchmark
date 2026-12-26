@@ -6,7 +6,7 @@
 - **Honest numbers:** recall@10 against exact ground truth next to every speed number; medians with min–max ranges; validity checks on every timed search.
 - **Explained:** each headline names what limits it (distance computations per query), not only how fast it is.
 
-The web app shows the same results on its **Learn** page, under **Benchmarks**. How everything is measured is in [methodology.md](methodology.md).
+The web app shows the same results on its **Benchmark** page. How everything is measured is in [methodology.md](methodology.md).
 
 ## Results
 

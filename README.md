@@ -62,8 +62,8 @@ New BGE-M3 vectors let you ask, but you then test that model, not the vectors th
 
 The middle of the page shows one view at a time:
 
-- **Vector space** draws your data as dots, and searches from the spot that you click. The search itself never uses the map.
-- **Map quality** shows how much of each vector's neighborhood the map keeps.
+- **Projection** draws your data as dots, with your question and its chunks on it. The color of a dot says how much of its neighborhood the map keeps. Click a dot to see what it is, or to search from it. The search itself never uses the map.
+- **Compare** shows the exact and the fast search side by side.
 - **Query details** holds the ranks and the scores of the search.
 - **Live database**, for a copy of a Qdrant collection, has a button that repeats the same search in your Qdrant and shows which texts Qdrant itself missed. Everything else runs on the copy.
 
