@@ -300,7 +300,7 @@ export function Workspace({
             />
           )}
           {asked !== null && texts}
-          {dataset.has_text && model && asked === null && <TextsPlaceholder k={params.k} />}
+          {dataset.has_text && model && asked === null && <TextsPlaceholder k={params.k} spotted={spotted} />}
           {!dataset.has_text && mapPart}
         </div>
         <aside className="card side">

@@ -69,13 +69,15 @@ export function TextList({ texts }: { texts: readonly ListedText[] }) {
 
 const TITLE = "Texts";
 
-/** The place of the texts before the first question. */
-export function TextsPlaceholder({ k }: { k: number }) {
+/** The place of the texts while there is no question: before the first one, or after a click on the map. */
+export function TextsPlaceholder({ k, spotted }: { k: number; spotted: boolean }) {
   return (
     <section className="card miss-cost" aria-label={TITLE}>
       <h3>{TITLE}</h3>
       <p className="note">
-        Your best texts come here after you ask, up to {k}. The ones that a fast search loses are marked.
+        {spotted
+          ? "The last search was from a spot on the map. Its texts are under the map."
+          : `Your best texts come here after you ask, up to ${k}. The ones that a fast search loses are marked.`}
       </p>
     </section>
   );

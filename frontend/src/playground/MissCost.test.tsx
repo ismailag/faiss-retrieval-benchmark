@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { SearchResponse } from "../api";
 import { textOf } from "./fixtures";
-import { MissCost, MissCostSkeleton, missSentence, weakMatch } from "./MissCost";
+import { MissCost, MissCostSkeleton, TextsPlaceholder, missSentence, weakMatch } from "./MissCost";
 
 const timing = { median: 1, min: 1, max: 1 };
 
@@ -120,6 +120,16 @@ describe("MissCost", () => {
   it("says that the empty slots of IVF brought no text", () => {
     const empty = { ...RESULT, approx_index: "ivf" as const, approx: { ids: [5], scores: [0.91] }, incorrect_ids: [], empty_slots: 2 };
     expect(text(panel(empty))).toContain("2 result slots stayed empty");
+  });
+});
+
+describe("the place of the texts without a question", () => {
+  const place = (spotted: boolean) => textOf(renderToStaticMarkup(<TextsPlaceholder k={10} spotted={spotted} />));
+
+  it("says what comes here, or where the texts of a spot are", () => {
+    expect(place(false)).toContain("Your best texts come here after you ask, up to 10");
+    expect(place(true)).toContain("The last search was from a spot on the map. Its texts are under the map.");
+    expect(place(true)).not.toContain("after you ask");
   });
 });
 
