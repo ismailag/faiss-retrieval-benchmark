@@ -1,7 +1,7 @@
 import type { ConfigResponse, StoredDataset } from "../api";
 import { Dashboard } from "../dashboard/Dashboard";
 import { Workspace } from "../workspace/Workspace";
-import { type Route, hashOf } from "../route";
+import { type Route, datasetOf, hashOf } from "../route";
 import type { Jobs } from "../workspace/jobs";
 import { Points } from "./Points";
 
@@ -18,14 +18,9 @@ const TOPICS: { route: LearnRoute; name: string; about: string }[] = [
     name: "Public data",
     about: "The same tools as for your data, on a public dataset.",
   },
-  {
-    route: { page: "learn", topic: "benchmarks" },
-    name: "Benchmarks",
-    about: "Measured recall, speed, build time and size of each index.",
-  },
 ];
 
-/** Examples to learn from: nothing here is the user's own data. */
+/** Examples to learn from, and the published benchmarks: nothing here is the user's own data. */
 export function Learn({
   route,
   datasets,
@@ -38,9 +33,18 @@ export function Learn({
   config: ConfigResponse;
   jobs: Jobs;
 }) {
-  // The public dataset in the address, else the first one.
-  const dataset =
-    route.topic === "public" ? (datasets.find((d) => d.name === route.dataset) ?? datasets[0]) : undefined;
+  if (route.topic === "benchmarks") {
+    return (
+      <div className="sheet">
+        <header className="page-head">
+          <h1>Benchmarks</h1>
+          <p className="note">Measured recall, speed, build time and size of each index.</p>
+        </header>
+        <Dashboard />
+      </div>
+    );
+  }
+  const dataset = datasetOf(route, datasets);
   return (
     <>
       <div className="subbar">
@@ -55,27 +59,9 @@ export function Learn({
             </a>
           ))}
         </nav>
-        {dataset && datasets.length > 1 && (
-          <nav className="segmented" aria-label="Public datasets">
-            {datasets.map((d) => (
-              <a
-                key={d.name}
-                href={hashOf({ page: "learn", topic: "public", dataset: d.name })}
-                aria-current={d === dataset ? "page" : undefined}
-              >
-                {d.name}
-              </a>
-            ))}
-          </nav>
-        )}
         <span className="note">{TOPICS.find((topic) => topic.route.topic === route.topic)?.about}</span>
       </div>
       {route.topic === "points" && <Points config={config} />}
-      {route.topic === "benchmarks" && (
-        <div className="sheet">
-          <Dashboard />
-        </div>
-      )}
       {route.topic === "public" &&
         (dataset ? (
           <Workspace

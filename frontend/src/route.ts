@@ -1,4 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
+import type { StoredDataset } from "./api";
 
 /** The page on screen. It lives in the address, so a reload and the Back button keep it. */
 export type Route =
@@ -25,6 +26,14 @@ export function hashOf(route: Route): string {
   if (route.page === "data") return route.dataset === null ? "#/" : `#/data/${route.dataset}`;
   const topic = `#/learn/${route.topic}`;
   return route.topic === "public" && route.dataset !== null ? `${topic}/${route.dataset}` : topic;
+}
+
+/** The dataset that a page shows: the one in its address; for public data, else the first one. */
+export function datasetOf(route: Route, datasets: readonly StoredDataset[]): StoredDataset | undefined {
+  if (route.page === "data") return datasets.find((d) => d.name === route.dataset);
+  if (route.page !== "learn" || route.topic !== "public") return undefined;
+  const all = datasets.filter((d) => d.public);
+  return all.find((d) => d.name === route.dataset) ?? all[0];
 }
 
 function onHashChange(changed: () => void): () => void {

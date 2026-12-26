@@ -6,7 +6,8 @@ import { JobBar } from "./workspace/JobBar";
 import { Workspace } from "./workspace/Workspace";
 import { useJobs } from "./workspace/jobs";
 import { Learn } from "./learn/Learn";
-import { type Route, hashOf, useRoute } from "./route";
+import { TopBar } from "./TopBar";
+import { type Route, datasetOf, hashOf, useRoute } from "./route";
 import { useRequest } from "./useRequest";
 import { Skeleton } from "./waiting";
 
@@ -39,7 +40,7 @@ export function App() {
         <DataList datasets={datasets.data.filter((d) => !d.public)} onRemoved={() => setRemoved((n) => n + 1)} />
       );
     }
-    const dataset = datasets.data.find((d) => d.name === route.dataset);
+    const dataset = datasetOf(route, datasets.data);
     if (dataset) {
       return <Workspace key={dataset.name} dataset={dataset} config={config.data} jobs={jobs} taken={taken} />;
     }
@@ -55,28 +56,17 @@ export function App() {
 
   return (
     <>
-      <header className="topbar">
-        <span className="brand">vecbench</span>
-        <nav className="tabs" aria-label="Pages">
-          <a className="tab" href={hashOf(HOME)} aria-current={route.page === "learn" ? undefined : "page"}>
-            Your data
-          </a>
-          <a
-            className="tab"
-            href={hashOf({ page: "learn", topic: "points" })}
-            aria-current={route.page === "learn" ? "page" : undefined}
-          >
-            Learn
-          </a>
-        </nav>
-        {(route.page === "learn" || !health.data) && (
-          <span className="topbar-status">
-            {health.data
+      <TopBar
+        route={route}
+        datasets={datasets.data ?? []}
+        status={
+          !health.data
+            ? "Connecting to the server…"
+            : route.page === "learn" && route.topic === "benchmarks"
               ? `FAISS ${health.data.faiss_version} · ${health.data.omp_threads} thread per request`
-              : "API: connecting…"}
-          </span>
-        )}
-      </header>
+              : undefined
+        }
+      />
       {health.error && (
         <div className="banner">
           The API is not reachable ({health.error}). Start it with <code>uv run vecbench serve</code>{" "}
