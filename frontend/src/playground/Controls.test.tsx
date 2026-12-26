@@ -18,6 +18,12 @@ describe("settings of the made-up points", () => {
     for (const word of ["HNSW", "IVF"]) expect(textOf(html)).toContain(word);
   });
 
+  it("say what a short name stands for", () => {
+    expect(controls("ivf")).toMatch(/<label[^>]*title="Cells that a search scans"[^>]*>nprobe</);
+    expect(controls("ivf")).toMatch(/<label[^>]*title="Cells of the index"[^>]*>nlist</);
+    expect(controls("hnsw")).toMatch(/<label[^>]*title="Links of each node of the graph"[^>]*>M</);
+  });
+
   it("have no rebuild button: the index is built again for every search", () => {
     expect(controls("hnsw")).not.toContain("Rebuild the index");
     expect(controls("hnsw")).toContain("rebuilt per change");
@@ -55,6 +61,6 @@ describe("the number field of a slider", () => {
   it("stands next to its slider, with the same value and a name of its own", () => {
     const html = controls("hnsw");
     expect(html).toMatch(/<input[^>]*id="k"[^>]*type="range"[^>]*value="10"/);
-    expect(html).toMatch(/<input[^>]*aria-label="Top-K, exact value"[^>]*value="10"/);
+    expect(html).toMatch(/<input[^>]*aria-label="Top K, exact value"[^>]*value="10"/);
   });
 });

@@ -99,18 +99,29 @@ describe("weakMatch", () => {
 describe("MissCost", () => {
   it("lists the exact chunks in order and marks the missed ones", () => {
     const shown = text(panel(RESULT));
-    expect(shown).toMatch(/1 found 0\.91 about rivers .*2 missed 0\.82 .*3 found 0\.73 /);
+    expect(shown).toMatch(/01 found about rivers id 5 0\.91 .*02 about .*lakes.* id 7 0\.82 missed .*03 found .* 0\.73 /);
+  });
+
+  it("names the two lists only when they differ", () => {
+    expect(text(panel(RESULT))).toContain("Nearest by exact search");
+    expect(text(panel(PERFECT))).not.toContain("Nearest by exact search");
+  });
+
+  it("says in which direction the scores go", () => {
+    expect(panel(RESULT)).toContain('title="Cosine similarity, the closest first: higher is closer"');
+    expect(panel({ ...RESULT, metric: "l2" })).toContain('title="Euclidean distance, the closest first: lower is closer"');
   });
 
   it("opens a chunk to its whole text and its id, which the map and the tables show too", () => {
-    const [, opened = ""] = /<details>.*?<\/summary>(.*?)<\/details>/s.exec(panel(RESULT)) ?? [];
-    expect(text(opened)).toContain("about rivers");
-    expect(text(opened)).toContain("id 5");
+    const [, row = "", whole = ""] = /<details><summary>(.*?)<\/summary>(.*?)<\/details>/s.exec(panel(RESULT)) ?? [];
+    expect(text(whole)).toContain("about rivers");
+    // In the row, but in sight only while the chunk is open.
+    expect(row).toContain('<code class="texts-id">id 5</code>');
   });
 
   it("lists what came in instead, with its rank in the approximate list", () => {
     const shown = text(panel(RESULT));
-    expect(shown).toMatch(/Returned by HNSW instead.* 3 approx-only 0\.64 about trees/);
+    expect(shown).toMatch(/Returned by HNSW instead.* 03 about trees id 11 0\.64 approx-only/);
     expect(text(panel(PERFECT))).not.toContain("instead");
   });
 
@@ -119,7 +130,7 @@ describe("MissCost", () => {
   });
 
   it("says when the source had no text for a vector", () => {
-    expect(text(panel(RESULT))).toContain("3 found 0.73 no text in the source");
+    expect(text(panel(RESULT))).toContain("03 found no text in the source 0.73");
   });
 
   it("warns next to the texts when none is close to the question, and only then", () => {
@@ -131,21 +142,21 @@ describe("MissCost", () => {
 
   it("lists the ids for data without text, and says what the score is", () => {
     const stored = panel({ ...RESULT, passages: null });
-    expect(text(stored)).toMatch(/Retrieved vectors cosine similarity.*1 found 0\.91 id 5 .*2 missed 0\.82 id 7 .*instead.*3 approx-only 0\.64 id 11 /);
+    expect(text(stored)).toMatch(/Retrieved vectors 3 Cosine.*01 found id 5 0\.91 .*02 id 7 0\.82 missed .*instead.*03 id 11 0\.64 approx-only /);
     // Nothing more to read, so nothing opens.
     expect(stored).not.toContain("<details");
   });
 
   it("gives distances enough digits: near points differ only in the third", () => {
     const near = { ...RESULT, passages: null, metric: "l2" as const, exact: { ids: [5, 7, 9], scores: [0.0031, 0.0058, 0.0104] } };
-    expect(text(panel(near))).toMatch(/Retrieved vectors Euclidean distance.*1 found 0\.0031 id 5 .*2 missed 0\.0058 id 7 /);
+    expect(text(panel(near))).toMatch(/Retrieved vectors 3 Distance.*01 found id 5 0\.0031 .*02 id 7 0\.0058 missed /);
   });
 
   it("lights up the chunk whose mark is under the pointer on the map, and no other", () => {
     const lit = (active: number | null) =>
       renderToStaticMarkup(<MissCost result={RESULT} loading={false} active={active} />).match(/<li[^>]*data-active[^>]*>.*?<\/li>/gs) ?? [];
     expect(lit(7)).toHaveLength(1);
-    expect(text(lit(7)[0] ?? "")).toContain("2 missed");
+    expect(text(lit(7)[0] ?? "")).toMatch(/^ 02 .* 0\.82 missed /);
     expect(lit(null)).toHaveLength(0);
   });
 

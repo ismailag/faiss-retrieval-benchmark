@@ -63,7 +63,7 @@ export interface Pointing {
   onPoint?: (id: number | null) => void;
 }
 
-/** The results of a search in one line each: rank, mark, score and the start of the text. */
+/** The results of a search, one row each: rank, the start of the text, and the score on the right. */
 export function TextList({
   texts,
   digits = 2,
@@ -85,12 +85,16 @@ export function TextList({
       {texts.map(({ rank, score, text, kind, id }) => {
         const line = (
           <>
-            <span className="texts-rank">{rank}</span>
-            <span className={`status ${CHIP[kind]}`} aria-hidden="true" />
-            <span className={kind === "missed" ? "texts-kind" : "hidden-label"}>{kind}</span>
-            <span className="texts-score">{score.toFixed(digits)}</span>
+            <span className="texts-rank">{String(rank).padStart(2, "0")}</span>
+            {kind === "found" && <span className="hidden-label">found</span>}
             <span className="texts-start">
               {text === undefined ? <code>id {id}</code> : text || <em>no text in the source</em>}
+            </span>
+            {text && id !== undefined && <code className="texts-id">id {id}</code>}
+            <span className="texts-score">
+              {score.toFixed(digits)}
+              {/* Found is the rule; only what differs has its mark and its word. */}
+              {kind !== "found" && <span className={`status ${CHIP[kind]}`}>{kind}</span>}
             </span>
           </>
         );
@@ -117,7 +121,6 @@ export function TextList({
                 {/* Can scroll, so it takes the focus: the keyboard scrolls it too. */}
                 <div className="texts-whole" tabIndex={0}>
                   {text}
-                  {id !== undefined && <code>id {id}</code>}
                 </div>
               </details>
             ) : (
@@ -211,13 +214,14 @@ export function MissCost({
     <section className="miss-cost" aria-busy={loading} ref={section}>
       <header className="side-head">
         <h2>Retrieved {noun}s</h2>
+        <span className="count">{result.k}</span>
         {result.metric === "cosine" ? (
-          <span className="note" title="Higher is closer">
-            cosine similarity
+          <span className="side-order" title="Cosine similarity, the closest first: higher is closer">
+            Cosine <i aria-hidden="true">↓</i>
           </span>
         ) : (
-          <span className="note" title="Lower is closer">
-            Euclidean distance
+          <span className="side-order" title="Euclidean distance, the closest first: lower is closer">
+            Distance <i aria-hidden="true">↑</i>
           </span>
         )}
       </header>
@@ -230,7 +234,7 @@ export function MissCost({
       {warning && <p className="hint-warning">{warning}</p>}
       <div className="miss-lists">
         <div>
-          <h4>Exact search, top {result.k}</h4>
+          {(instead.length > 0 || result.empty_slots > 0) && <h4>Nearest by exact search</h4>}
           <TextList texts={exact} digits={digits} active={active} onPoint={onPoint} />
         </div>
         {(instead.length > 0 || result.empty_slots > 0) && (

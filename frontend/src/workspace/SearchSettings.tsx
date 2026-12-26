@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ConfigResponse, StoredDataset } from "../api";
-import { IndexChoice, SeedInput, Slider, ivfHint } from "../playground/Controls";
+import { HINTS, IndexChoice, SeedInput, Slider, ivfHint } from "../playground/Controls";
 import { type Params, consistent, searchedVectors } from "../playground/params";
 import { Waiting } from "../waiting";
 
@@ -44,11 +44,11 @@ export function SearchSettings({
         <h2>Retrieval</h2>
         <IndexChoice params={params} tooFewForCells={searched < minPointsPerCell} onChange={onChange} />
       </header>
-      <Slider name="k" label="Top-K" max={searched} {...shared} />
+      <Slider name="k" label="Top K" hint={HINTS.k} max={searched} {...shared} />
       {ivf ? (
-        <Slider name="nprobe" label="nprobe (cells scanned)" max={params.nlist} {...shared} />
+        <Slider name="nprobe" label="nprobe" hint={HINTS.nprobe} max={params.nlist} {...shared} />
       ) : (
-        <Slider name="ef_search" label="efSearch" min={params.k} {...shared} />
+        <Slider name="ef_search" label="efSearch" hint={HINTS.ef_search} min={params.k} {...shared} />
       )}
       <details className="more">
         <summary>
@@ -59,11 +59,17 @@ export function SearchSettings({
         </summary>
         <div className="more-body">
           {ivf ? (
-            <Slider name="nlist" label="nlist (cells)" max={Math.floor(searched / minPointsPerCell)} {...build} />
+            <Slider
+              name="nlist"
+              label="nlist"
+              hint={HINTS.nlist}
+              max={Math.floor(searched / minPointsPerCell)}
+              {...build}
+            />
           ) : (
             <>
-              <Slider name="m" label="M (links per node)" {...build} />
-              <Slider name="ef_construction" label="efConstruction" {...build} />
+              <Slider name="m" label="M" hint={HINTS.m} {...build} />
+              <Slider name="ef_construction" label="efConstruction" hint={HINTS.ef_construction} {...build} />
             </>
           )}
           <button
@@ -89,7 +95,7 @@ export function SearchSettings({
           {searched > config.stored_limits.n_points.min && (
             <div className="more-group" role="group" aria-label="Map sample">
               <h3>Map sample</h3>
-              <Slider name="n_points" label="Dots on the map" step={100} max={searched} {...shared} />
+              <Slider name="n_points" label="Dots" step={100} max={searched} {...shared} />
               <SeedInput label="Sample seed" params={params} onChange={onChange} />
               <p className="note">A change draws a new map. It does not change the search.</p>
             </div>

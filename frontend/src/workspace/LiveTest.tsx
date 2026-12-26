@@ -60,7 +60,7 @@ export function LiveAnswer({ dataset, answer }: { dataset: StoredDataset; answer
       </div>
       <p className="note">
         This is one search: the next one can miss more or fewer chunks. If your app uses filters, hybrid search or a
-        reranker, its results differ. The number after each mark is the score that Qdrant gives.
+        reranker, its results differ. The number on the right is the score that Qdrant gives.
       </p>
     </>
   );

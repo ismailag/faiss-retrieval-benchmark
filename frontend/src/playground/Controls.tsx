@@ -62,9 +62,21 @@ function NumberField({
   );
 }
 
+/** What the settings of the search and of the indexes stand for. */
+export const HINTS = {
+  k: "Results of a search",
+  ef_search: "Candidates that a search keeps: more find more and take longer",
+  m: "Links of each node of the graph",
+  ef_construction: "Candidates that the build keeps for each new node",
+  nprobe: "Cells that a search scans",
+  nlist: "Cells of the index",
+} as const;
+
 interface SliderProps {
   name: Exclude<NumericParam, "seed">;
   label: string;
+  /** What a short name stands for. */
+  hint?: string;
   params: Params;
   limits: ConfigResponse["limits"];
   minPointsPerCell: number;
@@ -79,6 +91,7 @@ interface SliderProps {
 export function Slider({
   name,
   label,
+  hint,
   params,
   limits,
   minPointsPerCell,
@@ -96,8 +109,9 @@ export function Slider({
   const filled = upper > lower ? ((value - lower) / (upper - lower)) * 100 : 0;
   return (
     <div className="control">
-      <label htmlFor={name}>{label}</label>
-      <NumberField label={label} value={value} range={{ lower, upper, step }} onCommit={set} />
+      <label htmlFor={name} title={hint}>
+        {label}
+      </label>
       <input
         id={name}
         type="range"
@@ -108,6 +122,7 @@ export function Slider({
         value={value}
         onChange={(event) => set(Number(event.target.value))}
       />
+      <NumberField label={label} value={value} range={{ lower, upper, step }} onCommit={set} />
     </div>
   );
 }
@@ -139,7 +154,7 @@ export function SeedInput({
   );
 }
 
-const INDEX_NAMES: Record<ApproxIndex, string> = { hnsw: "HNSW", ivf: "IVF" };
+const INDEX_NAMES: Record<ApproxIndex, string> = { hnsw: "HNSW", ivf: "IVF Flat" };
 
 export function IndexChoice({
   params,
@@ -152,20 +167,19 @@ export function IndexChoice({
   onChange: (params: Params) => void;
 }) {
   return (
-    <div className="segmented" role="group" aria-label="approximate index">
+    <select
+      className="pick"
+      aria-label="Approximate index"
+      value={params.approx}
+      onChange={(event) => onChange({ ...params, approx: event.target.value === "ivf" ? "ivf" : "hnsw" })}
+    >
       {(["hnsw", "ivf"] as const).map((kind) => (
-        <button
-          key={kind}
-          type="button"
-          aria-pressed={params.approx === kind}
-          disabled={kind === "ivf" && tooFewForCells}
-          title={kind === "ivf" && tooFewForCells ? "The data has too few vectors for one IVF cell" : undefined}
-          onClick={() => onChange({ ...params, approx: kind })}
-        >
+        <option key={kind} value={kind} disabled={kind === "ivf" && tooFewForCells}>
           {INDEX_NAMES[kind]}
-        </button>
+          {kind === "ivf" && tooFewForCells && " (too few vectors)"}
+        </option>
       ))}
-    </div>
+    </select>
   );
 }
 
@@ -223,17 +237,17 @@ export function Controls({
         <h2>Retrieval</h2>
         <IndexChoice params={params} onChange={onChange} />
       </header>
-      <Slider name="k" label="Top-K" {...shared} />
+      <Slider name="k" label="Top K" hint={HINTS.k} {...shared} />
       {ivf ? (
         <>
-          <Slider name="nprobe" label="nprobe (cells scanned)" max={params.nlist} {...shared} />
-          <Slider name="nlist" label="nlist (cells)" max={Math.floor(params.n_points / minPointsPerCell)} {...shared} />
+          <Slider name="nprobe" label="nprobe" hint={HINTS.nprobe} max={params.nlist} {...shared} />
+          <Slider name="nlist" label="nlist" hint={HINTS.nlist} max={Math.floor(params.n_points / minPointsPerCell)} {...shared} />
         </>
       ) : (
         <>
-          <Slider name="ef_search" label="efSearch" min={params.k} {...shared} />
-          <Slider name="m" label="M (links per node)" {...shared} />
-          <Slider name="ef_construction" label="efConstruction" {...shared} />
+          <Slider name="ef_search" label="efSearch" hint={HINTS.ef_search} min={params.k} {...shared} />
+          <Slider name="m" label="M" hint={HINTS.m} {...shared} />
+          <Slider name="ef_construction" label="efConstruction" hint={HINTS.ef_construction} {...shared} />
         </>
       )}
       <details className="more">

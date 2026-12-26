@@ -39,7 +39,7 @@ describe("liveSentence", () => {
 
 describe("the answer of the real database", () => {
   it("marks the lost texts and lists what came instead, as text and never as markup", () => {
-    expect(answer(LOST)).toMatch(/1 found 0\.91 rivers.*2 missed 0\.82.*3 found 0\.73 no text.*instead.*3 approx-only 0\.64 trees/);
+    expect(answer(LOST)).toMatch(/01 found rivers 0\.91.*02 .*lakes.* 0\.82 missed.*03 found no text.* 0\.73.*instead.*03 trees 0\.64 approx-only/);
     expect(renderToStaticMarkup(<LiveAnswer dataset={COPY} answer={LOST} />)).toContain("&lt;b&gt;lakes&lt;/b&gt;");
     expect(answer(FOUND)).not.toContain("instead");
   });
