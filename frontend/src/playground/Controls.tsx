@@ -1,5 +1,66 @@
+import { type CSSProperties, useState } from "react";
 import type { ConfigResponse } from "../api";
 import { type ApproxIndex, type NumericParam, type Params, consistent } from "./params";
+
+interface Range {
+  lower: number;
+  upper: number;
+  step: number;
+}
+
+/**
+ * The number that a user typed, moved into the limits, or null when the text is no number. A
+ * setting takes every whole number, also between two steps of its slider.
+ */
+export function typedValue(text: string, { lower, upper, step }: Range): number | null {
+  const value = text.trim() === "" ? Number.NaN : Number(text);
+  if (!Number.isFinite(value)) return null;
+  const finest = Math.min(1, step);
+  // Through text, so that 12 steps of 0.01 are 0.12 and not 0.12000000000000001.
+  const rounded = Number((Math.round(value / finest) * finest).toFixed(4));
+  return Math.min(upper, Math.max(lower, rounded));
+}
+
+/** The value of a slider as a field: Enter or leaving it sets the value, Escape keeps the old one. */
+function NumberField({
+  label,
+  value,
+  range,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  range: Range;
+  onCommit: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const set = (next: number | null) => {
+    setDraft(null);
+    if (next !== null && next !== value) onCommit(next);
+  };
+  const nudge = (steps: number) => set(typedValue(String(value + steps * range.step), range));
+  return (
+    <input
+      type="text"
+      className="control-value"
+      inputMode="decimal"
+      autoComplete="off"
+      aria-label={`${label}, exact value`}
+      value={draft ?? value}
+      onFocus={(event) => event.target.select()}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => draft !== null && set(typedValue(draft, range))}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") set(typedValue(draft ?? "", range));
+        else if (event.key === "Escape") setDraft(null);
+        else if (event.key === "ArrowUp") nudge(1);
+        else if (event.key === "ArrowDown") nudge(-1);
+        else return;
+        event.preventDefault();
+      }}
+    />
+  );
+}
 
 interface SliderProps {
   name: Exclude<NumericParam, "seed">;
@@ -29,23 +90,23 @@ export function Slider({
 }: SliderProps) {
   const bounds = limits[name];
   const lower = Math.max(bounds.min, min ?? bounds.min);
-  const upper = Math.min(bounds.max, max ?? bounds.max);
+  const upper = Math.max(lower, Math.min(bounds.max, max ?? bounds.max));
+  const value = params[name];
+  const set = (next: number) => onChange(consistent({ ...params, [name]: next }, minPointsPerCell, searched));
+  const filled = upper > lower ? ((value - lower) / (upper - lower)) * 100 : 0;
   return (
     <div className="control">
-      <label htmlFor={name}>
-        <span>{label}</span>
-        <output htmlFor={name}>{params[name]}</output>
-      </label>
+      <label htmlFor={name}>{label}</label>
+      <NumberField label={label} value={value} range={{ lower, upper, step }} onCommit={set} />
       <input
         id={name}
         type="range"
+        style={{ "--filled": `${filled}%` } as CSSProperties}
         min={lower}
         max={upper}
         step={step}
-        value={params[name]}
-        onChange={(event) =>
-          onChange(consistent({ ...params, [name]: Number(event.target.value) }, minPointsPerCell, searched))
-        }
+        value={value}
+        onChange={(event) => set(Number(event.target.value))}
       />
     </div>
   );
@@ -62,11 +123,10 @@ export function SeedInput({
 }) {
   return (
     <div className="control">
-      <label htmlFor="seed">
-        <span>{label}</span>
-      </label>
+      <label htmlFor="seed">{label}</label>
       <input
         id="seed"
+        className="control-value"
         type="number"
         min={0}
         value={params.seed}

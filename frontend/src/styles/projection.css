@@ -281,30 +281,8 @@
 }
 
 .timeline-body input[type="range"] {
-  display: block;
-  appearance: none;
-  width: 100%;
-  height: 16px;
-  margin: 2px 0 0;
-  background: linear-gradient(var(--line-strong), var(--line-strong)) center / 100% 2px no-repeat;
-  cursor: pointer;
-}
-
-.timeline-body input[type="range"]::-webkit-slider-thumb {
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border: none;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-.timeline-body input[type="range"]::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border: none;
-  border-radius: 50%;
-  background: var(--accent);
+  --thumb: 14px;
+  margin-top: 2px;
 }
 
 .timeline-ticks {

@@ -60,59 +60,6 @@
   color: var(--ink-3);
 }
 
-.control label {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--ink-2);
-}
-
-.control output {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-}
-
-.control input[type="range"] {
-  width: 100%;
-  margin: 6px 0 0;
-  accent-color: var(--accent);
-}
-
-.control input[type="number"] {
-  width: 100%;
-  margin-top: 4px;
-  padding: 4px 8px;
-  border-radius: var(--radius-small);
-  border: 1px solid var(--line-strong);
-  background: var(--surface-2);
-  color: var(--ink);
-  font: 12px var(--mono);
-}
-
-.control select {
-  width: 100%;
-  min-width: 0;
-  margin-top: 4px;
-  padding: 4px 28px 4px 8px;
-  border-radius: var(--radius-small);
-  border: 1px solid var(--line-strong);
-  appearance: none;
-  /* The arrow: two gradients, so it takes a theme color, which an SVG data URI cannot. */
-  background:
-    linear-gradient(45deg, transparent 50%, var(--ink-2) 50%) calc(100% - 15px) 50% / 5px 5px no-repeat,
-    linear-gradient(135deg, var(--ink-2) 50%, transparent 50%) calc(100% - 10px) 50% / 5px 5px no-repeat,
-    var(--surface-2);
-  color: var(--ink);
-  font: 12px var(--mono);
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-
-.control select:hover {
-  border-color: var(--ink-3);
-}
-
 .metrics {
   display: flex;
   flex-wrap: wrap;
@@ -182,12 +129,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
-}
-
-.mode-switch .segmented a,
-.mode-switch .segmented button {
-  padding: 6px 16px;
-  font: 12.5px var(--font);
 }
 
 /* --- the page of a dataset ---------------------------------------------------------------- */
@@ -379,17 +320,6 @@
   margin: 12px 0;
 }
 
-/* A button that looks like a link: it changes something few people need. */
-.quiet {
-  margin-top: 6px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--accent);
-  font-size: 12px;
-  cursor: pointer;
-}
-
 /* --- the index advisor --------------------------------------------------------------------- */
 
 .advice-target {
@@ -517,14 +447,6 @@
 
 /* --- forms, jobs and the connect page ------------------------------------------------------ */
 
-.button.primary {
-  border-color: var(--accent);
-}
-
-.button.danger {
-  border-color: var(--scene-missed);
-}
-
 .problem {
   margin: 0;
   color: var(--scene-missed);
@@ -539,8 +461,7 @@
   list-style: none;
 }
 
-.step,
-.fields {
+.step {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -551,8 +472,7 @@
   font-size: 15px;
 }
 
-.step .note,
-.fields .note {
+.step .note {
   margin: 0;
 }
 
@@ -565,34 +485,6 @@
   font: 12px/20px var(--mono);
   text-align: center;
   color: var(--ink-2);
-}
-
-.fields,
-.field {
-  width: 100%;
-  max-width: 460px;
-}
-
-.field label {
-  font-size: 12px;
-  color: var(--ink-2);
-}
-
-.field input,
-.field select {
-  display: block;
-  width: 100%;
-  margin: 4px 0;
-  padding: 8px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-small);
-  background: var(--surface-2);
-  color: var(--ink);
-  font: 13px var(--font);
-}
-
-.field input::placeholder {
-  color: var(--ink-3);
 }
 
 .start-job {
