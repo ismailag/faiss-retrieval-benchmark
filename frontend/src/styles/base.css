@@ -8,10 +8,10 @@
   /* Type: from a tick label to the numbers of a query. */
   --text-xs: 13px;
   --text-s: 14px;
-  --text-m: 15px;
-  --text-l: 17px;
-  --text-xl: 21px;
-  --text-metric: 28px;
+  --text-m: 16px;
+  --text-l: 18px;
+  --text-xl: 22px;
+  --text-metric: 32px;
 
   /* Space: multiples of 4 px. */
   --space-1: 4px;
@@ -32,6 +32,8 @@
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 body {

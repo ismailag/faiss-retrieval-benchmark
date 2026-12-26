@@ -215,18 +215,6 @@ export function ProjectionMode({
             scores && (
               <section className="projection-dock" aria-label="Map quality">
                 <Headline scores={scores} k={k} />
-                <KTimeline
-                  scores={scores}
-                  stops={stops}
-                  stop={stop}
-                  onK={(chosen) => {
-                    setPlaying(false);
-                    onSettings({ ...settings, k: chosen });
-                  }}
-                  selected={row ?? undefined}
-                  playing={playing}
-                  onPlay={play}
-                />
                 <div className="projection-scale">
                   <ScaleLegend
                     k={k}
@@ -245,6 +233,18 @@ export function ProjectionMode({
                     </p>
                   </About>
                 </div>
+                <KTimeline
+                  scores={scores}
+                  stops={stops}
+                  stop={stop}
+                  onK={(chosen) => {
+                    setPlaying(false);
+                    onSettings({ ...settings, k: chosen });
+                  }}
+                  selected={row ?? undefined}
+                  playing={playing}
+                  onPlay={play}
+                />
               </section>
             )
           }

@@ -194,7 +194,7 @@ export function DimensionChoice({
   onChange: (params: Params) => void;
 }) {
   return (
-    <div className="segmented" role="group" aria-label="dimensions">
+    <div className="segmented plain" role="group" aria-label="dimensions">
       {dimensions.map((dim) => (
         <button
           key={dim}

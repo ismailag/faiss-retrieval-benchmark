@@ -134,7 +134,12 @@
   font-weight: 600;
 }
 
+/* Its ground keeps it readable where dots lie under it. */
 .space-index {
+  margin: -2px -8px 0 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--page) 78%, transparent);
   text-align: right;
   font-family: var(--mono);
   line-height: 1.35;
@@ -147,7 +152,7 @@
 
 .space-index small {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 
@@ -172,7 +177,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
   color: var(--ink);
-  font: 12.5px/1.55 var(--mono);
+  font: var(--text-xs) / 1.55 var(--mono);
   padding: 8px 12px;
 }
 
@@ -198,7 +203,7 @@
   position: absolute;
   left: 0;
   top: 0;
-  font: 11.5px var(--mono);
+  font: 12px var(--mono);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -287,6 +292,35 @@ button.legend-item[aria-pressed="false"] .legend-icon {
 .scale-key[aria-expanded="true"]::after {
   margin-top: -4px;
   transform: rotate(225deg);
+}
+
+/* The legend and the tools stay in one row: first they move together, then what is least needed goes. */
+@container main (max-width: 1080px) {
+  .legend-item {
+    gap: 5px;
+    padding: 0 7px;
+  }
+
+  .space-tools {
+    margin-right: -8px;
+  }
+
+  .space-tools button {
+    gap: 6px;
+    padding: 0 8px;
+  }
+}
+
+@container main (max-width: 980px) {
+  .scale-key .legend-count {
+    display: none;
+  }
+
+  /* Its icon and its hint still say what it does, and a screen reader still reads its name. */
+  .space-tools .space-sync {
+    gap: 0;
+    font-size: 0;
+  }
 }
 
 /* The numbers of a map: a name over a value, and what it means under both or as a hint. */
