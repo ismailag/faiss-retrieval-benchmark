@@ -5,9 +5,9 @@ import { scene } from "../../theme";
 import { type Toggle, ordinal } from "./encoding";
 
 /**
- * The legend both views share. Its icons are the shapes the views draw, and each result class
- * can be hidden in both views. Next to them, one line says what the coordinates are; it opens what
- * they and the search region mean.
+ * The legend of a map, for the projection and for the comparison. Its icons are the shapes on the
+ * map, and each result class can be hidden. Next to the title of the map, one line says what the
+ * coordinates are; it opens what they and the search region mean.
  */
 
 function Icon({ children }: { children: ReactNode }) {
@@ -76,10 +76,11 @@ export interface LegendProps {
   approx: "hnsw" | "ivf";
   hidden: ReadonlySet<Toggle>;
   onToggle: (toggle: Toggle) => void;
-  /** How the approximate index searches, in one sentence. */
-  method: string;
-  /** Set for a stored dataset: the view is a t-SNE map, not the vectors themselves. */
-  map?: MapInfo;
+  /** A stored dataset's map, which has no search region. */
+  onMap: boolean;
+  /** Set on the projection: what the colors of its dots mean, or false while nobody knows. The marks
+   * that only the comparison has are not named then. */
+  scale?: ReactNode;
 }
 
 /** A stored dataset's map: what it draws and how much of each neighborhood it keeps. */
@@ -197,79 +198,102 @@ export function gestures(dim: 2 | 3, onMap: boolean): string {
   return `Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and down) · ${dot}`;
 }
 
-export function Legend({ dim, result, approx, hidden, onToggle, method, map }: LegendProps) {
+/** How the mouse moves the projection, and what a click does there. */
+export function inspecting(dim: 2 | 3): string {
+  const moves = dim === 3 ? "Drag to rotate · scroll to zoom · right-drag to pan" : "Drag to pan · scroll to zoom";
+  return `${moves} · click a dot to inspect it or to search from it · in Compare, a click searches at once`;
+}
+
+/** Next to the title of a map: what it shows in one line, which opens the rest. */
+export function MapAbout({
+  dim,
+  result,
+  method,
+  map,
+  how,
+}: {
+  dim: 2 | 3;
+  result: SearchResponse | undefined;
+  /** How the approximate index searches, in one sentence. */
+  method: string;
+  /** Set for a stored dataset: the view is a t-SNE map, not the vectors themselves. */
+  map?: MapInfo;
+  /** What the mouse does. */
+  how: string;
+}) {
   const region = dim === 3 ? "sphere" : "circle";
   const radius = result?.exact.scores[result.exact.scores.length - 1];
+  return (
+    <About title={coordinates(dim, map)}>
+      {map ? (
+        <>
+          <dl className="map-stats" aria-label="How well the map keeps neighborhoods">
+            {mapStats(
+              map,
+              result && result.map_recall !== null ? { k: result.k, mapRecall: result.map_recall } : undefined,
+            ).map((stat) => (
+              <div key={stat.label} className="map-stat">
+                <dt>{stat.label}</dt>
+                <dd>{stat.value}</dd>
+                <dd className="note">{stat.hint}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>
+            {mapNote(map)} {method}
+          </p>
+        </>
+      ) : (
+        <p>
+          The coordinates are the {dim}-D vectors themselves, not a projection; distances are Euclidean. The {region}{" "}
+          reaches the {result ? ordinal(result.k) : "k-th"} true neighbor
+          {radius !== undefined && ` (distance ${radius.toFixed(4)})`}, the same in both views: every true neighbor,
+          found or missed, lies within it; an approximate-only result lies on or outside it. {method}
+        </p>
+      )}
+      <p>{how}</p>
+    </About>
+  );
+}
+
+export function Legend({ dim, result, approx, hidden, onToggle, onMap, scale }: LegendProps) {
+  const compare = scale === undefined;
+  const cells = approx === "ivf" && compare;
   const items: Item[] = [
     { icon: ICONS.query, label: "Query" },
-    { icon: ICONS.vector, label: "Vector" },
-    ...(approx === "ivf" ? [{ icon: ICONS.scanned, label: "In a scanned cell" }] : []),
-    { icon: ICONS.correct, label: "Correct match", count: result?.matched_ids.length, toggle: "correct" },
-    { icon: ICONS.missed, label: "Missed neighbor", count: result?.missed_ids.length, toggle: "missed" },
-    {
-      icon: ICONS.approxOnly,
-      label: "Approximate only",
-      count: result?.incorrect_ids.length,
-      toggle: "approxOnly",
-    },
-    ...(map ? [] : [{ icon: ICONS.sphere, label: `Search ${region}`, toggle: "sphere" as const }]),
-    ...(approx === "ivf" ? [{ icon: ICONS.cells, label: "Cell center", toggle: "cells" as const }] : []),
+    ...(compare ? [{ icon: ICONS.vector, label: "Vector" }] : []),
+    ...(cells ? [{ icon: ICONS.scanned, label: "In a scanned cell" }] : []),
+    { icon: ICONS.correct, label: "Found", count: result?.matched_ids.length, toggle: "correct" },
+    { icon: ICONS.missed, label: "Missed", count: result?.missed_ids.length, toggle: "missed" },
+    { icon: ICONS.approxOnly, label: "Approximate only", count: result?.incorrect_ids.length, toggle: "approxOnly" },
+    ...(onMap ? [] : [{ icon: ICONS.sphere, label: `Search ${dim === 3 ? "sphere" : "circle"}`, toggle: "sphere" as const }]),
+    ...(cells ? [{ icon: ICONS.cells, label: "Cell center", toggle: "cells" as const }] : []),
   ];
   return (
-    <div className="legend">
-      <ul className="legend-items" aria-label="Legend; result classes can be hidden">
-        {items.map((item) => (
-          <li key={item.label}>
-            {item.toggle ? (
-              <button
-                type="button"
-                className="legend-item"
-                aria-pressed={!hidden.has(item.toggle)}
-                title={`${hidden.has(item.toggle) ? "Show" : "Hide"} in both views`}
-                onClick={() => item.toggle && onToggle(item.toggle)}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-                {item.count !== undefined && <span className="legend-count">{item.count}</span>}
-              </button>
-            ) : (
-              <span className="legend-item">
-                {item.icon}
-                <span>{item.label}</span>
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
-      <About title={coordinates(dim, map)}>
-        {map ? (
-          <>
-            <dl className="map-stats" aria-label="How well the map keeps neighborhoods">
-              {mapStats(
-                map,
-                result && result.map_recall !== null ? { k: result.k, mapRecall: result.map_recall } : undefined,
-              ).map((stat) => (
-                <div key={stat.label} className="map-stat">
-                  <dt>{stat.label}</dt>
-                  <dd>{stat.value}</dd>
-                  <dd className="note">{stat.hint}</dd>
-                </div>
-              ))}
-            </dl>
-            <p>
-              {mapNote(map)} {method}
-            </p>
-          </>
-        ) : (
-          <p>
-            The coordinates are the {dim}-D vectors themselves, not a projection; distances are Euclidean. The {region}{" "}
-            reaches the {result ? ordinal(result.k) : "k-th"} true neighbor
-            {radius !== undefined && ` (distance ${radius.toFixed(4)})`}, the same in both views: every true neighbor,
-            correct or missed, lies within it; an approximate-only result lies on or outside it. {method}
-          </p>
-        )}
-        <p>{gestures(dim, map !== undefined)}</p>
-      </About>
-    </div>
+    <ul className="legend" aria-label="Legend; result classes can be hidden">
+      {items.map((item) => (
+        <li key={item.label}>
+          {item.toggle ? (
+            <button
+              type="button"
+              className="legend-item"
+              aria-pressed={!hidden.has(item.toggle)}
+              title={`${hidden.has(item.toggle) ? "Show" : "Hide"} on the map`}
+              onClick={() => item.toggle && onToggle(item.toggle)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+              {item.count !== undefined && <span className="legend-count">{item.count}</span>}
+            </button>
+          ) : (
+            <span className="legend-item">
+              {item.icon}
+              <span>{item.label}</span>
+            </span>
+          )}
+        </li>
+      ))}
+      {scale && <li>{scale}</li>}
+    </ul>
   );
 }

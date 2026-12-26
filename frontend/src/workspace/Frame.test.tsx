@@ -4,11 +4,11 @@ import { Frame } from "./Frame";
 
 describe("Frame", () => {
   const html = renderToStaticMarkup(
-    <Frame title="docs" about="4,800 vectors" search="SEARCH" metrics="METRICS" stage="STAGE" settings="SETTINGS" results="RESULTS" />,
+    <Frame title="docs" search="SEARCH" metrics="METRICS" stage="STAGE" settings="SETTINGS" results="RESULTS" />,
   );
 
   it("reads from the search over the map to the settings and the results", () => {
-    const places = ["docs", "4,800 vectors", "SEARCH", "METRICS", "STAGE", "SETTINGS", "RESULTS"].map((w) => html.indexOf(w));
+    const places = ["docs", "SEARCH", "METRICS", "STAGE", "SETTINGS", "RESULTS"].map((w) => html.indexOf(w));
     expect(places).not.toContain(-1);
     expect(places).toEqual([...places].sort((a, b) => a - b));
   });

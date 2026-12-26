@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type ConfigResponse, type StoredDataset, type StoredSearchRequest, type StoredViewParams, api } from "../api";
 import { AdviceCard } from "../playground/AdviceCard";
 import { AskBox, type AskState } from "../playground/AskBox";
@@ -17,13 +17,13 @@ import {
   searchFrom,
   searchingMessage,
 } from "../playground/query";
-import { Legend } from "../playground/space/Legend";
+import { Legend, MapAbout, gestures, inspecting } from "../playground/space/Legend";
 import { SpaceSkeleton } from "../playground/space/SpaceSkeleton";
 import type { KeptCamera } from "../playground/space/stage";
 import { useHidden } from "../playground/useHidden";
 import { useRequest } from "../useRequest";
 import { Skeleton } from "../waiting";
-import { Frame, ViewTabs } from "./Frame";
+import { Frame, StageHead, ViewSwitch } from "./Frame";
 import { LiveTest } from "./LiveTest";
 import { ModelSetup } from "./ModelSetup";
 import { SearchSettings } from "./SearchSettings";
@@ -32,19 +32,25 @@ import type { Jobs } from "./jobs";
 // three.js loads with the vector space, the first time a page draws it.
 const VectorSpace = lazy(() => import("../playground/space/VectorSpace"));
 
-/** What the main part shows, one at a time. */
-type View = "space" | "quality" | "numbers" | "live";
+/** What the main part shows, one at a time, and its title. */
+type View = "projection" | "compare" | "numbers" | "live";
+const TITLES: Record<View, string> = {
+  projection: "Vector space",
+  compare: "Vector space",
+  numbers: "Query details",
+  live: "Live database",
+};
 
 /**
- * The views that can be used now, and no others. `searched` means that the page has searched,
- * `chosen` that the user picked the question or the spot, and not the page.
+ * The views to switch between: those that can be used now, and no others. The numbers of the query
+ * open from the row that shows the main ones. `chosen` means that the user picked the question or
+ * the spot, and not the page.
  */
-export function viewsOf({ live }: StoredDataset, searched: boolean, chosen: boolean): { view: View; name: string }[] {
+export function viewsOf({ live }: StoredDataset, chosen: boolean): { view: View; name: string }[] {
   const views: { view: View; name: string }[] = [
-    { view: "space", name: "Vector space" },
-    { view: "quality", name: "Map quality" },
+    { view: "projection", name: "Projection" },
+    { view: "compare", name: "Compare" },
   ];
-  if (searched) views.push({ view: "numbers", name: "Query details" });
   if (chosen && live !== null && live.problem === null) views.push({ view: "live", name: "Live database" });
   return views;
 }
@@ -97,9 +103,9 @@ export function Workspace({
   const { name } = dataset;
   const [params, setParams] = useState<Params>(() => storedParams(dataset, config));
   const [projection, setProjection] = useState<ProjectionSettings>(START_SETTINGS);
-  const camera = useRef<KeptCamera | null>(null);
-  const qualityCamera = useRef<KeptCamera | null>(null);
-  const [wantedView, setWantedView] = useState<View>("space");
+  const projectionCamera = useRef<KeptCamera | null>(null);
+  const compareCamera = useRef<KeptCamera | null>(null);
+  const [wantedView, setWantedView] = useState<View>("projection");
   const [start, setStart] = useState<Start | null>(null);
   const asked = start !== null && "question" in start ? start.question : null;
   // Asking again after an error sends the same question once more.
@@ -169,17 +175,11 @@ export function Workspace({
   };
 
   const model = dataset.question_model;
-  const views = viewsOf(dataset, start !== null || points.data !== undefined, asked !== null || spotted);
+  const views = viewsOf(dataset, asked !== null || spotted);
+  const searched = start !== null || points.data !== undefined;
   // The live test goes away with the search it was for.
-  const view = views.some((v) => v.view === wantedView) ? wantedView : "space";
-  const tabs = <ViewTabs views={views} view={view} onView={setWantedView} />;
-  const mapHead = (
-    <>
-      {tabs}
-      <DimensionChoice dimensions={config.dimensions} params={params} onChange={setParams} />
-    </>
-  );
-  const mapProblem = mapError && <p className="problem">The map could not be drawn: {mapError}</p>;
+  const view = wantedView === "numbers" ? "numbers" : (views.find((v) => v.view === wantedView)?.view ?? "projection");
+  const mapInView = view === "projection" || view === "compare";
   const failed = searchError && <p className="problem">The search failed: {searchError}</p>;
 
   const liveSearch =
@@ -189,24 +189,36 @@ export function Workspace({
         ? { dataset: sample, ...from, k: params.k }
         : null;
 
-  const vectorSpace = map ? (
-    <Suspense fallback={<SpaceSkeleton head={mapHead} message="Loading the vector space…" />}>
+  const waiting =
+    redrawing && !mapError
+      ? `Drawing the new t-SNE map of ${name}…`
+      : slow
+        ? searchingMessage(dataset, asked !== null)
+        : undefined;
+  const pending = search.dataKey !== searchKey;
+  const legend = (scale?: ReactNode) => (
+    <Legend
+      dim={params.dim}
+      result={onMap}
+      approx={params.approx}
+      hidden={hidden}
+      onToggle={toggle}
+      onMap
+      scale={scale}
+    />
+  );
+  const compare = map ? (
+    <Suspense fallback={<SpaceSkeleton message="Loading the vector space…" />}>
       <VectorSpace
         key={params.dim}
         dim={params.dim}
         points={map}
         map={mapKey}
-        camera={camera}
+        camera={compareCamera}
         metric="cosine"
-        waiting={
-          redrawing && !mapError
-            ? `Drawing the new t-SNE map of ${name}…`
-            : slow
-              ? searchingMessage(dataset, asked !== null)
-              : undefined
-        }
+        waiting={waiting}
         result={onMap}
-        pending={search.dataKey !== searchKey}
+        pending={pending}
         query={query}
         approx={approxLabel(params)}
         hidden={hidden}
@@ -215,37 +227,43 @@ export function Workspace({
         onQuery={pick}
         highlight={listed}
         onHover={setMarked}
-        head={mapHead}
-        footer={
-          <Legend
-            dim={params.dim}
-            result={onMap}
-            approx={params.approx}
-            hidden={hidden}
-            onToggle={toggle}
-            method={method(params)}
-            map={{
-              datasetDim: map.dataset_dim,
-              nPoints: map.points.length,
-              nSearched: map.n_searched,
-              nStored: map.n_stored,
-              qualityQueries: map.quality_queries,
-              quality: map.quality,
-              asked: asked !== null,
-            }}
-          />
-        }
+        footer={legend()}
       />
     </Suspense>
   ) : (
-    !mapError && <SpaceSkeleton head={mapHead} message={loadingMessage(name)} />
+    !mapError && <SpaceSkeleton message={loadingMessage(name)} />
   );
 
   const stage = (
     <>
-      {mapProblem}
-      {view === "space" && vectorSpace}
-      {view === "quality" && (map || !mapError) && (
+      <StageHead
+        title={TITLES[view]}
+        about={
+          mapInView &&
+          map && (
+            <MapAbout
+              dim={params.dim}
+              result={onMap}
+              method={view === "compare" ? method(params) : ""}
+              how={view === "compare" ? gestures(params.dim, true) : inspecting(params.dim)}
+              map={{
+                datasetDim: map.dataset_dim,
+                nPoints: map.points.length,
+                nSearched: map.n_searched,
+                nStored: map.n_stored,
+                qualityQueries: map.quality_queries,
+                quality: map.quality,
+                asked: asked !== null,
+              }}
+            />
+          )
+        }
+      >
+        {mapInView && <DimensionChoice dimensions={config.dimensions} params={params} onChange={setParams} />}
+        <ViewSwitch views={views} view={view} onView={setWantedView} />
+      </StageHead>
+      {mapInView && mapError && <p className="banner">The map could not be drawn: {mapError}</p>}
+      {view === "projection" && (map || !mapError) && (
         <ProjectionMode
           dataset={name}
           view={sample}
@@ -255,11 +273,16 @@ export function Workspace({
           loading={loadingMessage(name)}
           settings={projection}
           onSettings={setProjection}
-          camera={qualityCamera}
-          head={mapHead}
+          camera={projectionCamera}
+          search={{ result: onMap, pending, query, hidden }}
+          highlight={listed}
+          onHover={setMarked}
+          onSearch={pick}
+          waiting={waiting}
+          legend={legend}
         />
       )}
-      {(view === "numbers" || view === "live") && <header className="space-head">{tabs}</header>}
+      {view === "compare" && compare}
       {view === "numbers" && (
         <div className="view-body">
           {failed ??
@@ -303,7 +326,6 @@ export function Workspace({
   return (
     <Frame
       title={name}
-      about={`${dataset.n_vectors.toLocaleString("en-US")} vectors · ${dataset.dim.toLocaleString("en-US")} dimensions`}
       search={
         <AskBox
           dataset={dataset}
@@ -321,6 +343,8 @@ export function Workspace({
           source={sourceOf(asked !== null, spotted)}
           searching={searching}
           drawing={answer?.drawing ?? false}
+          details={view === "numbers"}
+          onDetails={searched ? (open) => setWantedView(open ? "numbers" : "projection") : undefined}
         />
       }
       stage={stage}

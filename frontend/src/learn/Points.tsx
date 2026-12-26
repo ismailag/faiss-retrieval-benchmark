@@ -5,13 +5,13 @@ import { MissCost } from "../playground/MissCost";
 import { MetricStrip, MetricsBar, NeighborTable } from "../playground/Results";
 import { type Dimension, type Params, paramsFrom } from "../playground/params";
 import { approxLabel, approxRequest, loadingMessage, method } from "../playground/query";
-import { Legend } from "../playground/space/Legend";
+import { Legend, MapAbout, gestures } from "../playground/space/Legend";
 import { SpaceSkeleton } from "../playground/space/SpaceSkeleton";
 import type { KeptCamera } from "../playground/space/stage";
 import { useHidden } from "../playground/useHidden";
 import { useRequest } from "../useRequest";
 import { Skeleton } from "../waiting";
-import { Frame, ViewTabs } from "../workspace/Frame";
+import { Frame, StageHead } from "../workspace/Frame";
 
 // three.js loads with the vector space, the first time a page draws it.
 const VectorSpace = lazy(() => import("../playground/space/VectorSpace"));
@@ -59,25 +59,9 @@ export function Points({ config }: { config: ConfigResponse }) {
   );
 
   const error = points.error ?? search.error;
-  const [view, setView] = useState<"space" | "numbers">("space");
-  const tabs = (
-    <ViewTabs
-      views={[
-        { view: "space", name: "Vector space" },
-        { view: "numbers", name: "Query details" },
-      ]}
-      view={view}
-      onView={setView}
-    />
-  );
-  const head = (
-    <>
-      {tabs}
-      <DimensionChoice dimensions={config.dimensions} params={params} onChange={setParams} />
-    </>
-  );
+  const [details, setDetails] = useState(false);
   const vectorSpace = shown ? (
-    <Suspense fallback={<SpaceSkeleton head={head} message="Loading the vector space…" />}>
+    <Suspense fallback={<SpaceSkeleton message="Loading the vector space…" />}>
       <VectorSpace
         key={params.dim}
         dim={params.dim}
@@ -95,7 +79,6 @@ export function Points({ config }: { config: ConfigResponse }) {
         onQuery={pick}
         highlight={listed}
         onHover={setMarked}
-        head={head}
         footer={
           <Legend
             dim={params.dim}
@@ -103,19 +86,25 @@ export function Points({ config }: { config: ConfigResponse }) {
             approx={params.approx}
             hidden={hidden}
             onToggle={toggle}
-            method={method(params)}
+            onMap={false}
           />
         }
       />
     </Suspense>
   ) : (
-    !error && <SpaceSkeleton head={head} message={loadingMessage(undefined)} />
+    !error && <SpaceSkeleton message={loadingMessage(undefined)} />
   );
   return (
     <Frame
       title="Made-up points"
-      about={`${params.n_points.toLocaleString("en-US")} points · ${params.dim} dimensions`}
-      search={<p className="note">To search, click a point or drag the query.</p>}
+      search={
+        <p className="lead">
+          <strong>
+            {params.n_points.toLocaleString("en-US")} made-up points in {params.dim}-D.
+          </strong>{" "}
+          To search, click a point or drag the query.
+        </p>
+      }
       metrics={
         <MetricStrip
           k={params.k}
@@ -124,26 +113,41 @@ export function Points({ config }: { config: ConfigResponse }) {
           source="The query on the map"
           searching={!error && (search.loading || points.loading)}
           drawing={false}
+          details={details}
+          onDetails={setDetails}
         />
       }
       stage={
         <>
+          {details ? (
+            <StageHead title="Query details">
+              <button type="button" className="button" onClick={() => setDetails(false)}>
+                Back to the map
+              </button>
+            </StageHead>
+          ) : (
+            <StageHead
+              title="Vector space"
+              about={
+                <MapAbout dim={params.dim} result={result} method={method(params)} how={gestures(params.dim, false)} />
+              }
+            >
+              <DimensionChoice dimensions={config.dimensions} params={params} onChange={setParams} />
+            </StageHead>
+          )}
           {error && <div className="banner">Request failed: {error}</div>}
-          {view === "space" && vectorSpace}
-          {view === "numbers" && (
-            <>
-              <header className="space-head">{tabs}</header>
-              <div className="view-body">
-                {result ? (
-                  <>
-                    <MetricsBar result={result} loading={search.loading || points.loading} />
-                    <NeighborTable result={result} />
-                  </>
-                ) : (
-                  !error && <Skeleton rows={4} message="Searching…" />
-                )}
-              </div>
-            </>
+          {!details && vectorSpace}
+          {details && (
+            <div className="view-body">
+              {result ? (
+                <>
+                  <MetricsBar result={result} loading={search.loading || points.loading} />
+                  <NeighborTable result={result} />
+                </>
+              ) : (
+                !error && <Skeleton rows={4} message="Searching…" />
+              )}
+            </div>
           )}
         </>
       }

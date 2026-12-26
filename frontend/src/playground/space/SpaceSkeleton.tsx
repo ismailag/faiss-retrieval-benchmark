@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { Waiting } from "../../waiting";
 import { TITLES } from "./encoding";
 
@@ -9,34 +8,33 @@ import { TITLES } from "./encoding";
  */
 export function SpaceSkeleton({
   message,
-  titles = [TITLES.exact, TITLES.approx],
-  head,
+  single = false,
 }: {
   message: string;
-  /** One view per title, side by side. */
-  titles?: readonly string[];
-  /** In the toolbar, as in the view that comes. */
-  head?: ReactNode;
+  /** One view, as in the projection, and not two side by side. */
+  single?: boolean;
 }) {
   return (
     <section className="space space-skeleton" aria-label="Vector space" aria-busy="true">
-      <header className="space-head">
-        {head}
-        <span className="skeleton-bar" aria-hidden="true" />
-      </header>
-      <div className="space-stage" data-views={titles.length}>
+      <div className="space-stage" data-views={single ? 1 : 2}>
         <p className="space-redrawing" role="status">
           <Waiting>{message}</Waiting>
         </p>
-        {titles.map((title) => (
+        {(single ? [null] : [TITLES.exact, TITLES.approx]).map((title) => (
           <div key={title} className="space-view skeleton-view">
             <div className="skeleton-cloud" aria-hidden="true" />
-            <div className="space-view-head">
-              <h3>{title}</h3>
-            </div>
+            {title && (
+              <div className="space-view-head">
+                <h3>{title}</h3>
+              </div>
+            )}
           </div>
         ))}
       </div>
+      <footer className="space-foot" aria-hidden="true">
+        <span className="skeleton-bar" />
+        <span className="skeleton-bar" />
+      </footer>
     </section>
   );
 }

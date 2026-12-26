@@ -37,9 +37,7 @@ export interface VectorSpaceProps {
   highlight: number | null;
   /** The result whose mark is under the pointer, for the list. */
   onHover: (id: number | null) => void;
-  /** In the toolbar, before the tools of the views. */
-  head?: ReactNode;
-  /** Drawn under the views: the legend. */
+  /** Drawn under the views, before their tools: the legend. */
   footer?: ReactNode;
   /** Set while a new map of the same dataset or a slow search loads: what is drawn dims under
    * this message. */
@@ -68,7 +66,6 @@ export default function VectorSpace({
   onQuery,
   highlight,
   onHover,
-  head,
   footer,
   waiting,
 }: VectorSpaceProps) {
@@ -128,7 +125,6 @@ export default function VectorSpace({
   if (failure) {
     return (
       <section className="space" aria-label="Vector space">
-        <header className="space-head">{head}</header>
         <div className="banner">
           {failure === "webgl"
             ? "The vector space needs WebGL, which this browser does not provide. The search, the chunks and the numbers still work."
@@ -140,30 +136,6 @@ export default function VectorSpace({
 
   return (
     <section className="space" aria-label="Vector space">
-      <header className="space-head">
-        {head}
-        <div className="space-tools">
-          <button
-            type="button"
-            className="space-sync"
-            aria-pressed={sync}
-            title={sync ? "Both views share one camera" : "Each view has its own camera"}
-            onClick={() => onSync(!sync)}
-          >
-            <LinkIcon />
-            Sync cameras
-          </button>
-          <span className="space-tools-gap" aria-hidden="true" />
-          <button type="button" onClick={() => engine.current?.focus()} title="Center on the query (F)">
-            <FocusIcon />
-            Focus query
-          </button>
-          <button type="button" onClick={() => engine.current?.reset()} title="Back to the starting view (R)">
-            <ResetIcon />
-            Reset view
-          </button>
-        </div>
-      </header>
       <div className="space-stage" ref={stage} data-redrawing={waiting ? "" : undefined}>
         {waiting && (
           <p className="space-redrawing" role="status">
@@ -216,7 +188,30 @@ export default function VectorSpace({
           </div>
         ))}
       </div>
-      {footer && <footer className="space-foot">{footer}</footer>}
+      <footer className="space-foot">
+        {footer}
+        <div className="space-tools">
+          <button
+            type="button"
+            className="space-sync"
+            aria-pressed={sync}
+            title={sync ? "Both views share one camera" : "Each view has its own camera"}
+            onClick={() => onSync(!sync)}
+          >
+            <LinkIcon />
+            Sync cameras
+          </button>
+          <span className="space-tools-gap" aria-hidden="true" />
+          <button type="button" onClick={() => engine.current?.focus()} title="Center on the query (F)">
+            <FocusIcon />
+            Focus
+          </button>
+          <button type="button" onClick={() => engine.current?.reset()} title="Back to the starting view (R)">
+            <ResetIcon />
+            Reset view
+          </button>
+        </div>
+      </footer>
     </section>
   );
 }

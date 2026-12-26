@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { type QuestionModel, type StoredDataset, api } from "../api";
+import { ReturnIcon, SearchIcon } from "../icons";
 import { Waiting } from "../waiting";
 import { KeyForm } from "../workspace/KeyForm";
 
@@ -22,7 +23,7 @@ function status(state: AskState, { name, host }: QuestionModel): string {
 function blocked({ name, has_text }: StoredDataset): string {
   return has_text
     ? `${name} takes no questions yet. First set the model that made its vectors.`
-    : `${name} holds no text, so it takes no questions. To search, click a spot on the map.`;
+    : `${name} holds no text, so it takes no questions. To search, pick a dot on the map, or click any spot in Compare.`;
 }
 
 /**
@@ -59,17 +60,22 @@ export function AskBox({
         <label htmlFor="question" className="hidden-label">
           Search {dataset.name}
         </label>
+        <SearchIcon />
         <input
           id="question"
           type="text"
           autoComplete="off"
           placeholder={model ? "Type a question or a few words" : "Not available for this dataset"}
           disabled={!model}
+          // The browser asks for a question when there is none, so the button never looks switched off.
+          required
+          pattern=".*\S.*"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
         />
-        <button type="submit" className="button primary" disabled={!question || !model}>
+        <button type="submit" className="button primary" disabled={!model}>
           Search
+          <ReturnIcon />
         </button>
       </form>
       <div className="ask-status">

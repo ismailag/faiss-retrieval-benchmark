@@ -24,6 +24,11 @@ export function idOf(points: SpacePoints, index: number): number {
   return points.rows?.[index] ?? index;
 }
 
+/** The index of the drawn point with this id, or -1 when the map does not draw it. */
+export function dotOf(points: SpacePoints, id: number): number {
+  return points.rows ? points.rows.indexOf(id) : id in points.points ? id : -1;
+}
+
 export type Vec3 = readonly [number, number, number];
 export type Mode = "exact" | "approx";
 

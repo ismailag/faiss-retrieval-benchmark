@@ -70,6 +70,17 @@ describe("MetricsBar", () => {
   });
 });
 
+describe("the notes under all numbers of a query", () => {
+  const notes = (result: SearchResponse) => text(renderToStaticMarkup(<MetricsBar result={result} loading={false} />));
+
+  it("say what each main number is, and that they are no benchmark", () => {
+    expect(notes(HNSW)).toContain("Recall: the share of the true nearest neighbors, found by exact search");
+    expect(notes(HNSW)).toContain("median and min–max of 25 alternating repeats");
+    expect(notes(HNSW)).toContain("Speedup: exact median over approximate median, shown only when");
+    expect(notes(HNSW)).toContain("Not a benchmark");
+  });
+});
+
 describe("the time to embed a question", () => {
   it("is shown next to the search times, and only for a question", () => {
     const bar = (result: SearchResponse, model: QuestionModel) =>
@@ -149,41 +160,65 @@ describe("the numbers of a query", () => {
     timing_us: { exact: { median: 480, min: 400, max: 900 }, approx: { median: 120, min: 100, max: 300 }, repeats: 25 },
   };
   const of = (result: SearchResponse) => queryMetrics(result.k, result.approx_index, result);
-  const strip = (result: SearchResponse | undefined, more: { searching?: boolean; drawing?: boolean } = {}) =>
+  const strip = (result: SearchResponse | undefined, more: Partial<Parameters<typeof MetricStrip>[0]> = {}) =>
     renderToStaticMarkup(
-      <MetricStrip k={3} approx="hnsw" result={result} source="Your question" searching={false} drawing={false} {...more} />,
+      <MetricStrip
+        k={3}
+        approx="hnsw"
+        result={result}
+        source="Your question"
+        searching={false}
+        drawing={false}
+        details={false}
+        onDetails={() => {}}
+        {...more}
+      />,
     );
 
   it("are the measured ones, each with what it stands on", () => {
     expect(of(FAST)).toEqual([
-      { label: "Recall@3", value: "0.67", detail: "2 of 3 true neighbors" },
-      { label: "Search latency", value: "120 µs", detail: "100 µs – 300 µs", timed: true },
+      { label: "Recall@3", value: "66.7%", detail: "2 of 3 true neighbors" },
+      { label: "Latency", value: "120 µs", detail: "median; the repeats took 100 µs – 300 µs", timed: true },
       { label: "Speedup", value: "4.0×", detail: "exact search: 480 µs", timed: true },
     ]);
   });
 
-  it("claim no speedup without a clear one", () => {
-    expect(of(HNSW)[2]).toEqual({ label: "Speedup", value: "–", detail: "no measurable difference", timed: true });
+  it("round no recall up to 100%", () => {
+    const recall = (value: number) => queryMetrics(200, "hnsw", { ...FAST, k: 200, recall: value })[0]?.value;
+    expect([1, 0.995, 0.9, 0].map(recall)).toEqual(["100%", "99.5%", "90%", "0%"]);
+  });
+
+  it("claim no speedup without a clear one, and say so next to it", () => {
+    expect(of(HNSW)[2]).toEqual({
+      label: "Speedup",
+      value: "–",
+      detail: "The times of both searches overlap.",
+      caveat: "no measurable difference",
+      timed: true,
+    });
+    expect(text(strip(HNSW))).toContain("Speedup no measurable difference –");
   });
 
   it("count the scanned vectors for IVF only: FAISS does not count them for HNSW here", () => {
-    expect(of(IVF)[3]).toEqual({ label: "Vectors scanned", value: "4", detail: "of 5 · 80%" });
+    expect(of(IVF)[3]).toEqual({ label: "Scanned", value: "80%", detail: "4 of 5 vectors" });
     expect(of(FAST)).toHaveLength(3);
   });
 
   it("have their places before the first result, and no value", () => {
     expect(queryMetrics(10, "ivf").map((m) => [m.label, m.value])).toEqual([
       ["Recall@10", null],
-      ["Search latency", null],
+      ["Latency", null],
       ["Speedup", null],
-      ["Vectors scanned", null],
+      ["Scanned", null],
     ]);
   });
 
-  it("say which query they are for, and that they are no benchmark", () => {
-    const shown = text(strip(FAST));
-    expect(shown).toContain("This query Your question");
-    expect(shown).toContain("Not a benchmark");
+  it("say which query they are for, and open its other numbers", () => {
+    expect(strip(FAST)).toContain('aria-label="Numbers of this query"');
+    expect(text(strip(FAST))).toContain("Your question Query details");
+    expect(strip(FAST)).toMatch(/<button[^>]*aria-pressed="false"/);
+    expect(strip(FAST, { details: true })).toMatch(/<button[^>]*aria-pressed="true"/);
+    expect(strip(undefined, { onDetails: undefined })).not.toContain("<button");
   });
 
   it("wait as gray bars while the first search runs, and as dashes before it", () => {
@@ -195,8 +230,8 @@ describe("the numbers of a query", () => {
 
   it("mark only the times as uncertain while the map is drawn", () => {
     const shown = strip(FAST, { drawing: true });
-    expect(shown.match(/while the map was drawn/g)).toHaveLength(2);
-    expect(text(shown)).toContain("0.67 2 of 3 true neighbors");
+    expect(text(shown).match(/while the map was drawn/g)).toHaveLength(2);
+    expect(text(shown)).toContain("Recall@3 66.7%");
     expect(strip(FAST)).not.toContain("while the map was drawn");
   });
 });

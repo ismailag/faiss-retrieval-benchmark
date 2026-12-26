@@ -13,8 +13,12 @@ const box = (state: AskState, dataset = DOCS, more: { error?: string } = {}) =>
 
 describe("AskBox", () => {
   it("cannot send an empty question", () => {
-    expect(box("idle")).toMatch(/<button[^>]* disabled/);
-    expect(box("idle")).not.toMatch(/<input[^>]* disabled/);
+    // The browser sends no form with an empty field, or with one that has only spaces.
+    const field = /<input[^>]*>/.exec(box("idle"))?.[0] ?? "";
+    expect(field).toContain(' required=""');
+    const pattern = new RegExp(`^(?:${/pattern="([^"]*)"/.exec(field)?.[1]})$`);
+    expect(["   ", "rivers", " where? "].map((text) => pattern.test(text))).toEqual([false, true, true]);
+    expect(field).not.toContain(" disabled");
   });
 
   it("says why there is no answer", () => {
@@ -74,7 +78,7 @@ describe("AskBox on a dataset that takes no questions", () => {
   it("tells a missing model from a missing text", () => {
     expect(textOf(box("idle", OTHER_MODEL))).toContain("First set the model that made its vectors");
     expect(textOf(box("idle", NO_TEXT))).toContain("holds no text");
-    expect(textOf(box("idle", NO_TEXT))).toContain("click a spot on the map");
+    expect(textOf(box("idle", NO_TEXT))).toContain("pick a dot on the map, or click any spot in Compare");
     expect(textOf(box("idle", NO_TEXT))).not.toContain("model");
   });
 });

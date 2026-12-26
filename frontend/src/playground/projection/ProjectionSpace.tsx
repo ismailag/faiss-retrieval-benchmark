@@ -3,11 +3,11 @@ import { Waiting } from "../../waiting";
 import type { SpacePoints } from "../space/encoding";
 import { Axes, FocusIcon, ResetIcon } from "../space/parts";
 import type { KeptCamera, ViewElements } from "../space/stage";
-import { ProjectionEngine, type Selection } from "./engine";
+import { type DrawnSearch, ProjectionEngine, type Selection } from "./engine";
 
 /**
- * One full-width view of a map, colored by score. Loaded with three.js the first time the
- * projection mode draws it.
+ * One full-width view of a map: its dots colored by score, and the search on it. Loaded with
+ * three.js the first time the projection mode draws it.
  */
 
 export interface ProjectionSpaceProps {
@@ -24,15 +24,19 @@ export interface ProjectionSpaceProps {
   selection: Selection | null;
   /** The reader clicked a dot, or (null) empty space or Escape. */
   onSelect: (row: number | null) => void;
+  search: DrawnSearch;
+  /** The result that the list of results points at; its mark gets the ring of a hover. */
+  highlight: number | null;
+  /** The result whose mark is under the pointer, for the list. */
+  onHover: (id: number | null) => void;
   /** Over the view, on the right: the selected vector. */
   inspector: ReactNode;
-  /** Over the view: the numbers of the whole map. */
-  headline: ReactNode;
-  /** In the toolbar, before the tools of the view. */
-  head?: ReactNode;
-  footer: ReactNode;
-  /** Set while a new map loads: the old one dims under this message. */
-  redrawing?: string;
+  /** Between the view and its legend: the numbers of the whole map. */
+  quality: ReactNode;
+  /** Under the view, before its tools: the legend. */
+  legend: ReactNode;
+  /** Set while a new map or a slow search loads: what is drawn dims under this message. */
+  waiting?: string;
 }
 
 export default function ProjectionSpace({
@@ -44,17 +48,19 @@ export default function ProjectionSpace({
   describe,
   selection,
   onSelect,
+  search,
+  highlight,
+  onHover,
   inspector,
-  headline,
-  head,
-  footer,
-  redrawing,
+  quality,
+  legend,
+  waiting,
 }: ProjectionSpaceProps) {
   const stage = useRef<HTMLDivElement | null>(null);
   const parts = useRef<Partial<ViewElements>>({});
   const engine = useRef<ProjectionEngine | null>(null);
-  const latest = useRef({ map, describe, onSelect });
-  latest.current = { map, describe, onSelect };
+  const latest = useRef({ map, describe, onSelect, onHover });
+  latest.current = { map, describe, onSelect, onHover };
   const [failure, setFailure] = useState<"webgl" | "lost" | null>(null);
 
   useEffect(() => {
@@ -71,6 +77,7 @@ export default function ProjectionSpace({
           camera: kept?.map === latest.current.map ? kept.camera : undefined,
           describe: (row) => latest.current.describe(row),
           onSelect: (row) => latest.current.onSelect(row),
+          onHover: (id) => latest.current.onHover(id),
           onLost: () => setFailure("lost"),
         },
       );
@@ -84,6 +91,7 @@ export default function ProjectionSpace({
       if (state) camera.current = { map: latest.current.map, camera: state };
       created.dispose();
       engine.current = null;
+      latest.current.onHover(null);
     };
     // The playground mounts a new view when the dimension changes.
   }, [dim, camera]);
@@ -91,41 +99,31 @@ export default function ProjectionSpace({
   useEffect(() => engine.current?.setPoints(points), [points]);
   useEffect(() => engine.current?.setScores(scores), [points, scores]);
   useEffect(() => engine.current?.setSelection(selection), [points, selection]);
+  const { result, pending, query, hidden } = search;
+  useEffect(
+    () => engine.current?.setSearch({ result, pending, query, hidden }),
+    [result, pending, query, hidden],
+  );
+  useEffect(() => engine.current?.setHighlight(highlight), [highlight]);
 
   if (failure) {
     return (
-      <section className="space" aria-label="Projection quality">
-        <header className="space-head">{head}</header>
+      <section className="space" aria-label="Projection">
         <div className="banner">
           {failure === "webgl"
-            ? "The projection view needs WebGL, which this browser does not provide."
-            : "The projection view stopped: the browser lost its GPU context. Reload the page to draw it again."}
+            ? "The projection needs WebGL, which this browser does not provide. The search, the chunks and the numbers still work."
+            : "The projection stopped: the browser lost its GPU context. Reload the page to draw it again."}
         </div>
       </section>
     );
   }
 
   return (
-    <section className="space projection" aria-label="Projection quality">
-      <header className="space-head">
-        {head}
-        <div className="space-tools">
-          {selection && (
-            <button type="button" onClick={() => engine.current?.focus()} title="Center on the selected vector (F)">
-              <FocusIcon />
-              Focus vector
-            </button>
-          )}
-          <button type="button" onClick={() => engine.current?.reset()} title="Back to the starting view (R)">
-            <ResetIcon />
-            Reset view
-          </button>
-        </div>
-      </header>
-      <div className="space-stage" data-views={1} ref={stage} data-redrawing={redrawing ? "" : undefined}>
-        {redrawing && (
+    <section className="space projection" aria-label="Projection">
+      <div className="space-stage" data-views={1} ref={stage} data-redrawing={waiting ? "" : undefined}>
+        {waiting && (
           <p className="space-redrawing" role="status">
-            <Waiting>{redrawing}</Waiting>
+            <Waiting>{waiting}</Waiting>
           </p>
         )}
         <div
@@ -136,7 +134,7 @@ export default function ProjectionSpace({
           tabIndex={0}
           role="application"
           aria-roledescription={`${dim}-D scatter plot`}
-          aria-label={`Map colored by neighborhood recall. ${dim === 3 ? "Drag to rotate" : "Drag to pan"}, scroll to zoom, click a dot to inspect it. F focuses on it, Escape clears it, R resets the view.`}
+          aria-label={`Map colored by neighborhood recall. ${dim === 3 ? "Drag to rotate" : "Drag to pan"}, scroll to zoom, click a dot to inspect it. F focuses on it or on the query, Escape clears it, R resets the view.`}
         >
           {/* The map's axes have no units, so their labels stay hidden (space.css). */}
           <div
@@ -159,10 +157,26 @@ export default function ProjectionSpace({
             }}
           />
         </div>
-        <div className="projection-headline">{headline}</div>
         {inspector}
       </div>
-      <footer className="space-foot">{footer}</footer>
+      {quality}
+      <footer className="space-foot">
+        {legend}
+        <div className="space-tools">
+          <button
+            type="button"
+            onClick={() => engine.current?.focus()}
+            title={`Center on the ${selection ? "selected vector" : "query"} (F)`}
+          >
+            <FocusIcon />
+            Focus
+          </button>
+          <button type="button" onClick={() => engine.current?.reset()} title="Back to the starting view (R)">
+            <ResetIcon />
+            Reset view
+          </button>
+        </div>
+      </footer>
     </section>
   );
 }

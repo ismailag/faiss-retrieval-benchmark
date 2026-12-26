@@ -32,6 +32,7 @@ function inspector(
       hidden={new Set(hidden)}
       onToggle={() => {}}
       onSelect={() => {}}
+      onSearch={() => {}}
     />,
   );
   return html;
@@ -46,6 +47,10 @@ describe("inspector", () => {
     expect(shown).toContain("Preserved 1 near in 100-D and on the map");
     expect(shown).toContain("Displaced 1 near in 100-D, drawn farther away");
     expect(shown).toContain("False 1 near on the map, farther in 100-D");
+  });
+
+  it("offers a search from the vector: on the projection, a click only inspects it", () => {
+    expect(inspector(NEIGHBORS)).toMatch(/<button[^>]*>Search from this dot</);
   });
 
   it("gives each neighbor its true rank before its map rank", () => {

@@ -48,6 +48,7 @@ export function Inspector({
   hidden,
   onToggle,
   onSelect,
+  onSearch,
 }: {
   /** The inspected dot. */
   row: number;
@@ -66,6 +67,8 @@ export function Inspector({
   onToggle: (group: Group) => void;
   /** Inspect another vector, or none. */
   onSelect: (row: number | null) => void;
+  /** Search from the inspected dot. */
+  onSearch: () => void;
 }) {
   return (
     <aside className="inspector" aria-label={`Vector ${idOf(row)}`}>
@@ -83,6 +86,9 @@ export function Inspector({
           recall@{k} · keeps {Math.round(recall * k)} of {k}
         </small>
       </p>
+      <button type="button" className="button" onClick={onSearch}>
+        Search from this dot
+      </button>
       {passage && (
         <section>
           <small>source id {passage.id}</small>

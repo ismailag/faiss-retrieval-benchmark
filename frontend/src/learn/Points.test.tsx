@@ -7,7 +7,7 @@ describe("Made-up points", () => {
   const html = renderToStaticMarkup(<Points config={CONFIG} />);
 
   it("offers both dimensions next to the views, and says how to search", () => {
-    for (const word of ["Vector space", "Query details", "2-D", "3-D"]) expect(textOf(html)).toContain(word);
+    for (const word of ["Vector space", "2-D", "3-D"]) expect(textOf(html)).toContain(word);
     expect(textOf(html)).toContain("To search, click a point or drag the query");
   });
 

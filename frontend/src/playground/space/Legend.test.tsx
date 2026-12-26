@@ -1,5 +1,8 @@
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { coordinates, gestures, type MapInfo, mapNote, mapStats } from "./Legend";
+import { textOf } from "../fixtures";
+import { Legend, coordinates, gestures, inspecting, type MapInfo, mapNote, mapStats } from "./Legend";
 
 const MAP: MapInfo = {
   datasetDim: 100,
@@ -85,7 +88,7 @@ describe("t-SNE map numbers", () => {
   });
 });
 
-describe("the line next to the legend", () => {
+describe("the line next to the title of the map", () => {
   it("says at once that a map is a projection, and how much it keeps", () => {
     expect(coordinates(2, MAP)).toMatch(/^t-SNE map · keeps \d+% of the 10 nearest neighbors$/);
     expect(coordinates(2, { ...MAP, quality: [] })).toBe("t-SNE map");
@@ -101,5 +104,38 @@ describe("gestures", () => {
     expect(gestures(2, true)).toContain("click anywhere to search");
     expect(gestures(3, true)).toContain("click a dot to search from its spot");
     expect(gestures(3, false)).toContain("click a point to search from it");
+  });
+});
+
+describe("how to use the projection", () => {
+  it("says that a click inspects a dot, and where a click searches", () => {
+    for (const dim of [2, 3] as const) {
+      expect(inspecting(dim)).toContain("click a dot to inspect it");
+      expect(inspecting(dim)).toContain("Compare");
+    }
+    expect(inspecting(3)).toContain("Drag to rotate");
+  });
+});
+
+describe("the legend", () => {
+  const legend = (scale?: ReactNode) =>
+    textOf(
+      renderToStaticMarkup(
+        <Legend dim={3} result={undefined} approx="ivf" hidden={new Set()} onToggle={() => {}} onMap scale={scale} />,
+      ),
+    );
+
+  it("names the marks of the comparison, with the cells of an IVF search", () => {
+    for (const word of ["Query", "Vector", "In a scanned cell", "Found", "Missed", "Approximate only", "Cell center"]) {
+      expect(legend()).toContain(word);
+    }
+  });
+
+  it("names only what the projection draws, also when its colors are not known", () => {
+    for (const shown of [legend("COLORS"), legend(false)]) {
+      for (const word of ["Query", "Found", "Missed", "Approximate only"]) expect(shown).toContain(word);
+      expect(shown).not.toMatch(/Vector|cell/i);
+    }
+    expect(legend("COLORS")).toContain("COLORS");
   });
 });

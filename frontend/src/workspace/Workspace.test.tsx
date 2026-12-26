@@ -23,27 +23,21 @@ describe("askState", () => {
 });
 
 describe("viewsOf", () => {
-  const names = (dataset: StoredDataset, searched: boolean, chosen: boolean) =>
-    viewsOf(dataset, searched, chosen).map((view) => view.name);
+  const names = (dataset: StoredDataset, chosen: boolean) => viewsOf(dataset, chosen).map((view) => view.name);
 
-  it("offers only what can be used now", () => {
-    expect(names({ ...DOCS, live: LIVE }, false, false)).toEqual(["Vector space", "Map quality"]);
-    expect(names({ ...DOCS, live: LIVE }, true, true)).toEqual([
-      "Vector space",
-      "Map quality",
-      "Query details",
-      "Live database",
-    ]);
+  it("starts with the one map, and offers the comparison next to it", () => {
+    expect(names(DOCS, false)).toEqual(["Projection", "Compare"]);
   });
 
-  it("does not test the real database with a search that the user did not choose", () => {
-    expect(names({ ...DOCS, live: LIVE }, true, false)).not.toContain("Live database");
+  it("offers only what can be used now", () => {
+    expect(names({ ...DOCS, live: LIVE }, false)).toEqual(["Projection", "Compare"]);
+    expect(names({ ...DOCS, live: LIVE }, true)).toEqual(["Projection", "Compare", "Live database"]);
   });
 
   it("says nothing about a real database that cannot be tested", () => {
-    expect(names(DOCS, true, true)).not.toContain("Live database");
+    expect(names(DOCS, true)).not.toContain("Live database");
     const problem = { host: "localhost:6333", problem: "the copy has other vectors" };
-    expect(names({ ...DOCS, live: problem }, true, true)).not.toContain("Live database");
+    expect(names({ ...DOCS, live: problem }, true)).not.toContain("Live database");
   });
 });
 
@@ -60,15 +54,22 @@ describe("Workspace", () => {
     inOrder(
       page(),
       "docs",
-      "4,800 vectors",
       "Search",
+      "Recall@10",
       "Vector space",
-      "Map quality",
+      "Projection",
+      "Compare",
       "Retrieval",
       "Advanced settings",
       "Recommended settings",
       "Retrieved chunks",
     );
+  });
+
+  it("opens on the one map, not on the comparison", () => {
+    expect(page()).toMatch(/aria-pressed="true"[^>]*>Projection</);
+    expect(page()).toMatch(/aria-pressed="false"[^>]*>Compare</);
+    expect(page().match(/skeleton-view/g)).toHaveLength(1);
   });
 
   it("draws the map at once, and says so while it is on its way", () => {
@@ -84,7 +85,7 @@ describe("Workspace", () => {
 
   it("asks for a spot, not for a question, when the data holds no text", () => {
     const html = textOf(page({ ...DOCS, has_text: false, question_model: null }));
-    expect(html).toContain("click a spot on the map");
+    expect(html).toContain("To search, pick a dot on the map");
     expect(html).not.toContain("Your best texts");
   });
 

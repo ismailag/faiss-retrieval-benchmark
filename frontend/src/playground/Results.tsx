@@ -1,4 +1,3 @@
-import { About } from "../About";
 import type { QuestionModel, SearchResponse } from "../api";
 
 const micro = (v: number) => (v < 100 ? v.toFixed(1) : v.toFixed(0));
@@ -32,40 +31,57 @@ export interface QueryMetric {
   label: string;
   value: string | null;
   detail: string;
+  /** What the reader must know with the number, next to its name. */
+  caveat?: string;
   /** A time: other work on the computer changes it. */
   timed?: true;
 }
 
+/** A share in percent; less than all of it is never rounded up to 100%. */
+function percent(share: number): string {
+  const value = Math.min(Math.round(share * 1_000) / 10, share < 1 ? 99.9 : 100);
+  return `${value.toFixed(Number.isInteger(value) ? 0 : 1)}%`;
+}
+
 /** The numbers of one query. Only what was measured: FAISS counts the scanned vectors for IVF here. */
 export function queryMetrics(k: number, approx: "hnsw" | "ivf", result?: SearchResponse): QueryMetric[] {
-  const labels = [`Recall@${result?.k ?? k}`, "Search latency", "Speedup"];
+  const labels = [`Recall@${result?.k ?? k}`, "Latency", "Speedup"];
   if (!result) {
-    return [...labels, ...(approx === "ivf" ? ["Vectors scanned"] : [])].map((label) => ({ label, value: null, detail: "" }));
+    return [...labels, ...(approx === "ivf" ? ["Scanned"] : [])].map((label) => ({ label, value: null, detail: "" }));
   }
   const times = result.timing_us;
   const factor = speedup(times);
   const [recall = "", latency = "", faster = ""] = labels;
   const metrics: QueryMetric[] = [
-    { label: recall, value: result.recall.toFixed(2), detail: `${result.matched_ids.length} of ${result.k} true neighbors` },
+    { label: recall, value: percent(result.recall), detail: `${result.matched_ids.length} of ${result.k} true neighbors` },
     {
       label: latency,
       value: duration(times.approx.median),
-      detail: `${duration(times.approx.min)} – ${duration(times.approx.max)}`,
+      detail: `median; the repeats took ${duration(times.approx.min)} – ${duration(times.approx.max)}`,
       timed: true,
     },
-    {
-      label: faster,
-      value: factor === null ? "–" : `${factor.toFixed(factor < 10 ? 1 : 0)}×`,
-      detail: factor === null ? "no measurable difference" : `exact search: ${duration(times.exact.median)}`,
-      timed: true,
-    },
+    factor === null
+      ? {
+          label: faster,
+          value: "–",
+          detail: "The times of both searches overlap.",
+          caveat: "no measurable difference",
+          timed: true,
+        }
+      : {
+          label: faster,
+          value: `${factor.toFixed(factor < 10 ? 1 : 0)}×`,
+          detail: `exact search: ${duration(times.exact.median)}`,
+          timed: true,
+        },
   ];
   if (result.ivf) {
     const { points_compared: scanned } = result.ivf;
+    const total = result.n_searched;
     metrics.push({
-      label: "Vectors scanned",
-      value: scanned.toLocaleString("en-US"),
-      detail: `of ${result.n_searched.toLocaleString("en-US")} · ${((100 * scanned) / result.n_searched).toPrecision(2)}%`,
+      label: "Scanned",
+      value: percent(scanned / total),
+      detail: `${scanned.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} vectors`,
     });
   }
   return metrics;
@@ -79,6 +95,8 @@ export function MetricStrip({
   source,
   searching,
   drawing,
+  details,
+  onDetails,
 }: {
   k: number;
   approx: "hnsw" | "ivf";
@@ -89,37 +107,35 @@ export function MetricStrip({
   searching: boolean;
   /** The server drew the map while it measured, on several threads: the times are longer than usual. */
   drawing: boolean;
+  /** The page shows every number of the query in place of the map. */
+  details: boolean;
+  /** Missing before the first search. */
+  onDetails?: (open: boolean) => void;
 }) {
   return (
     <section className="strip" aria-label="Numbers of this query" aria-busy={searching}>
-      <div className="strip-name">
-        This query
-        <small>{source}</small>
-      </div>
       <dl>
-        {queryMetrics(k, approx, result).map(({ label, value, detail, timed }) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value ?? (searching ? <span className="skeleton-line" /> : "–")}</dd>
-            <dd className="strip-detail">{timed && drawing && value !== null ? "while the map was drawn" : detail}</dd>
-          </div>
-        ))}
+        {queryMetrics(k, approx, result).map(({ label, value, detail, caveat, timed }) => {
+          const says = timed && drawing && value !== null ? "while the map was drawn" : caveat;
+          return (
+            <div key={label} title={[detail, says].filter(Boolean).join(" · ") || undefined}>
+              <dt>
+                {label}
+                {says && <small>{says}</small>}
+              </dt>
+              <dd>{value ?? (searching ? <span className="skeleton-line" /> : "–")}</dd>
+            </div>
+          );
+        })}
       </dl>
-      <About title="Method">
-        <p>
-          Recall is the share of the true nearest neighbors, found by exact search, that the approximate search returned.
-        </p>
-        <p>
-          The latency is the median of {result ? `${result.timing_us.repeats} repeats` : "the repeats"} of this one query on
-          the server, without the time to turn a question into a vector, and under it the fastest and the slowest repeat.
-          Exact and approximate search take turns. The speedup compares the medians. It is shown only when the usual time of
-          one search lies outside every repeat of the other.
-        </p>
-        <p>
-          Not a benchmark: the next query can have other numbers. The recommended settings and the benchmarks measure many
-          queries.
-        </p>
-      </About>
+      {onDetails && (
+        <div className="strip-source">
+          <span>{source}</span>
+          <button type="button" className="button" aria-pressed={details} onClick={() => onDetails(!details)}>
+            Query details
+          </button>
+        </div>
+      )}
     </section>
   );
 }
@@ -202,8 +218,11 @@ export function MetricsBar({
           <div className="range">measured once{model.host !== null && ", with the network"}</div>
         </div>
       )}
-      <p className="note" style={{ flexBasis: "100%", margin: 0 }}>
-        Latency: one query on the server, median and min–max of {repeats} alternating repeats.
+      <p className="note">
+        Recall: the share of the true nearest neighbors, found by exact search, that {index.name} returned. Latency: one
+        query on the server, median and min–max of {repeats} alternating repeats, without the time to turn a question into
+        a vector. Speedup: exact median over approximate median, shown only when the usual time of one search lies outside
+        every repeat of the other.
         {cosine
           ? ` Not a benchmark: one query over ${result.n_searched.toLocaleString("en-US")} vectors. The index advice measures many queries.`
           : " Not a benchmark: tiny 2-D and 3-D searches are dominated by call overhead. Measured numbers are under Benchmarks."}
