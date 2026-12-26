@@ -199,6 +199,13 @@
   margin: 0;
 }
 
+/* What comes after the steps, on another page. */
+.steps-next {
+  margin-block: 0;
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
 .step > p,
 .step .note {
   max-width: 720px;

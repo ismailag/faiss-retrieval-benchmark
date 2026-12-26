@@ -402,13 +402,10 @@ export function Connect({ jobs, taken }: { jobs: Jobs; taken: readonly string[] 
       </header>
       <ol className="steps">
         <Source where={where} jobs={jobs} taken={taken} onCopy={setCopying} />
-        <Step number={3} title="Which model made the vectors?">
-          <p className="note">
-            You choose the question model after the copy, on the page of your data. The page opens when the copy is
-            ready.
-          </p>
-        </Step>
       </ol>
+      <p className="note steps-next">
+        You choose the question model after the copy, on the page of your data. The page opens when the copy is ready.
+      </p>
     </div>
   );
 }

@@ -26,6 +26,13 @@ describe("Connect", () => {
     expect(textOf(html)).toContain("The key is not saved");
     expect(textOf(html)).not.toContain("What do you want to copy?");
   });
+
+  it("numbers only the steps on this page, and says that the question model comes after the copy", () => {
+    const html = renderToStaticMarkup(<Connect jobs={NO_JOBS} taken={[]} />);
+    const numbers = [...html.matchAll(/class="step-number">(\d+)</g)].map((match) => match[1]);
+    expect(numbers).toEqual(["1"]);
+    expect(textOf(html)).toContain("You choose the question model after the copy, on the page of your data.");
+  });
 });
 
 describe("what to copy from Qdrant", () => {
