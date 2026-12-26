@@ -9,6 +9,7 @@
 
 .space-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -25,6 +26,7 @@
 
 .space-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }

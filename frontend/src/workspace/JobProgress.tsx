@@ -33,7 +33,10 @@ export function jobText({ kind, dataset, status, message }: Job): { title: strin
   if (status === "cancelled") return { title, detail: "" };
   if (status !== "succeeded") return { title, detail: message };
   // The first line of an import names counts and checksums; what follows is about the texts.
-  if (kind === "import" || kind === "embedding") return { title, detail: message.split("\n").slice(1).join(" ") };
+  if (kind === "import" || kind === "embedding") {
+    const texts = message.split("\n").slice(1).join(" ");
+    return { title, detail: texts.replace(" (0 vectors have none)", "") };
+  }
   return { title, detail: kind === "model_check" ? message : "" };
 }
 

@@ -190,23 +190,84 @@
   font: 12.5px var(--font);
 }
 
-/* Only on a wide window: a narrow one puts all settings in one column (dashboard.css). */
-@media (min-width: 1001px) {
-  .controls[data-of="search"] {
-    grid-template-columns: minmax(150px, 0.4fr) minmax(0, 1fr) minmax(0, 1fr);
-  }
+/* --- the page of a dataset ---------------------------------------------------------------- */
+
+/* The texts, and next to them what changes them. One column on a narrow window (dashboard.css). */
+.work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+  gap: 16px;
 }
 
-.controls .button {
-  align-self: flex-start;
-}
-
-.map-head {
+.side {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px 32px;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.side .note {
+  margin: 0;
+}
+
+.side details > summary {
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.side summary .note {
+  display: block;
+  padding-left: 16px;
+  color: var(--ink-3);
+}
+
+.settings,
+.advice,
+.side-fold {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.settings .control,
+.side details {
+  width: 100%;
+}
+
+.side-fold {
+  margin-top: 12px;
+}
+
+.advice {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+/* A part that stays closed until the user opens it. */
+.fold > summary {
+  padding: 12px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  cursor: pointer;
+}
+
+.fold > summary:hover {
+  border-color: var(--line-strong);
+}
+
+.fold > summary .note {
+  margin-left: 12px;
+}
+
+.fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  margin-top: 14px;
 }
 
 .map-settings {
@@ -218,16 +279,6 @@
 
 .map-settings .control {
   width: 190px;
-}
-
-.details > summary {
-  padding: 4px 0;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
-.details > .card {
-  margin-top: 12px;
 }
 
 /* --- the list of datasets ---------------------------------------------------------------- */
@@ -341,25 +392,17 @@
 
 /* --- the index advisor --------------------------------------------------------------------- */
 
-.advice header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px 16px;
-}
-
 .advice-target {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 .advice-answers {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  gap: 14px 32px;
-  margin: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .advice-answers .button {
@@ -368,11 +411,7 @@
 
 .advice-name {
   margin: 0 0 4px;
-  font-size: 18px;
-}
-
-.advice .note {
-  margin: 0;
+  font-size: 15px;
 }
 
 /* --- the texts behind a search ----------------------------------------------------------- */
@@ -561,10 +600,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
-}
-
-.advice .start-job {
-  margin-top: 12px;
 }
 
 .confirm {

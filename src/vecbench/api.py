@@ -238,7 +238,11 @@ class StoredStart(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    dataset: StoredViewParams
+    dataset: StoredViewParams | None = Field(
+        default=None,
+        description="The map that a spot is on, and that shows the results. A question needs none: "
+        "without it the answer comes sooner, and says nothing about places on a map.",
+    )
     query: list[FiniteFloat] | None = Field(
         default=None,
         min_length=min(DIMENSIONS),
@@ -263,8 +267,9 @@ class StoredStart(BaseModel):
 
     def _one_start(self) -> list[float] | str:
         if self.query is not None and self.question is None:
-            if len(self.query) != self.dataset.dim:
-                raise ValueError(f"query must have {self.dataset.dim} coordinates (dataset.dim)")
+            dim = self.map().dim
+            if len(self.query) != dim:
+                raise ValueError(f"query must have {dim} coordinates (dataset.dim)")
             return self.query
         if self.question is not None and self.query is None:
             if not self.question.strip():
@@ -275,6 +280,12 @@ class StoredStart(BaseModel):
     def start(self) -> list[float] | str:
         """What to search from: the spot, or the question's text."""
         return self._start
+
+    def map(self) -> StoredViewParams:
+        """The map of a spot, which always has one."""
+        if self.dataset is None:
+            raise ValueError("a spot needs the map that it is on (dataset)")
+        return self.dataset
 
 
 class StoredSearchRequest(StoredStart):
@@ -369,7 +380,7 @@ class SearchResponse(BaseModel):
     k: int
     query: list[float] = Field(
         description="The query on the view: itself for synthetic data; for a stored dataset the "
-        "clicked spot on the map, or about where the map puts the question."
+        "clicked spot on the map, or about where the map puts the question. Empty without a map."
     )
     approx_index: ApproxKind
     exact: NeighborsOut
@@ -387,13 +398,14 @@ class SearchResponse(BaseModel):
         "up to a limit; above it, in a seeded sample."
     )
     positions: list[ResultPositionOut] | None = Field(
-        description="Stored dataset only: where the map puts every vector in either result list."
+        description="Stored dataset only: where the map puts every vector in either result list; "
+        "null without a map."
     )
     map_recall: float | None = Field(
         description="Stored dataset only: the share of the k exact neighbors that are among the "
         "k dots drawn nearest the query on the map, a measure of the map, not of the search. "
-        "Null when the map does not draw every searched vector, and for synthetic data, whose "
-        "points are their own view."
+        "Null without a map, when the map does not draw every searched vector, and for synthetic "
+        "data, whose points are their own view."
     )
     empty_slots: int = Field(
         description="Result slots IVF could not fill: its scanned cells held fewer than k points."
@@ -885,12 +897,15 @@ def stored_search(
     _use_request_faiss_threads()
     try:
         start = request.start()
-        result = playground.compare_stored(
-            _stored(data_dir, name, request.dataset),
-            _question(http, data_dir, name, start) if isinstance(start, str) else start,
-            k=request.k,
-            approx=request.approx(),
-        )
+        query = _question(http, data_dir, name, start) if isinstance(start, str) else start
+        if isinstance(query, Question) and request.dataset is None:
+            result = playground.answer_question(
+                data_dir, name, query, k=request.k, approx=request.approx()
+            )
+        else:
+            result = playground.compare_stored(
+                _stored(data_dir, name, request.map()), query, k=request.k, approx=request.approx()
+            )
     except (FileNotFoundError, ValueError) as error:
         raise _stored_error(error) from error
     return _search_response(result, k=request.k, approx=request.approx())
@@ -921,10 +936,11 @@ def live_search(
     start = request.start()
     try:
         manifest = read_manifest(data_dir, name)
-        vector, _ = playground.start_vector(
-            _stored(data_dir, name, request.dataset),
-            _question(http, data_dir, name, start) if isinstance(start, str) else start,
-        )
+        if isinstance(start, str):
+            question = _question(http, data_dir, name, start)
+            vector, _ = playground.question_vector(data_dir, name, question)
+        else:
+            vector = playground.spot_vector(_stored(data_dir, name, request.map()), start)
         result = live.live_search(
             manifest,
             vector[0],

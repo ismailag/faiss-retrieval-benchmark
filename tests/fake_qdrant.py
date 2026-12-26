@@ -2,7 +2,7 @@
 
 import json
 import threading
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -20,6 +20,7 @@ def serve_qdrant(
     indexed: int | None = None,
     allow_exact: bool | None = None,
     searches: list[dict[str, Any]] | None = None,
+    read_limit: bool = False,
     port: int = 0,
 ) -> Iterator[str]:
     """Serve ``client`` on a local port, by default a free one, and give the URL.
@@ -28,7 +29,7 @@ def serve_qdrant(
     The in-memory Qdrant searches exactly, so a search that is not ``exact`` leaves out the point
     ids in ``loses``, as an HNSW graph can. ``indexed`` is the number of vectors that the server
     says are in its graph, ``allow_exact`` its strict mode, and every search is added to
-    ``searches``.
+    ``searches``. With ``read_limit`` it refuses every search, as a server that was read too often.
     """
 
     class Handler(BaseHTTPRequestHandler):
@@ -58,6 +59,10 @@ def serve_qdrant(
                     info["config"]["strict_mode_config"] = strict
                 self._result(json.dumps(info))
             elif parts[2:] == ["points", "query", "batch"]:
+                if read_limit:
+                    error = {"status": {"error": "Rate limiting exceeded: read limit"}}
+                    self._send(429, error, {"retry-after": "7"})
+                    return
                 self._result(json.dumps([self._search(parts[1], s) for s in body["searches"]]))
             else:
                 if held is not None:
@@ -89,11 +94,13 @@ def serve_qdrant(
         def _result(self, result: str) -> None:
             self._send(200, {"result": json.loads(result), "status": "ok", "time": 0.0})
 
-        def _send(self, status: int, body: dict[str, Any]) -> None:
+        def _send(self, status: int, body: dict[str, Any], headers: Mapping[str, str] = {}) -> None:
             data = json.dumps(body).encode()
             self.send_response(status)
             self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(data)))
+            for name, value in headers.items():
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(data)
 

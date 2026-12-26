@@ -4,7 +4,14 @@ import { JobProgress, jobText } from "./JobProgress";
 import type { Jobs } from "./jobs";
 
 /** The job that runs or has just ended, on every page: it goes on while the user looks elsewhere. */
-export function JobBar({ jobs }: { jobs: Jobs }) {
+export function JobBar({
+  jobs,
+  shown,
+}: {
+  jobs: Jobs;
+  /** The dataset whose page is open: there is no need to open it. */
+  shown: string | null;
+}) {
   const { job } = jobs;
   if (!job) return null;
   const { title, detail } = jobText(job);
@@ -28,7 +35,7 @@ export function JobBar({ jobs }: { jobs: Jobs }) {
           </button>
         ) : (
           <>
-            {job.status === "succeeded" && (
+            {job.status === "succeeded" && job.dataset !== shown && (
               <a className="button" href={hashOf({ page: "data", dataset: job.dataset })}>
                 Open
               </a>

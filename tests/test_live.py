@@ -143,6 +143,13 @@ def test_a_server_that_forbids_exact_search_is_named(tmp_path: Path) -> None:
         assert _search(_copy(url, tmp_path / "allowed")).lost == []
 
 
+def test_a_server_with_a_read_limit_is_named(tmp_path: Path) -> None:
+    with serve_qdrant(_collection(), read_limit=True) as url:
+        manifest = _copy(url, tmp_path)
+        with pytest.raises(SourceError, match=r"limits how often.*try again in 7 s"):
+            _search(manifest)
+
+
 def test_a_collection_that_changed_its_vectors_is_named(tmp_path: Path) -> None:
     qdrant = _collection()
     with serve_qdrant(qdrant) as url:

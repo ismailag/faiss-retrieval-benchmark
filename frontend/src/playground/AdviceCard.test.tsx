@@ -113,6 +113,14 @@ describe("AdviceView", () => {
     expect(shown).toContain("Only exact search never loses one");
   });
 
+  it("folds how it was measured, but not an answer that no index is good enough", () => {
+    const folded = (advice: Advice) => view(advice).split("<details")[1] ?? "";
+    expect(folded(ADVICE)).toContain("recall@10 0.970");
+    expect(folded(ADVICE)).toContain("The recall is an average");
+    const none = { ...ADVICE, fast: null, fast_reason: "No HNSW or IVF setting reached it." };
+    expect(folded(none)).not.toContain("No HNSW or IVF");
+  });
+
   it("offers the settings only when the playground can use them", () => {
     expect(view(ADVICE)).not.toMatch(/<button[^>]* disabled/);
     expect(view(ADVICE, null)).toMatch(/<button[^>]* disabled/);

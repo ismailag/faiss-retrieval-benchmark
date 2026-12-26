@@ -840,7 +840,8 @@ export interface components {
         };
         /** LiveSearchRequest */
         LiveSearchRequest: {
-            dataset: components["schemas"]["StoredViewParams"];
+            /** @description The map that a spot is on, and that shows the results. A question needs none: without it the answer comes sooner, and says nothing about places on a map. */
+            dataset?: components["schemas"]["StoredViewParams"] | null;
             /**
              * Hnsw Ef
              * @description The hnsw_ef that the user's app sends with a search; null when it sends none, and then the source uses its own.
@@ -1363,7 +1364,7 @@ export interface components {
             k: number;
             /**
              * Map Recall
-             * @description Stored dataset only: the share of the k exact neighbors that are among the k dots drawn nearest the query on the map, a measure of the map, not of the search. Null when the map does not draw every searched vector, and for synthetic data, whose points are their own view.
+             * @description Stored dataset only: the share of the k exact neighbors that are among the k dots drawn nearest the query on the map, a measure of the map, not of the search. Null without a map, when the map does not draw every searched vector, and for synthetic data, whose points are their own view.
              */
             map_recall: number | null;
             /** Matched Ids */
@@ -1387,12 +1388,12 @@ export interface components {
             passages: components["schemas"]["ResultPassageOut"][] | null;
             /**
              * Positions
-             * @description Stored dataset only: where the map puts every vector in either result list.
+             * @description Stored dataset only: where the map puts every vector in either result list; null without a map.
              */
             positions: components["schemas"]["ResultPositionOut"][] | null;
             /**
              * Query
-             * @description The query on the view: itself for synthetic data; for a stored dataset the clicked spot on the map, or about where the map puts the question.
+             * @description The query on the view: itself for synthetic data; for a stored dataset the clicked spot on the map, or about where the map puts the question. Empty without a map.
              */
             query: number[];
             /**
@@ -1568,7 +1569,8 @@ export interface components {
         };
         /** StoredSearchRequest */
         StoredSearchRequest: {
-            dataset: components["schemas"]["StoredViewParams"];
+            /** @description The map that a spot is on, and that shows the results. A question needs none: without it the answer comes sooner, and says nothing about places on a map. */
+            dataset?: components["schemas"]["StoredViewParams"] | null;
             hnsw?: components["schemas"]["StoredHnswSettings"] | null;
             ivf?: components["schemas"]["StoredIvfSettings"] | null;
             /** K */

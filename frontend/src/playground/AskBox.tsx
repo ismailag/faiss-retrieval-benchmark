@@ -3,36 +3,26 @@ import { type QuestionModel, type StoredDataset, api } from "../api";
 import { Waiting } from "../waiting";
 import { KeyForm } from "../workspace/KeyForm";
 
-/**
- * What happens with the question: nothing yet, it waits for the map it is drawn on, its search
- * runs, or its answer is on screen.
- */
-export type AskState = "idle" | "drawing" | "searching" | "answered";
-
-const ANSWERED =
-  "The query point on the map shows about where your question lies. The search uses its full vector, not its place on the map.";
-const DRAWING =
-  "The map of this data is drawn first: about 10 to 40 s the first time. Then your question is searched.";
+/** What happens with the question: nothing yet, its search runs, or its answer is on screen. */
+export type AskState = "idle" | "searching" | "answered";
 
 /** What happens with the question, and where it goes: it can leave this computer. */
 function status(state: AskState, { name, host }: QuestionModel): string {
-  if (state === "answered") return ANSWERED;
-  const goes =
-    host === null
-      ? "The server turns your question into a vector with BGE-M3 and searches the texts. Nothing leaves this computer."
-      : `Your question goes to ${host}, where ${name} turns it into a vector. The search itself runs on this computer.`;
-  if (state === "idle") return goes;
-  if (state === "drawing") return DRAWING;
+  if (state === "searching") {
+    return host === null
+      ? "Searching… The first question takes longer: the server loads the model."
+      : `Searching… Your question went to ${host} first.`;
+  }
   return host === null
-    ? "Searching… The first question takes longer: the server loads the model."
-    : `Searching… Your question went to ${host} first.`;
+    ? "Nothing leaves this computer."
+    : `Your question goes to ${host}, where ${name} turns it into a vector. The search itself runs on this computer.`;
 }
 
 /** Why a dataset takes no questions. */
 function blocked({ name, has_text }: StoredDataset): string {
   return has_text
     ? `${name} takes no questions yet. First set the model that made its vectors.`
-    : `${name} holds no text, so there is no answer to search for. Click the map to search from a spot.`;
+    : `${name} holds no text, so it takes no questions. To search, click a spot on the map.`;
 }
 
 /**
@@ -60,7 +50,6 @@ export function AskBox({
   const question = draft.trim();
   const model = dataset.question_model;
   const says = model ? status(state, model) : blocked(dataset);
-  const waits = state === "drawing" || state === "searching";
   return (
     <section className="card ask">
       <form
@@ -88,7 +77,7 @@ export function AskBox({
       <div role="status">
         {error && <p className="ask-warning">No answer: {error}</p>}
         {state === "answered" && warning && <p className="ask-warning">{warning}</p>}
-        <p className="note">{waits ? <Waiting>{says}</Waiting> : says}</p>
+        <p className="note">{state === "searching" ? <Waiting>{says}</Waiting> : says}</p>
       </div>
       {error && model && model.host !== null && (
         <KeyForm host={model.host} give={(key) => api.giveModelKey(dataset.name, key)} onGiven={() => onAsk(question)}>

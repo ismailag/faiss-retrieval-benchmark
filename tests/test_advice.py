@@ -222,6 +222,15 @@ def test_the_reasons_hold_the_measured_numbers(measured: BenchmarkResult) -> Non
     assert advice.exact.recall_at_k.median == 1.0
 
 
+def test_a_very_fast_exact_search_is_not_said_to_take_no_time(measured: BenchmarkResult) -> None:
+    result = _with(measured, _flat(40), _index(SMALL, (64, 0.99, 30)))
+
+    reason = advise(result, 0.95).best_reason
+
+    assert "less than 0.1 ms" in reason
+    assert "0.0 ms" not in reason
+
+
 def test_the_published_glove_result_gives_the_setting_the_results_name() -> None:
     result = load_result(Path("results/glove-100.json"))
 

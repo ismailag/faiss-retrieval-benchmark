@@ -321,6 +321,7 @@ def _qdrant(
     """
     check_qdrant_url(url)
     try:
+        from qdrant_client.common.client_exceptions import ResourceExhaustedResponse
         from qdrant_client.http.exceptions import ApiException, UnexpectedResponse
     except ImportError as error:
         raise SourceError(
@@ -349,6 +350,11 @@ def _qdrant(
         except (ValueError, KeyError, TypeError):  # not the server's own JSON: a proxy's page
             reason = error.reason_phrase
         raise SourceError(f"cannot read {origin}: {error.status_code} {shown(reason)}") from error
+    except ResourceExhaustedResponse as error:
+        raise SourceError(
+            f"the Qdrant server at {url} limits how often it may be read: try again in "
+            f"{error.retry_after_s} s"
+        ) from error
     except SourceError:
         raise
     # The in-memory client raises ValueError for a missing collection, the server ApiException.

@@ -279,7 +279,7 @@ class Comparison:
     metric: Metric
     query: tuple[float, ...]
     """The query on the view: itself for synthetic data; for a stored dataset the clicked spot on
-    the map, or the place where the map puts a question."""
+    the map, or the place where the map puts a question. Empty without a map."""
     exact: Neighbors
     """Ids are point indexes for synthetic data, and dataset rows for a stored dataset."""
     approx: Neighbors
@@ -299,7 +299,8 @@ class Comparison:
     cells: IvfCells | None
     """Set for IVF only."""
     positions: dict[int, tuple[float, ...]] | None
-    """Stored datasets only: where the map puts each vector in either result list, by row."""
+    """Stored datasets only: where the map puts each vector in either result list, by row. None
+    without a map."""
     map_recall: float | None
     """Stored datasets only: the share of the exact neighbors among the k dots drawn nearest the
     query (``projection_quality.map_recall``). None when the map does not draw every searched
@@ -414,15 +415,15 @@ def stored_neighbourhood(spec: StoredPlayground, row: int) -> StoredNeighbourhoo
     stored = _tsne_map(spec, sha256)
     near = neighbourhood(stored.base, stored.view.points, _map_preservation(spec, sha256), row)
     dots = sorted({row, *near.space_ids.tolist(), *near.map_ids.tolist()})
-    texts = _passages(spec, stored.view.rows[dots].tolist())
+    texts = _passages(spec.root, spec.name, stored.view.rows[dots].tolist())
     passages = None if texts is None else dict(zip(dots, texts.values(), strict=True))
     return StoredNeighbourhood(near=near, passages=passages)
 
 
-def _passages(spec: StoredPlayground, rows: Iterable[int]) -> dict[int, Passage] | None:
+def _passages(root: Path, name: str, rows: Iterable[int]) -> dict[int, Passage] | None:
     """The text of each of these dataset rows, by row; None if the dataset has no text."""
     rows = sorted(rows)
-    passages = read_passages(spec.root, spec.name, rows)
+    passages = read_passages(root, name, rows)
     return None if passages is None else dict(zip(rows, passages, strict=True))
 
 
@@ -454,17 +455,17 @@ def query_vector_at(
     return prepare((weights @ np.asarray(vectors, dtype=np.float64)[near])[None, :], Metric.COSINE)
 
 
-def _question_vector(spec: StoredPlayground, question: Question) -> tuple[Vectors, float]:
+def question_vector(root: Path, name: str, question: Question) -> tuple[Vectors, float]:
     """The question's vector as one normalized row, and the milliseconds the model took."""
-    model, dim = question.model, read_manifest(spec.root, spec.name).dim
-    embedder = open_model(spec.root, model, question.api_key)
+    model, dim = question.model, read_manifest(root, name).dim
+    embedder = open_model(root, model, question.api_key)
     start = time.perf_counter()
     vector = embedder.embed([model.question_prefix + question.text]).vectors
     embed_ms = (time.perf_counter() - start) * 1_000
     if vector.shape[1] != dim:
         raise EmbeddingError(
             f"{model.name} gave {vector.shape[1]:,} numbers for the question, but the vectors of "
-            f"{spec.name!r} have {dim:,}: check the model again"
+            f"{name!r} have {dim:,}: check the model again"
         )
     return prepare(vector, Metric.COSINE), embed_ms
 
@@ -490,17 +491,52 @@ def _place(
     return [[next(places) for _ in v] for v in vectors]
 
 
-def start_vector(
-    spec: StoredPlayground, query: Sequence[float] | Question
-) -> tuple[Vectors, float | None]:
-    """The full vector that a search starts from, as one normalized row, and for a question the
-    milliseconds that its model took."""
-    if isinstance(query, Question):
-        return _question_vector(spec, query)
+def spot_vector(spec: StoredPlayground, query: Sequence[float]) -> Vectors:
+    """The full vector of a spot on the map, built from the dots around it, as one row."""
     if len(query) != spec.dim:
         raise ValueError(f"the query has {len(query)} coordinates; the map has {spec.dim}")
     stored = _stored_map(spec)
-    return query_vector_at(stored.view.points, stored.base, query), None
+    return query_vector_at(stored.view.points, stored.base, query)
+
+
+def _search_all(
+    root: Path, name: str, point: Vectors, *, k: int, approx: HnswSearch | IvfSearch
+) -> tuple[Comparison, SearchedVectors, faiss.Index]:
+    """Search all vectors of a stored dataset, exactly and with the fast index. The ids are those
+    of the indexes."""
+    data = open_dataset(root, name)
+    if isinstance(approx, IvfSearch) and approx.params.nlist * MIN_POINTS_PER_CELL > len(data.rows):
+        raise ValueError(
+            f"nlist {approx.params.nlist} needs at least {MIN_POINTS_PER_CELL} points per cell; "
+            f"the search has {len(data.rows)} points"
+        )
+    index = data.fast(approx.params)
+    result = _compare(data.exact, index, point, Metric.COSINE, k=k, approx=approx)
+    return result, data, index
+
+
+def answer_question(
+    root: Path, name: str, question: Question, *, k: int, approx: HnswSearch | IvfSearch
+) -> Comparison:
+    """Search all vectors of a stored dataset for a question, like ``compare_stored``, but without
+    its map, which can take a minute to draw: nothing in the result has a place."""
+    point, embed_ms = question_vector(root, name, question)
+    result, data, index = _search_all(root, name, point, k=k, approx=approx)
+    cells = (
+        dataclasses.replace(
+            _ivf_cells(index, Vectors(point[:0]), point, approx.nprobe), centroids=[]
+        )
+        if isinstance(approx, IvfSearch)
+        else None
+    )
+    result = _with_rows(result, data)
+    return dataclasses.replace(
+        result,
+        query=(),
+        cells=cells,
+        passages=_passages(root, name, {*result.exact.ids, *result.approx.ids}),
+        embed_ms=embed_ms,
+    )
 
 
 def compare_stored(
@@ -520,8 +556,12 @@ def compare_stored(
     places on the map.
     """
     # Before the map of a question, which can take a minute: the model may not answer.
-    point, embed_ms = start_vector(spec, query)
-    spot = None if isinstance(query, Question) else query
+    embed_ms: float | None = None
+    if isinstance(query, Question):
+        spot = None
+        point, embed_ms = question_vector(spec.root, spec.name, query)
+    else:
+        spot, point = query, spot_vector(spec, query)
     result = _compare_on_map(spec, _stored_map(spec), point, spot, k=k, approx=approx)
     return dataclasses.replace(result, embed_ms=embed_ms)
 
@@ -536,14 +576,7 @@ def _compare_on_map(
     approx: HnswSearch | IvfSearch,
 ) -> Comparison:
     """Search for ``point``, which is drawn at ``spot``, or where the map puts it if None."""
-    data = open_dataset(spec.root, spec.name)
-    if isinstance(approx, IvfSearch) and approx.params.nlist * MIN_POINTS_PER_CELL > len(data.rows):
-        raise ValueError(
-            f"nlist {approx.params.nlist} needs at least {MIN_POINTS_PER_CELL} points per cell; "
-            f"the search has {len(data.rows)} points"
-        )
-    index = data.fast(approx.params)
-    result = _compare(data.exact, index, point, Metric.COSINE, k=k, approx=approx)
+    result, data, index = _search_all(spec.root, spec.name, point, k=k, approx=approx)
     cells = (
         _ivf_cells(index, stored.base, point, approx.nprobe)
         if isinstance(approx, IvfSearch)
@@ -575,7 +608,7 @@ def _compare_on_map(
         map_recall=map_recall(result.exact.ids, stored.view.points, at)
         if len(drawn) == len(data.rows)
         else None,
-        passages=_passages(spec, positions),
+        passages=_passages(spec.root, spec.name, positions),
     )
 
 

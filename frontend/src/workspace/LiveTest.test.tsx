@@ -27,12 +27,12 @@ const answer = (result: LiveSearchResponse) => textOf(renderToStaticMarkup(<Live
 
 describe("liveSentence", () => {
   it("counts what the real database lost, and names the best of it", () => {
-    expect(liveSentence(LOST)).toBe("Your Qdrant lost 1 of 3 texts. The best lost text was rank 2.");
-    expect(liveSentence(FOUND)).toBe("Your Qdrant found all 3 texts that its exact search found.");
+    expect(liveSentence(LOST)).toBe("Your Qdrant lost 1 of the 3 best texts. The best lost one is number 2.");
+    expect(liveSentence(FOUND)).toBe("Your Qdrant found all 3 best texts.");
   });
 
   it("counts the texts that there are, not the ones that were asked for", () => {
-    expect(liveSentence({ ...FOUND, k: 10 })).toContain("all 3 texts");
+    expect(liveSentence({ ...FOUND, k: 10 })).toContain("all 3 best texts");
     expect(liveSentence({ ...FOUND, exact: [] })).toBe("Your Qdrant holds no texts now.");
   });
 });
@@ -88,10 +88,8 @@ describe("LiveTest", () => {
     expect(textOf(html)).not.toContain("once more");
   });
 
-  it("waits for a search to test", () => {
-    const html = card(COPY, null);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Test this search/);
-    expect(textOf(html)).toContain("First ask a question or click the map");
+  it("is not there before there is a search to test", () => {
+    expect(card(COPY, null)).toBe("");
   });
 
   it("refuses a value that is no whole number", () => {
@@ -99,10 +97,8 @@ describe("LiveTest", () => {
     expect(textOf(card(COPY, SEARCH, "12.5"))).toContain("a whole number from 1 to 10,000");
   });
 
-  it("gives the reason when a copy has no live test, and no button", () => {
-    const html = card({ ...COPY, live: { host: "db.example", problem: "the vectors were made on this computer" } });
-    expect(textOf(html)).toContain("the vectors were made on this computer");
-    expect(html).not.toContain("<button");
+  it("is not there for a copy that has no live test", () => {
+    expect(card({ ...COPY, live: { host: "db.example", problem: "the vectors were made on this computer" } })).toBe("");
   });
 
   it("is not there for data that is no copy of a database", () => {

@@ -37,6 +37,22 @@ describe("SearchSettings", () => {
     expect(textOf(search(big))).toContain("reads a sample of 100,000 of the 150,000 vectors");
   });
 
+  it("shows the two settings that work at once, and folds the ones that build an index", () => {
+    const [atOnce, folded] = search(DOCS).split("<details") as [string, string];
+    expect(atOnce).toContain('id="k"');
+    expect(atOnce).toContain('id="ef_search"');
+    expect(folded).toContain('id="m"');
+    expect(folded).toContain("Rebuild the index");
+    expect(atOnce).not.toContain("Rebuild the index");
+  });
+
+  it("names the index in use without opening the fold", () => {
+    const summary = (approx: ApproxIndex) => textOf(/<summary>.*?<\/summary>/.exec(search(DOCS, approx))?.[0] ?? "");
+    const { m, ef_construction, nlist } = props(DOCS).params;
+    expect(summary("hnsw")).toContain(`HNSW · M ${m} · efConstruction ${ef_construction}`);
+    expect(summary("ivf")).toContain(`IVF · nlist ${nlist}`);
+  });
+
   it("asks a tiny dataset for no more results than it has vectors, and offers it no cells", () => {
     const tiny = { ...DOCS, n_vectors: 12, n_searched: 12 };
     expect(search(tiny)).toMatch(/id="k"[^>]*max="12"/);
