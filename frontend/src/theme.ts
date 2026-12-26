@@ -1,7 +1,7 @@
 /**
  * Every color of the web app, in one place. `palette` is the workspace: graphite surfaces, text
- * inks, one accent and the benchmark charts. `scene` is the vector space, which has its own dark
- * blue ground: its dots add their light to it, so another ground would change their colors.
+ * inks, one accent and the benchmark charts. `scene` is the vector space: the colors of its dots and
+ * marks, and the grays of its ground, its grid and its labels.
  * `applyTheme` writes both as CSS custom properties (`surface2` becomes `--surface-2`, and
  * `--scene-surface-2` for the map), so the styles, the ECharts options and the WebGL shaders all
  * read these values and none repeats a hex code.
@@ -49,24 +49,26 @@ export const palette: Palette = {
 /**
  * The colors of the vector space and of what lies on it. The semantic ones are always shown with a
  * shape and a text label, never alone: correct = filled circle, missed = hollow ring, approx-only =
- * diamond. The result list uses the same ones, so a chunk and its mark match.
+ * diamond. The result list uses the same ones, so a chunk and its mark match. All that is no data
+ * is gray, so the dots alone bring color.
  */
 export const scene = {
-  page: "#050d1b",
-  surface: "#0a1528",
-  surface2: "#12203a",
-  line: "rgba(148, 172, 224, 0.12)",
-  lineStrong: "rgba(148, 172, 224, 0.24)",
-  ink: "#e6ecf7",
-  ink2: "#8e9dba",
-  ink3: "#5d6d8e",
-  accent: "#65dff5",
+  page: "#0c0d0f",
+  surface: "#17181a",
+  surface2: "#202123",
+  line: "rgba(255, 255, 255, 0.07)",
+  lineStrong: "rgba(255, 255, 255, 0.16)",
+  ink: "#e8e9eb",
+  ink2: "#9a9b9f",
+  ink3: "#7d7e82",
   /** The query point. */
   query: "#fff4dc",
   /** Dataset vectors. */
   vector: "#648bff",
   /** Vectors in an IVF cell that the search scanned. */
   vectorScanned: "#a9bcff",
+  /** Dataset vectors before their score is known. */
+  unscored: "#5d6d8e",
   /** In both result lists (and every true neighbor in the exact view). */
   correct: "#5debb2",
   /** A true neighbor that the approximate search did not return. */
@@ -78,7 +80,7 @@ export const scene = {
   /** IVF cell centers. */
   centroid: "#c7d2ec",
   /** Floor grid of the vector space. */
-  floor: "#7f9be0",
+  floor: "#8a8b8e",
   /** The XYZ orientation indicator, in the usual red, green, blue order. */
   axisX: "#e5787a",
   axisY: "#78c99a",

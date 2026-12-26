@@ -133,7 +133,7 @@ const auroraUniforms = (worldSize: number) => ({
   // three.js uploads a vec3 array only from one flat list of numbers.
   uStops: { value: aurora.flatMap((stop) => rgb(stop.color)) },
   uStopAt: { value: aurora.map((stop) => stop.at) },
-  uNeutral: { value: rgb(scene.ink3) },
+  uNeutral: { value: rgb(scene.unscored) },
   uMix: { value: 1 },
   uWorldSize: { value: worldSize },
   uPxPerUnit: { value: 1 },
@@ -442,7 +442,7 @@ const gridUniforms = (planeXY: boolean) => ({
   uStep: { value: 1 },
   uCenter: { value: [0, 0, 0] },
   uReach: { value: 1 },
-  uAlpha: { value: planeXY ? 0.07 : 0.1 },
+  uAlpha: { value: planeXY ? 0.05 : 0.07 },
   uPlaneXY: { value: planeXY ? 1 : 0 },
 });
 

@@ -1,26 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { applyTheme, aurora, palette, scene } from "./theme";
 
-/** The colors of the vector space before the workspace got its own theme. They must not move. */
-const MAP_COLORS = {
-  page: "#050d1b",
-  surface: "#0a1528",
-  surface2: "#12203a",
-  line: "rgba(148, 172, 224, 0.12)",
-  lineStrong: "rgba(148, 172, 224, 0.24)",
-  ink: "#e6ecf7",
-  ink2: "#8e9dba",
-  ink3: "#5d6d8e",
-  accent: "#65dff5",
+/** The colors of the dots and of what marks them, from before the redesign. They must not move. */
+const MARK_COLORS = {
   query: "#fff4dc",
   vector: "#648bff",
   vectorScanned: "#a9bcff",
+  unscored: "#5d6d8e",
   correct: "#5debb2",
   missed: "#ff6868",
   approxOnly: "#ffcf60",
   sphere: "#65dff5",
   centroid: "#c7d2ec",
-  floor: "#7f9be0",
   axisX: "#e5787a",
   axisY: "#78c99a",
   axisZ: "#7896e8",
@@ -39,8 +30,8 @@ function contrast(a: string, b: string): number {
 }
 
 describe("theme", () => {
-  it("keeps every color of the vector space", () => {
-    expect(scene).toEqual(MAP_COLORS);
+  it("keeps every color of the dots and their marks", () => {
+    expect(scene).toMatchObject(MARK_COLORS);
     expect(aurora.map((stop) => stop.color)).toEqual(["#5a2be0", "#3d72ff", "#25c3f7", "#35e6c4", "#c4ffdd"]);
   });
 
@@ -49,6 +40,24 @@ describe("theme", () => {
       for (const ink of [palette.ink, palette.ink2, palette.ink3, palette.accent]) {
         expect(contrast(ink, surface), `${ink} on ${surface}`).toBeGreaterThanOrEqual(4.5);
       }
+    }
+  });
+
+  it("gives the map a graphite ground without a tint, and gray for all that is not data", () => {
+    expect(scene.page).toBe("#0c0d0f");
+    const grays = Object.entries(scene).filter(([name]) => !(name in MARK_COLORS));
+    expect(grays.map(([name]) => name)).toContain("floor");
+    for (const [name, value] of grays) {
+      const channels = value.startsWith("#")
+        ? [1, 3, 5].map((i) => Number.parseInt(value.slice(i, i + 2), 16))
+        : (value.match(/\d+/g) ?? []).slice(0, 3).map(Number);
+      expect(Math.max(...channels) - Math.min(...channels), name).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it("keeps the labels on the map readable", () => {
+    for (const ink of [scene.ink, scene.ink2, scene.ink3]) {
+      expect(contrast(ink, scene.page), ink).toBeGreaterThanOrEqual(4.5);
     }
   });
 
