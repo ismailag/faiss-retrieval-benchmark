@@ -35,3 +35,15 @@ export function computeBounds(points: readonly (readonly number[])[]): Bounds {
   }
   return { center, middle, radius: radius || 1, min, max };
 }
+
+/** Width over height of the view that the 3-D start distances were chosen for. */
+const USUAL_ASPECT = 1 / 0.74;
+
+/**
+ * How far a 3-D camera starts from the points, in radii. The camera's angle is fixed from top to
+ * bottom, so a view that is narrower than usual would cut the points off at its sides: there, the
+ * camera starts farther away.
+ */
+export function homeDistance(usual: number, aspect: number): number {
+  return usual * Math.max(1, USUAL_ASPECT / aspect);
+}

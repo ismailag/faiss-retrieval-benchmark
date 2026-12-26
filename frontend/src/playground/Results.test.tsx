@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { QuestionModel, SearchResponse } from "../api";
-import { MetricsBar, NeighborTable } from "./Results";
+import { MetricStrip, MetricsBar, NeighborTable, duration, queryMetrics, speedup } from "./Results";
 
 const timing = { median: 12.34, min: 10, max: 150 };
 
@@ -70,6 +70,17 @@ describe("MetricsBar", () => {
   });
 });
 
+describe("the notes under all numbers of a query", () => {
+  const notes = (result: SearchResponse) => text(renderToStaticMarkup(<MetricsBar result={result} loading={false} />));
+
+  it("say what each main number is, and that they are no benchmark", () => {
+    expect(notes(HNSW)).toContain("Recall: the share of the true nearest neighbors, found by exact search");
+    expect(notes(HNSW)).toContain("median and min–max of 25 alternating repeats");
+    expect(notes(HNSW)).toContain("Speedup: exact median over approximate median, shown only when");
+    expect(notes(HNSW)).toContain("Not a benchmark");
+  });
+});
+
 describe("the time to embed a question", () => {
   it("is shown next to the search times, and only for a question", () => {
     const bar = (result: SearchResponse, model: QuestionModel) =>
@@ -116,5 +127,111 @@ describe("cosine results on a stored dataset", () => {
   it("keeps Euclidean labels for synthetic data", () => {
     expect(renderToStaticMarkup(<NeighborTable result={HNSW} />)).toContain("Euclidean distance");
     expect(renderToStaticMarkup(<MetricsBar result={HNSW} loading={false} />)).toContain("IndexFlatL2");
+  });
+});
+
+describe("speedup", () => {
+  const time = (median: number, min: number, max: number) => ({ median, min, max });
+
+  it("compares the medians when the usual fast search beats every exact one", () => {
+    // One slow repeat does not hide it.
+    expect(speedup({ exact: time(1770, 1177, 11_883), approx: time(790, 527, 36_905), repeats: 25 })).toBeCloseTo(2.24);
+  });
+
+  it("is below 1 when every fast search is slower than the usual exact one", () => {
+    expect(speedup({ exact: time(10, 9, 12), approx: time(40, 20, 60), repeats: 25 })).toBe(0.25);
+  });
+
+  it("does not exist when the times overlap", () => {
+    expect(speedup({ exact: time(100, 70, 130), approx: time(80, 60, 110), repeats: 25 })).toBeNull();
+    expect(speedup({ exact: time(12, 10, 15), approx: time(12, 10, 15), repeats: 25 })).toBeNull();
+  });
+});
+
+describe("duration", () => {
+  it("has the unit that keeps the number short", () => {
+    expect([12.34, 456.7, 1_770, 36_905].map(duration)).toEqual(["12.3 µs", "457 µs", "1.77 ms", "36.9 ms"]);
+  });
+});
+
+describe("the numbers of a query", () => {
+  const FAST: SearchResponse = {
+    ...HNSW,
+    timing_us: { exact: { median: 480, min: 400, max: 900 }, approx: { median: 120, min: 100, max: 300 }, repeats: 25 },
+  };
+  const of = (result: SearchResponse) => queryMetrics(result.k, result.approx_index, result);
+  const strip = (result: SearchResponse | undefined, more: Partial<Parameters<typeof MetricStrip>[0]> = {}) =>
+    renderToStaticMarkup(
+      <MetricStrip
+        k={3}
+        approx="hnsw"
+        result={result}
+        source="Your question"
+        searching={false}
+        drawing={false}
+        details={false}
+        onDetails={() => {}}
+        {...more}
+      />,
+    );
+
+  it("are the measured ones, each with what it stands on", () => {
+    expect(of(FAST)).toEqual([
+      { label: "Recall@3", value: "66.7%", detail: "2 of 3 true neighbors" },
+      { label: "Latency", value: "120 µs", detail: "median; the repeats took 100 µs – 300 µs", timed: true },
+      { label: "Speedup", value: "4.0×", detail: "exact search: 480 µs", timed: true },
+    ]);
+  });
+
+  it("round no recall up to 100%", () => {
+    const recall = (value: number) => queryMetrics(200, "hnsw", { ...FAST, k: 200, recall: value })[0]?.value;
+    expect([1, 0.995, 0.9, 0].map(recall)).toEqual(["100%", "99.5%", "90%", "0%"]);
+  });
+
+  it("claim no speedup without a clear one, and say so next to it", () => {
+    expect(of(HNSW)[2]).toEqual({
+      label: "Speedup",
+      value: "–",
+      detail: "The times of both searches overlap.",
+      caveat: "no measurable difference",
+      timed: true,
+    });
+    expect(text(strip(HNSW))).toContain("Speedup no measurable difference –");
+  });
+
+  it("count the scanned vectors for IVF only: FAISS does not count them for HNSW here", () => {
+    expect(of(IVF)[3]).toEqual({ label: "Scanned", value: "80%", detail: "4 of 5 vectors" });
+    expect(of(FAST)).toHaveLength(3);
+  });
+
+  it("have their places before the first result, and no value", () => {
+    expect(queryMetrics(10, "ivf").map((m) => [m.label, m.value])).toEqual([
+      ["Recall@10", null],
+      ["Latency", null],
+      ["Speedup", null],
+      ["Scanned", null],
+    ]);
+  });
+
+  it("say which query they are for, and open its other numbers", () => {
+    expect(strip(FAST)).toContain('aria-label="Numbers of this query"');
+    expect(text(strip(FAST))).toContain("Your question Query details");
+    expect(strip(FAST)).toMatch(/<button[^>]*aria-pressed="false"/);
+    expect(strip(FAST, { details: true })).toMatch(/<button[^>]*aria-pressed="true"/);
+    expect(strip(undefined, { onDetails: undefined })).not.toContain("<button");
+  });
+
+  it("wait as gray bars while the first search runs, and as dashes before it", () => {
+    expect(strip(undefined, { searching: true }).match(/skeleton-line/g)).toHaveLength(3);
+    expect(strip(undefined)).not.toContain("skeleton-line");
+    expect(strip(FAST, { searching: true })).not.toContain("skeleton-line");
+    expect(strip(FAST, { searching: true })).toContain('aria-busy="true"');
+  });
+
+  it("mark only the times as uncertain while the map is drawn", () => {
+    const shown = strip(FAST, { drawing: true });
+    expect(text(shown).match(/while the map was drawn/g)).toHaveLength(2);
+    expect(text(shown)).toContain("Recall@3 66.7%");
+    expect(strip(FAST)).not.toContain("while the map was drawn");
   });
 });

@@ -58,13 +58,13 @@ export function DataList({ datasets, onRemoved }: { datasets: readonly StoredDat
     </a>
   );
   return (
-    <div className="stack narrow">
+    <div className="sheet">
       <header className="page-head">
         <h1>Your data</h1>
         {datasets.length > 0 && connect}
       </header>
       {datasets.length === 0 ? (
-        <section className="card empty">
+        <section className="empty">
           <h2>No data yet</h2>
           <p className="note">
             Copy the vectors of your Qdrant collection or S3 Vectors index to this computer. Then ask questions, see
@@ -76,22 +76,34 @@ export function DataList({ datasets, onRemoved }: { datasets: readonly StoredDat
           </p>
         </section>
       ) : (
-        <ul className="datasets">
-          {datasets.map((dataset) => (
-            <li key={dataset.name} className="card">
-              <div>
-                <a className="dataset-name" href={hashOf({ page: "data", dataset: dataset.name })}>
-                  {dataset.name}
-                </a>
-                <p className="note">
-                  {count(dataset.n_vectors)} vectors · {count(dataset.dim)} dimensions
-                </p>
-                <p className="note">{readiness(dataset)}</p>
-              </div>
-              <Remove name={dataset.name} onRemoved={onRemoved} />
-            </li>
-          ))}
-        </ul>
+        <table className="datasets">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Vectors</th>
+              <th>Dimensions</th>
+              <th className="text">Questions</th>
+              <th aria-label="Remove" />
+            </tr>
+          </thead>
+          <tbody>
+            {datasets.map((dataset) => (
+              <tr key={dataset.name}>
+                <td className="text">
+                  <a className="dataset-name" href={hashOf({ page: "data", dataset: dataset.name })}>
+                    {dataset.name}
+                  </a>
+                </td>
+                <td>{count(dataset.n_vectors)}</td>
+                <td>{count(dataset.dim)}</td>
+                <td className="text">{readiness(dataset)}</td>
+                <td>
+                  <Remove name={dataset.name} onRemoved={onRemoved} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </div>
   );

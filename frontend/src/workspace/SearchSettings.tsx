@@ -1,19 +1,13 @@
 import { useState } from "react";
 import type { ConfigResponse, StoredDataset } from "../api";
-import { DimensionChoice, IndexChoice, SeedInput, Slider, ivfHint } from "../playground/Controls";
+import { HINTS, IndexChoice, SeedInput, Slider, ivfHint } from "../playground/Controls";
 import { type Params, consistent, searchedVectors } from "../playground/params";
 import { Waiting } from "../waiting";
 
-interface SettingsProps {
-  dataset: StoredDataset;
-  params: Params;
-  config: ConfigResponse;
-  onChange: (params: Params) => void;
-}
-
 /**
  * The fast index over a stored dataset and its search. efSearch and nprobe work at once. A new
- * index over the whole dataset can take minutes, so its build settings wait for a button.
+ * index over the whole dataset can take minutes, so its build settings wait for a button. The
+ * sample that the map draws is here too; it never changes the search.
  */
 export function SearchSettings({
   dataset,
@@ -21,7 +15,11 @@ export function SearchSettings({
   config,
   searching,
   onChange,
-}: SettingsProps & {
+}: {
+  dataset: StoredDataset;
+  params: Params;
+  config: ConfigResponse;
+  onChange: (params: Params) => void;
   /** A search with these settings runs; a new index over many vectors can take minutes. */
   searching: boolean;
 }) {
@@ -41,29 +39,37 @@ export function SearchSettings({
   const changed =
     edited.m !== params.m || edited.ef_construction !== params.ef_construction || edited.nlist !== params.nlist;
   return (
-    <section className="settings" aria-label="Search settings">
-      <h3>Settings</h3>
-      <Slider name="k" label="Results (top-K)" max={searched} {...shared} />
+    <section className="settings" aria-label="Retrieval">
+      <header className="side-head">
+        <h2>Retrieval</h2>
+        <IndexChoice params={params} tooFewForCells={searched < minPointsPerCell} onChange={onChange} />
+      </header>
+      <Slider name="k" label="Top K" hint={HINTS.k} max={searched} {...shared} />
       {ivf ? (
-        <Slider name="nprobe" label="nprobe (cells scanned)" max={params.nlist} {...shared} />
+        <Slider name="nprobe" label="nprobe" hint={HINTS.nprobe} max={params.nlist} {...shared} />
       ) : (
-        <Slider name="ef_search" label="efSearch" min={params.k} {...shared} />
+        <Slider name="ef_search" label="efSearch" hint={HINTS.ef_search} min={params.k} {...shared} />
       )}
-      <details>
+      <details className="more">
         <summary>
-          More settings
+          Advanced settings
           <span className="note">
-            {ivf ? `IVF · nlist ${params.nlist}` : `HNSW · M ${params.m} · efConstruction ${params.ef_construction}`}
+            {ivf ? `nlist ${params.nlist}` : `M ${params.m} · efConstruction ${params.ef_construction}`}
           </span>
         </summary>
-        <div className="side-fold">
-          <IndexChoice params={params} tooFewForCells={searched < minPointsPerCell} onChange={onChange} />
+        <div className="more-body">
           {ivf ? (
-            <Slider name="nlist" label="nlist (cells)" max={Math.floor(searched / minPointsPerCell)} {...build} />
+            <Slider
+              name="nlist"
+              label="nlist"
+              hint={HINTS.nlist}
+              max={Math.floor(searched / minPointsPerCell)}
+              {...build}
+            />
           ) : (
             <>
-              <Slider name="m" label="M (links per node)" {...build} />
-              <Slider name="ef_construction" label="efConstruction" {...build} />
+              <Slider name="m" label="M" hint={HINTS.m} {...build} />
+              <Slider name="ef_construction" label="efConstruction" hint={HINTS.ef_construction} {...build} />
             </>
           )}
           <button
@@ -86,35 +92,16 @@ export function SearchSettings({
               ? ivfHint(minPointsPerCell, "vectors")
               : "HNSW misses when the graph is weak or the search keeps too few candidates: raise M, efConstruction or efSearch."}
           </p>
+          {searched > config.stored_limits.n_points.min && (
+            <div className="more-group" role="group" aria-label="Map sample">
+              <h3>Map sample</h3>
+              <Slider name="n_points" label="Dots" step={100} max={searched} {...shared} />
+              <SeedInput label="Sample seed" params={params} onChange={onChange} />
+              <p className="note">A change draws a new map. It does not change the search.</p>
+            </div>
+          )}
         </div>
       </details>
     </section>
-  );
-}
-
-/** What the map draws. It never changes the search. */
-export function MapSettings({ dataset, params, config, onChange }: SettingsProps) {
-  const searched = dataset.n_searched;
-  const limits = config.stored_limits;
-  return (
-    <div className="map-settings">
-      <DimensionChoice dimensions={config.dimensions} params={params} onChange={onChange} />
-      {searched > limits.n_points.min && (
-        <>
-          <Slider
-            name="n_points"
-            label="Dots on the map"
-            step={100}
-            max={searched}
-            params={params}
-            limits={limits}
-            minPointsPerCell={config.min_points_per_cell}
-            searched={searched}
-            onChange={onChange}
-          />
-          <SeedInput label="Sample seed" params={params} onChange={onChange} />
-        </>
-      )}
-    </div>
   );
 }

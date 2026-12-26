@@ -11,13 +11,12 @@ const publicData = (datasets: StoredDataset[], dataset: string | null = null) =>
   );
 
 describe("Learn", () => {
-  it("links its three topics and marks the one on screen", () => {
+  it("links its two topics and marks the one on screen", () => {
     const html = renderToStaticMarkup(
       <Learn route={{ page: "learn", topic: "points" }} datasets={[]} config={CONFIG} jobs={NO_JOBS} />,
     );
     expect(html).toMatch(/href="#\/learn\/points" aria-current="page"/);
     expect(html).toContain('href="#/learn/public"');
-    expect(html).toContain('href="#/learn/benchmarks"');
   });
 
   it("gives the import command when there is no public dataset", () => {
@@ -27,8 +26,8 @@ describe("Learn", () => {
 
   it("opens the first public dataset, and the one in the address", () => {
     const both = [GLOVE, { ...GLOVE, name: "sift" }];
-    expect(publicData(both)).toContain("<h1>glove</h1>");
-    expect(publicData(both, "sift")).toContain("<h1>sift</h1>");
+    expect(publicData(both)).toMatch(/<h1[^>]*>glove<\/h1>/);
+    expect(publicData(both, "sift")).toMatch(/<h1[^>]*>sift<\/h1>/);
     expect(textOf(publicData([GLOVE]))).toContain("glove holds no text");
   });
 });

@@ -49,10 +49,11 @@ export function AdviceView({
   const { fast } = advice;
   return (
     <>
+      <p className="note">Average over {advice.n_queries.toLocaleString("en-US")} queries, not this query.</p>
       <div className="advice-answers">
         <div>
           <h4>Best overall</h4>
-          <p className="advice-name">{advice.best === "fast" && fast ? fast.label : "Exact search"}</p>
+          <p className="advice-name">{bestOverall(advice)}</p>
           <p className="note">{advice.best_reason}</p>
         </div>
         <div>
@@ -71,7 +72,7 @@ export function AdviceView({
       </div>
       <details>
         <summary>How this was measured</summary>
-        <div className="side-fold">
+        <div className="more-body">
           {fast && <p className="note">{advice.fast_reason}</p>}
           <p className="note">
             Measured on this computer over all {advice.n_base.toLocaleString("en-US")} vectors with the dataset's own{" "}
@@ -83,6 +84,18 @@ export function AdviceView({
       </details>
     </>
   );
+}
+
+/** The name of the best index overall, which can be exact search. */
+const bestOverall = ({ best, fast }: Advice): string => (best === "fast" && fast ? fast.label : "Exact search");
+
+/**
+ * The answer of the advisor in one line, for the title of its closed part. `advice` is undefined
+ * while it loads, and null when the dataset was not measured yet.
+ */
+export function adviceLine(advice: Advice | null | undefined): string {
+  if (advice === undefined) return "Loading…";
+  return advice === null ? "Not measured yet" : bestOverall(advice);
 }
 
 /** The best settings for the recall the user needs, once they were measured on this dataset. */
@@ -114,45 +127,46 @@ export function AdviceCard({
   const fast = advice.data?.fast;
   const settings =
     advice.data && fast ? settingsFrom(fast, advice.data.k, params, limits, min_points_per_cell, dataset.n_searched) : null;
+  const inUse = settings !== null && JSON.stringify(settings) === JSON.stringify(params);
   return (
-    <section className="advice" aria-label="Best settings">
-      <h3>Best settings</h3>
-      {advice.error && (
-        <>
-          <p className="note">{advice.error}</p>
-          {measure("Measure again")}
-        </>
-      )}
-      {!advice.error && advice.data === undefined && <Skeleton rows={3} message="Loading the advice…" />}
-      {!advice.error && advice.data === null && (
-        <>
-          <p className="note">
-            Not measured yet. This takes about a minute for a few thousand vectors, and hours for a million. You can stop
-            it at any time.
-          </p>
-          {measure("Find the best settings")}
-        </>
-      )}
-      {!advice.error && advice.data && (
-        <AdviceView
-          advice={advice.data}
-          settings={settings}
-          inUse={settings !== null && JSON.stringify(settings) === JSON.stringify(params)}
-          onUse={onUse}
-        >
-          <div className="advice-target">
-            <span className="note">Average recall that a fast index must reach</span>
-            <div className="segmented" role="group" aria-label="average recall a fast index must reach">
-              {TARGETS.map((t) => (
-                <button key={t} type="button" aria-pressed={t === target} onClick={() => setTarget(t)}>
-                  ≥ {t.toFixed(2)}
-                </button>
-              ))}
+    <details className="more advice">
+      <summary>
+        Recommended settings
+        <span className="note">{advice.error ? "Not available" : adviceLine(advice.data)}</span>
+      </summary>
+      <div className="more-body">
+        {advice.error && (
+          <>
+            <p className="note">{advice.error}</p>
+            {measure("Measure again")}
+          </>
+        )}
+        {!advice.error && advice.data === undefined && <Skeleton rows={3} message="Loading the advice…" />}
+        {!advice.error && advice.data === null && (
+          <>
+            <p className="note">
+              Not measured yet. This takes about a minute for a few thousand vectors, and hours for a million. You can
+              stop it at any time.
+            </p>
+            {measure("Find the best settings")}
+          </>
+        )}
+        {!advice.error && advice.data && (
+          <AdviceView advice={advice.data} settings={settings} inUse={inUse} onUse={onUse}>
+            <div className="advice-target">
+              <span className="note">Average recall that a fast index must reach</span>
+              <div className="segmented" role="group" aria-label="average recall a fast index must reach">
+                {TARGETS.map((t) => (
+                  <button key={t} type="button" aria-pressed={t === target} onClick={() => setTarget(t)}>
+                    ≥ {t.toFixed(2)}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-          {measure("Measure again")}
-        </AdviceView>
-      )}
-    </section>
+            {measure("Measure again")}
+          </AdviceView>
+        )}
+      </div>
+    </details>
   );
 }

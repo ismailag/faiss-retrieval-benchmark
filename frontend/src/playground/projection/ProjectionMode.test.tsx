@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Headline, ProjectionMode, START_SETTINGS } from "./ProjectionMode";
-import { ScaleLegend } from "./ScaleLegend";
+import { ScaleKey, ScaleLegend } from "./ScaleLegend";
 import type { Scores } from "./scores";
 
 /** Four vectors that keep 0, 1, 1 and 2 of their 2 nearest neighbors. */
@@ -51,7 +51,18 @@ describe("color scale", () => {
   });
 });
 
-describe("map quality before its first map", () => {
+describe("the short color scale of the legend", () => {
+  const key = (open: boolean) => renderToStaticMarkup(<ScaleKey k={10} open={open} onOpen={() => {}} />);
+
+  it("says what the colors mean, and opens the numbers of the map", () => {
+    expect(text(key(false))).toContain("Map quality 0% 100%");
+    expect(key(false)).toContain("the share of its 10 nearest neighbors");
+    expect(key(false)).toContain('aria-expanded="false"');
+    expect(key(true)).toContain('aria-expanded="true"');
+  });
+});
+
+describe("the projection before its first map", () => {
   it("shows one view's skeleton with what is loading", () => {
     const html = renderToStaticMarkup(
       <ProjectionMode
@@ -64,6 +75,11 @@ describe("map quality before its first map", () => {
         settings={START_SETTINGS}
         onSettings={() => {}}
         camera={{ current: null }}
+        search={{ result: undefined, pending: false, query: [], hidden: new Set() }}
+        highlight={null}
+        onHover={() => {}}
+        onSearch={() => {}}
+        legend={() => null}
       />,
     );
     expect(html).toContain("Drawing the t-SNE map of glove");

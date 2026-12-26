@@ -1,5 +1,5 @@
 import type { SearchResponse } from "../../api";
-import { palette } from "../../theme";
+import { scene } from "../../theme";
 
 /**
  * The one map from a search result to what the vector space draws: which ids get a mark, in
@@ -22,6 +22,11 @@ export interface SpacePoints {
 /** The id that a search result uses for the drawn point at this index. */
 export function idOf(points: SpacePoints, index: number): number {
   return points.rows?.[index] ?? index;
+}
+
+/** The index of the drawn point with this id, or -1 when the map does not draw it. */
+export function dotOf(points: SpacePoints, id: number): number {
+  return points.rows ? points.rows.indexOf(id) : id in points.points ? id : -1;
 }
 
 export type Vec3 = readonly [number, number, number];
@@ -66,11 +71,11 @@ export interface Encoding {
 }
 
 const STYLE: Record<Category, { color: string; shape: Shape }> = {
-  correct: { color: palette.correct, shape: "disc" },
-  missed: { color: palette.missed, shape: "ring" },
-  approxOnly: { color: palette.approxOnly, shape: "diamond" },
-  cell: { color: palette.centroid, shape: "squareOutline" },
-  cellScanned: { color: palette.centroid, shape: "square" },
+  correct: { color: scene.correct, shape: "disc" },
+  missed: { color: scene.missed, shape: "ring" },
+  approxOnly: { color: scene.approxOnly, shape: "diamond" },
+  cell: { color: scene.centroid, shape: "squareOutline" },
+  cellScanned: { color: scene.centroid, shape: "square" },
 };
 
 const TOGGLE: Record<Category, Toggle> = {
@@ -147,6 +152,15 @@ export function encode(
     sphere: hidden.has("sphere") || result.metric === "cosine" ? null : { center, radius },
     scanned,
   };
+}
+
+/** A mark of a cell center, and not of a result. */
+export const isCell = ({ category }: Mark) => category === "cell" || category === "cellScanned";
+
+/** Where the result with this id is drawn; null when it is not, so also when the legend hides it. */
+export function placeOf(marks: readonly Mark[], id: number): Vec3 | null {
+  const place = marks.find((m) => m.id === id && !isCell(m))?.position;
+  return place?.every(Number.isFinite) ? place : null;
 }
 
 /**

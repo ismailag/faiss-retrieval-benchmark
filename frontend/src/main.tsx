@@ -1,8 +1,12 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import "@fontsource-variable/geist/index.css";
+import "@fontsource-variable/geist-mono/index.css";
 import { App } from "./App";
 import "./styles/base.css";
-import "./styles/playground.css";
+import "./styles/controls.css";
+import "./styles/workspace.css";
+import "./styles/pages.css";
 import "./styles/space.css";
 import "./styles/projection.css";
 import "./styles/tables.css";

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { type QuestionModel, type StoredDataset, api } from "../api";
+import { ReturnIcon, SearchIcon } from "../icons";
 import { Waiting } from "../waiting";
 import { KeyForm } from "../workspace/KeyForm";
 
@@ -15,32 +16,29 @@ function status(state: AskState, { name, host }: QuestionModel): string {
   }
   return host === null
     ? "Nothing leaves this computer."
-    : `Your question goes to ${host}, where ${name} turns it into a vector. The search itself runs on this computer.`;
+    : `Your question goes to ${host}, where ${name} turns it into a vector: with each search, again when you change a setting, and when the map is ready. The search itself runs on this computer.`;
 }
 
 /** Why a dataset takes no questions. */
 function blocked({ name, has_text }: StoredDataset): string {
   return has_text
     ? `${name} takes no questions yet. First set the model that made its vectors.`
-    : `${name} holds no text, so it takes no questions. To search, click a spot on the map.`;
+    : `${name} holds no text, so it takes no questions. To search, pick a dot on the map, or click any spot in Compare.`;
 }
 
 /**
- * The question field of a stored dataset. It works when the model that made the vectors is known;
- * on any other dataset it stays in place, switched off, and says why.
+ * The search field of a stored dataset. It works when the model that made the vectors is known; on
+ * any other dataset it stays in place, switched off, and says why.
  */
 export function AskBox({
   dataset,
   state,
-  warning,
   error,
   onAsk,
   onChangeModel,
 }: {
   dataset: StoredDataset;
   state: AskState;
-  /** Set when the texts may hold no answer to this question. */
-  warning?: string;
   /** Why the last question got no answer. */
   error?: string;
   onAsk: (question: string) => void;
@@ -51,44 +49,51 @@ export function AskBox({
   const model = dataset.question_model;
   const says = model ? status(state, model) : blocked(dataset);
   return (
-    <section className="card ask">
+    <div className="ask">
       <form
+        role="search"
         onSubmit={(event) => {
           event.preventDefault();
           if (question) onAsk(question);
         }}
       >
-        <label htmlFor="question">Ask your data a question</label>
-        <div className="ask-row">
-          <input
-            id="question"
-            type="text"
-            autoComplete="off"
-            placeholder={model ? "Type a question and press Enter" : "Not available for this dataset"}
-            disabled={!model}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <button type="submit" disabled={!question || !model}>
-            Ask
-          </button>
-        </div>
+        <label htmlFor="question" className="hidden-label">
+          Search {dataset.name}
+        </label>
+        <SearchIcon />
+        <input
+          id="question"
+          type="text"
+          autoComplete="off"
+          placeholder={model ? "Type a question or a few words" : "Not available for this dataset"}
+          disabled={!model}
+          // The browser asks for a question when there is none, so the button never looks switched off.
+          required
+          pattern=".*\S.*"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <button type="submit" className="button primary" disabled={!model}>
+          Search
+          <ReturnIcon />
+        </button>
       </form>
-      <div role="status">
-        {error && <p className="ask-warning">No answer: {error}</p>}
-        {state === "answered" && warning && <p className="ask-warning">{warning}</p>}
-        <p className="note">{state === "searching" ? <Waiting>{says}</Waiting> : says}</p>
+      <div className="ask-status">
+        <div role="status">
+          {error && <p className="problem">No answer: {error}</p>}
+          <p className="note">{state === "searching" ? <Waiting>{says}</Waiting> : says}</p>
+        </div>
+        {model && (
+          <button type="button" className="quiet" onClick={onChangeModel}>
+            Change question model
+          </button>
+        )}
       </div>
       {error && model && model.host !== null && (
         <KeyForm host={model.host} give={(key) => api.giveModelKey(dataset.name, key)} onGiven={() => onAsk(question)}>
           Use this key and ask again
         </KeyForm>
       )}
-      {model && (
-        <button type="button" className="quiet" onClick={onChangeModel}>
-          Use another question model
-        </button>
-      )}
-    </section>
+    </div>
   );
 }

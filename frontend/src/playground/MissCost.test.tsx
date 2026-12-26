@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { SearchResponse } from "../api";
 import { textOf } from "./fixtures";
-import { MissCost, MissCostSkeleton, TextsPlaceholder, missSentence, weakMatch } from "./MissCost";
+import { MissCost, MissCostSkeleton, TextsPlaceholder, missSentence, weakMatch, toReveal } from "./MissCost";
 
 const timing = { median: 1, min: 1, max: 1 };
 
@@ -45,24 +45,27 @@ const panel = (result: SearchResponse) => renderToStaticMarkup(<MissCost result=
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 describe("missSentence", () => {
-  it("counts the lost texts and names the best of them", () => {
-    expect(missSentence(RESULT)).toBe("The fast search lost 1 of the 3 best texts. The best lost one is number 2.");
+  it("counts the missed chunks and gives the rank of the best of them", () => {
+    expect(missSentence(RESULT)).toBe("HNSW missed 1 of the 3 nearest chunks. The best of them has rank 2.");
+    expect(missSentence({ ...RESULT, approx_index: "ivf" })).toContain("IVF missed 1 of the 3");
   });
 
-  it("takes the best number, not the first id in the list", () => {
+  it("takes the best rank, not the first id in the list", () => {
     const lost = { ...RESULT, matched_ids: [9], missed_ids: [7, 5] };
-    expect(missSentence(lost)).toBe("The fast search lost 2 of the 3 best texts. The best lost one is number 1.");
+    expect(missSentence(lost)).toBe("HNSW missed 2 of the 3 nearest chunks. The best of them has rank 1.");
   });
 
-  it("says when nothing was lost", () => {
-    expect(missSentence(PERFECT)).toBe("The fast search found all 3 best texts.");
+  it("says when nothing was missed", () => {
+    expect(missSentence(PERFECT)).toBe("HNSW found all 3 nearest chunks.");
   });
 
-  it("speaks of one text when the user asks for one", () => {
-    expect(missSentence({ ...PERFECT, k: 1 })).toBe("The fast search found the best text.");
-    expect(missSentence({ ...RESULT, k: 1, exact: { ids: [7], scores: [0.82] } })).toBe(
-      "The fast search lost the best text.",
-    );
+  it("speaks of one chunk when the user asks for one", () => {
+    expect(missSentence({ ...PERFECT, k: 1 })).toBe("HNSW found the nearest chunk.");
+    expect(missSentence({ ...RESULT, k: 1, exact: { ids: [7], scores: [0.82] } })).toBe("HNSW missed the nearest chunk.");
+  });
+
+  it("speaks of vectors when the data has no text", () => {
+    expect(missSentence({ ...PERFECT, passages: null })).toBe("HNSW found all 3 nearest vectors.");
   });
 });
 
@@ -94,14 +97,31 @@ describe("weakMatch", () => {
 });
 
 describe("MissCost", () => {
-  it("lists the exact texts in order and marks the lost ones", () => {
+  it("lists the exact chunks in order and marks the missed ones", () => {
     const shown = text(panel(RESULT));
-    expect(shown).toMatch(/1 found 0\.91 about rivers .*2 lost 0\.82 .*3 found 0\.73 /);
+    expect(shown).toMatch(/01 found about rivers id 5 0\.91 .*02 about .*lakes.* id 7 0\.82 missed .*03 found .* 0\.73 /);
+  });
+
+  it("names the two lists only when they differ", () => {
+    expect(text(panel(RESULT))).toContain("Nearest by exact search");
+    expect(text(panel(PERFECT))).not.toContain("Nearest by exact search");
+  });
+
+  it("says in which direction the scores go", () => {
+    expect(panel(RESULT)).toContain('title="Cosine similarity, the closest first: higher is closer"');
+    expect(panel({ ...RESULT, metric: "l2" })).toContain('title="Euclidean distance, the closest first: lower is closer"');
+  });
+
+  it("opens a chunk to its whole text and its id, which the map and the tables show too", () => {
+    const [, row = "", whole = ""] = /<details><summary>(.*?)<\/summary>(.*?)<\/details>/s.exec(panel(RESULT)) ?? [];
+    expect(text(whole)).toContain("about rivers");
+    // In the row, but in sight only while the chunk is open.
+    expect(row).toContain('<code class="texts-id">id 5</code>');
   });
 
   it("lists what came in instead, with its rank in the approximate list", () => {
     const shown = text(panel(RESULT));
-    expect(shown).toMatch(/The fast search \(HNSW\) gave these instead.* 3 approx-only 0\.64 about trees/);
+    expect(shown).toMatch(/Returned by HNSW instead.* 03 about trees id 11 0\.64 approx-only/);
     expect(text(panel(PERFECT))).not.toContain("instead");
   });
 
@@ -110,11 +130,34 @@ describe("MissCost", () => {
   });
 
   it("says when the source had no text for a vector", () => {
-    expect(text(panel(RESULT))).toContain("3 found 0.73 no text in the source");
+    expect(text(panel(RESULT))).toContain("03 found no text in the source 0.73");
   });
 
-  it("is hidden for a dataset without text", () => {
-    expect(panel({ ...RESULT, passages: null })).toBe("");
+  it("warns next to the texts when none is close to the question, and only then", () => {
+    const warned = (warning?: string) =>
+      renderToStaticMarkup(<MissCost result={RESULT} loading={false} warning={warning} />);
+    expect(warned("No text is close.")).toContain("No text is close.");
+    expect(warned()).not.toContain("hint-warning");
+  });
+
+  it("lists the ids for data without text, and says what the score is", () => {
+    const stored = panel({ ...RESULT, passages: null });
+    expect(text(stored)).toMatch(/Retrieved vectors 3 Cosine.*01 found id 5 0\.91 .*02 id 7 0\.82 missed .*instead.*03 id 11 0\.64 approx-only /);
+    // Nothing more to read, so nothing opens.
+    expect(stored).not.toContain("<details");
+  });
+
+  it("gives distances enough digits: near points differ only in the third", () => {
+    const near = { ...RESULT, passages: null, metric: "l2" as const, exact: { ids: [5, 7, 9], scores: [0.0031, 0.0058, 0.0104] } };
+    expect(text(panel(near))).toMatch(/Retrieved vectors 3 Distance.*01 found id 5 0\.0031 .*02 id 7 0\.0058 missed /);
+  });
+
+  it("lights up the chunk whose mark is under the pointer on the map, and no other", () => {
+    const lit = (active: number | null) =>
+      renderToStaticMarkup(<MissCost result={RESULT} loading={false} active={active} />).match(/<li[^>]*data-active[^>]*>.*?<\/li>/gs) ?? [];
+    expect(lit(7)).toHaveLength(1);
+    expect(text(lit(7)[0] ?? "")).toMatch(/^ 02 .* 0\.82 missed /);
+    expect(lit(null)).toHaveLength(0);
   });
 
   it("says that the empty slots of IVF brought no text", () => {
@@ -123,27 +166,39 @@ describe("MissCost", () => {
   });
 });
 
-describe("the place of the texts without a question", () => {
-  const place = (spotted: boolean) => textOf(renderToStaticMarkup(<TextsPlaceholder k={10} spotted={spotted} />));
-
-  it("says what comes here, or where the texts of a spot are", () => {
-    expect(place(false)).toContain("Your best texts come here after you ask, up to 10");
-    expect(place(true)).toContain("The last search was from a spot on the map. Its texts are under the map.");
-    expect(place(true)).not.toContain("after you ask");
+describe("the place of the chunks before the first search", () => {
+  it("says what comes here", () => {
+    const place = textOf(renderToStaticMarkup(<TextsPlaceholder k={10} />));
+    expect(place).toContain("The 10 nearest chunks appear here after a search");
   });
 });
 
 describe("the texts while a search runs", () => {
   it("keeps their place before the first answer", () => {
     const html = renderToStaticMarkup(<MissCostSkeleton rows={10} />);
-    expect(textOf(html)).toContain("Texts");
+    expect(textOf(html)).toContain("Retrieved chunks");
     expect(html.match(/class="skeleton-line"/g)).toHaveLength(10);
   });
 
   it("says that the texts on screen are from the search before", () => {
     const shown = (loading: boolean) => renderToStaticMarkup(<MissCost result={RESULT} loading={loading} />);
     expect(shown(true)).toContain('aria-busy="true"');
-    expect(textOf(shown(true))).toContain("These texts are from the search before");
+    expect(textOf(shown(true))).toContain("These chunks are from the search before");
     expect(textOf(shown(false))).not.toContain("search before");
+  });
+});
+
+describe("bringing a chunk into sight", () => {
+  // The title of the list covers its first 60 pixels.
+  const seen = { top: 160, bottom: 600 };
+
+  it("moves the list by what is hidden, under its title or below its end", () => {
+    expect(toReveal(seen, { top: 120, bottom: 200 })).toBe(-40);
+    expect(toReveal(seen, { top: 560, bottom: 640 })).toBe(40);
+  });
+
+  it("leaves a chunk that is in sight where it is", () => {
+    expect(toReveal(seen, { top: 160, bottom: 240 })).toBe(0);
+    expect(toReveal(seen, { top: 520, bottom: 600 })).toBe(0);
   });
 });

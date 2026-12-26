@@ -42,6 +42,8 @@ describe("vector space while a new map is drawn", () => {
     sync: true,
     onSync: () => {},
     onQuery: () => {},
+    highlight: null,
+    onHover: () => {},
   };
 
   it("dims the old map and says that a new one is coming", () => {

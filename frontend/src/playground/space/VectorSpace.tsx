@@ -33,7 +33,11 @@ export interface VectorSpaceProps {
   sync: boolean;
   onSync: (sync: boolean) => void;
   onQuery: (query: number[]) => void;
-  /** Drawn under the views: the legend. */
+  /** The result that the list of results points at; its mark gets the ring of a hover. */
+  highlight: number | null;
+  /** The result whose mark is under the pointer, for the list. */
+  onHover: (id: number | null) => void;
+  /** Drawn under the views, before their tools: the legend. */
   footer?: ReactNode;
   /** Set while a new map of the same dataset or a slow search loads: what is drawn dims under
    * this message. */
@@ -60,6 +64,8 @@ export default function VectorSpace({
   sync,
   onSync,
   onQuery,
+  highlight,
+  onHover,
   footer,
   waiting,
 }: VectorSpaceProps) {
@@ -68,6 +74,8 @@ export default function VectorSpace({
   const engine = useRef<Engine | null>(null);
   const report = useRef(onQuery);
   report.current = onQuery;
+  const reportHover = useRef(onHover);
+  reportHover.current = onHover;
   const latestMap = useRef(map);
   latestMap.current = map;
   const [failure, setFailure] = useState<"webgl" | "lost" | null>(null);
@@ -88,6 +96,7 @@ export default function VectorSpace({
         dim,
         camera: kept?.map === latestMap.current ? kept.camera : undefined,
         onQuery: (q) => report.current(q),
+        onHover: (id) => reportHover.current(id),
         onLost: () => setFailure("lost"),
       });
     } catch {
@@ -100,6 +109,7 @@ export default function VectorSpace({
       if (state) camera.current = { map: latestMap.current, camera: state };
       created.dispose();
       engine.current = null;
+      reportHover.current(null);
     };
     // The playground mounts a new vector space when the dimension changes.
   }, [dim, camera]);
@@ -110,43 +120,22 @@ export default function VectorSpace({
     [result, pending, query, hidden],
   );
   useEffect(() => engine.current?.setSync(sync), [sync]);
+  useEffect(() => engine.current?.setHighlight(highlight), [highlight]);
 
   if (failure) {
     return (
-      <div className="banner">
-        {failure === "webgl"
-          ? "The vector space needs WebGL, which this browser does not provide. The question, the texts and the numbers still work."
-          : "The vector space stopped: the browser lost its GPU context. Reload the page to draw it again."}
-      </div>
+      <section className="space" aria-label="Vector space">
+        <div className="banner">
+          {failure === "webgl"
+            ? "The vector space needs WebGL, which this browser does not provide. The search, the chunks and the numbers still work."
+            : "The vector space stopped: the browser lost its GPU context. Reload the page to draw it again."}
+        </div>
+      </section>
     );
   }
 
   return (
     <section className="space" aria-label="Vector space">
-      <header className="space-head">
-        <h2>Vector space</h2>
-        <div className="space-tools">
-          <button
-            type="button"
-            className="space-sync"
-            aria-pressed={sync}
-            title={sync ? "Both views share one camera" : "Each view has its own camera"}
-            onClick={() => onSync(!sync)}
-          >
-            <LinkIcon />
-            Sync cameras
-          </button>
-          <span className="space-tools-gap" aria-hidden="true" />
-          <button type="button" onClick={() => engine.current?.focus()} title="Center on the query (F)">
-            <FocusIcon />
-            Focus query
-          </button>
-          <button type="button" onClick={() => engine.current?.reset()} title="Back to the starting view (R)">
-            <ResetIcon />
-            Reset view
-          </button>
-        </div>
-      </header>
       <div className="space-stage" ref={stage} data-redrawing={waiting ? "" : undefined}>
         {waiting && (
           <p className="space-redrawing" role="status">
@@ -201,15 +190,27 @@ export default function VectorSpace({
       </div>
       <footer className="space-foot">
         {footer}
-        <p className="space-hint">
-          {metric === "cosine"
-            ? dim === 3
-              ? "Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and down) · click a dot to search from its spot"
-              : "Drag to pan · scroll to zoom · drag the query to move it · click anywhere to search from that spot"
-            : dim === 3
-              ? "Drag to rotate · scroll to zoom · right-drag to pan · drag the query to move it (Shift: up and down) · click a point to search from it"
-              : "Drag to pan · scroll to zoom · drag the query to move it · click anywhere to search from there"}
-        </p>
+        <div className="space-tools">
+          <button
+            type="button"
+            className="space-sync"
+            aria-pressed={sync}
+            title={sync ? "Both views share one camera" : "Each view has its own camera"}
+            onClick={() => onSync(!sync)}
+          >
+            <LinkIcon />
+            Sync cameras
+          </button>
+          <span className="space-tools-gap" aria-hidden="true" />
+          <button type="button" onClick={() => engine.current?.focus()} title="Center on the query (F)">
+            <FocusIcon />
+            Focus
+          </button>
+          <button type="button" onClick={() => engine.current?.reset()} title="Back to the starting view (R)">
+            <ResetIcon />
+            Reset view
+          </button>
+        </div>
       </footer>
     </section>
   );

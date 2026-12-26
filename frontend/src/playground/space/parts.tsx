@@ -1,11 +1,11 @@
-import { palette } from "../../theme";
+import { scene } from "../../theme";
 
 /** Small pieces every vector-space view shows: the axis indicator and the toolbar icons. */
 
 const AXES = [
-  { name: "x", color: palette.axisX },
-  { name: "y", color: palette.axisY },
-  { name: "z", color: palette.axisZ },
+  { name: "x", color: scene.axisX },
+  { name: "y", color: scene.axisY },
+  { name: "z", color: scene.axisZ },
 ] as const;
 
 export function Axes({ refTo }: { refTo: (element: SVGSVGElement | null) => void }) {
@@ -14,12 +14,12 @@ export function Axes({ refTo }: { refTo: (element: SVGSVGElement | null) => void
       {AXES.map(({ name, color }) => (
         <g key={name} data-axis={name}>
           <line x1={28} y1={28} x2={28} y2={28} stroke={color} strokeWidth={1.6} strokeLinecap="round" />
-          <text fill={color} textAnchor="middle">
+          <text fill={scene.ink2} textAnchor="middle">
             {name.toUpperCase()}
           </text>
         </g>
       ))}
-      <circle cx={28} cy={28} r={1.8} fill={palette.ink2} />
+      <circle cx={28} cy={28} r={1.8} fill={scene.ink2} />
     </svg>
   );
 }

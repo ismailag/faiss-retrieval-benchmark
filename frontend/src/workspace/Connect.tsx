@@ -195,7 +195,7 @@ function Where({
       }}
     >
       {children}
-      <button type="submit" className="button" disabled={!ready}>
+      <button type="submit" className="button primary" disabled={!ready}>
         Connect
       </button>
     </form>
@@ -396,19 +396,16 @@ export function Connect({ jobs, taken }: { jobs: Jobs; taken: readonly string[] 
     </div>
   );
   return (
-    <div className="stack narrow">
+    <div className="sheet">
       <header className="page-head">
         <h1>Connect data</h1>
       </header>
       <ol className="steps">
         <Source where={where} jobs={jobs} taken={taken} onCopy={setCopying} />
-        <Step number={3} title="Which model made the vectors?">
-          <p className="note">
-            You choose the question model after the copy, on the page of your data. The page opens when the copy is
-            ready.
-          </p>
-        </Step>
       </ol>
+      <p className="note steps-next">
+        You choose the question model after the copy, on the page of your data. The page opens when the copy is ready.
+      </p>
     </div>
   );
 }

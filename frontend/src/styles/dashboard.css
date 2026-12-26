@@ -3,7 +3,7 @@
 .dashboard {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--space-5) var(--space-6);
 }
 
 .dashboard .wide {
@@ -12,60 +12,32 @@
 
 .chart {
   width: 100%;
-  height: 360px;
+  height: 400px;
 }
 
 .chart.short {
-  height: 300px;
-}
-
-.segmented {
-  display: inline-flex;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-small);
-  overflow: hidden;
-}
-
-.segmented a,
-.segmented button {
-  border: none;
-  background: none;
-  color: var(--ink-2);
-  padding: 3px 10px;
-  font: 11px var(--mono);
-  cursor: pointer;
-  text-decoration: none;
-}
-
-.segmented a:hover,
-.segmented button:hover:not(:disabled) {
-  color: var(--ink);
-}
-
-.segmented a[aria-current="page"],
-.segmented button[aria-pressed="true"] {
-  background: var(--surface-2);
-  color: var(--ink);
-}
-
-.segmented button:disabled {
-  color: var(--ink-3);
-  cursor: default;
+  height: 320px;
 }
 
 .card-head {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* The two charts start at the same height, with a choice next to the title and without one. */
+.tradeoff h3 {
+  margin: 0;
+  line-height: var(--control);
 }
 
 dl.setup {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 4px 16px;
-  margin: 10px 0 0;
-  font-size: 12px;
+  gap: 8px 24px;
+  margin: 16px 0 0;
+  font-size: var(--text-s);
 }
 
 dl.setup dt {
@@ -77,26 +49,8 @@ dl.setup dd {
   color: var(--ink-2);
 }
 
-@media (max-width: 1200px) {
-  .controls {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .tab .tag,
-  .brand small {
-    display: none;
-  }
-}
-
 @media (max-width: 1000px) {
-  .dashboard,
-  .work,
-  .space-stage,
-  .controls,
-  .controls fieldset.controls-dataset {
+  .dashboard {
     grid-template-columns: 1fr;
-  }
-  .space-view + .space-view {
-    border-left: none;
-    border-top: 1px solid var(--line);
   }
 }

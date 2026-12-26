@@ -1,14 +1,17 @@
 import { Suspense, lazy, useCallback, useRef, useState } from "react";
 import { type ConfigResponse, type DatasetParams, type SearchRequest, api } from "../api";
-import { Controls } from "../playground/Controls";
-import { MetricsBar, NeighborTable } from "../playground/Results";
+import { Controls, DimensionChoice } from "../playground/Controls";
+import { MissCost } from "../playground/MissCost";
+import { MetricStrip, MetricsBar, NeighborTable } from "../playground/Results";
 import { type Dimension, type Params, paramsFrom } from "../playground/params";
 import { approxLabel, approxRequest, loadingMessage, method } from "../playground/query";
-import { Legend } from "../playground/space/Legend";
+import { Legend, MapAbout, gestures } from "../playground/space/Legend";
 import { SpaceSkeleton } from "../playground/space/SpaceSkeleton";
 import type { KeptCamera } from "../playground/space/stage";
 import { useHidden } from "../playground/useHidden";
 import { useRequest } from "../useRequest";
+import { Skeleton } from "../waiting";
+import { Frame, StageHead } from "../workspace/Frame";
 
 // three.js loads with the vector space, the first time a page draws it.
 const VectorSpace = lazy(() => import("../playground/space/VectorSpace"));
@@ -24,6 +27,9 @@ export function Points({ config }: { config: ConfigResponse }) {
   const [queries, setQueries] = useState(START_QUERY);
   const [hidden, toggle] = useHidden();
   const [sync, setSync] = useState(true);
+  // The list and the map show each other's result: the one under the pointer or the focus.
+  const [listed, setListed] = useState<number | null>(null);
+  const [marked, setMarked] = useState<number | null>(null);
 
   const dataset: DatasetParams = {
     dim: params.dim,
@@ -53,47 +59,109 @@ export function Points({ config }: { config: ConfigResponse }) {
   );
 
   const error = points.error ?? search.error;
-  return (
-    <div className="stack">
-      {error && <div className="banner">Request failed: {error}</div>}
-      {!shown && !error && <SpaceSkeleton message={loadingMessage(undefined)} />}
-      {shown && (
-        <Suspense fallback={<SpaceSkeleton message="Loading the vector space…" />}>
-          <VectorSpace
-            key={params.dim}
+  const [details, setDetails] = useState(false);
+  const vectorSpace = shown ? (
+    <Suspense fallback={<SpaceSkeleton message="Loading the vector space…" />}>
+      <VectorSpace
+        key={params.dim}
+        dim={params.dim}
+        points={shown}
+        map={points.dataKey ?? ""}
+        camera={camera}
+        metric="l2"
+        result={result}
+        pending={search.dataKey !== searchKey}
+        query={query}
+        approx={approxLabel(params)}
+        hidden={hidden}
+        sync={sync}
+        onSync={setSync}
+        onQuery={pick}
+        highlight={listed}
+        onHover={setMarked}
+        footer={
+          <Legend
             dim={params.dim}
-            points={shown}
-            map={points.dataKey ?? ""}
-            camera={camera}
-            metric="l2"
             result={result}
-            pending={search.dataKey !== searchKey}
-            query={query}
-            approx={approxLabel(params)}
+            approx={params.approx}
             hidden={hidden}
-            sync={sync}
-            onSync={setSync}
-            onQuery={pick}
-            footer={
-              <Legend
-                dim={params.dim}
-                result={result}
-                approx={params.approx}
-                hidden={hidden}
-                onToggle={toggle}
-                method={method(params)}
-              />
-            }
+            onToggle={toggle}
+            onMap={false}
           />
-        </Suspense>
-      )}
-      <Controls params={params} config={config} onChange={setParams} />
-      {result && (
+        }
+      />
+    </Suspense>
+  ) : (
+    !error && <SpaceSkeleton message={loadingMessage(undefined)} />
+  );
+  return (
+    <Frame
+      title="Made-up points"
+      search={
+        <p className="lead">
+          <strong>
+            {params.n_points.toLocaleString("en-US")} made-up points in {params.dim}-D.
+          </strong>{" "}
+          To search, click a point or drag the query.
+        </p>
+      }
+      metrics={
+        <MetricStrip
+          k={params.k}
+          approx={params.approx}
+          result={error ? undefined : result}
+          source="The query on the map"
+          searching={!error && (search.loading || points.loading)}
+          drawing={false}
+          details={details}
+          onDetails={setDetails}
+        />
+      }
+      stage={
         <>
-          <MetricsBar result={result} loading={search.loading || points.loading} />
-          <NeighborTable result={result} />
+          {details ? (
+            <StageHead title="Query details">
+              <button type="button" className="button" onClick={() => setDetails(false)}>
+                Back to the map
+              </button>
+            </StageHead>
+          ) : (
+            <StageHead
+              title="Vector space"
+              about={
+                <MapAbout dim={params.dim} result={result} method={method(params)} how={gestures(params.dim, false)} />
+              }
+            >
+              <DimensionChoice dimensions={config.dimensions} params={params} onChange={setParams} />
+            </StageHead>
+          )}
+          {error && <div className="banner">Request failed: {error}</div>}
+          {!details && vectorSpace}
+          {details && (
+            <div className="view-body">
+              {result ? (
+                <>
+                  <MetricsBar result={result} loading={search.loading || points.loading} />
+                  <NeighborTable result={result} />
+                </>
+              ) : (
+                !error && <Skeleton rows={4} message="Searching…" />
+              )}
+            </div>
+          )}
         </>
-      )}
-    </div>
+      }
+      settings={<Controls params={params} config={config} onChange={setParams} />}
+      results={
+        result && (
+          <MissCost
+            result={result}
+            loading={search.loading || points.loading}
+            active={marked}
+            onPoint={setListed}
+          />
+        )
+      }
+    />
   );
 }

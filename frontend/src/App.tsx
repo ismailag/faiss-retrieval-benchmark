@@ -6,7 +6,8 @@ import { JobBar } from "./workspace/JobBar";
 import { Workspace } from "./workspace/Workspace";
 import { useJobs } from "./workspace/jobs";
 import { Learn } from "./learn/Learn";
-import { type Route, hashOf, useRoute } from "./route";
+import { TopBar } from "./TopBar";
+import { type Route, datasetOf, hashOf, useRoute } from "./route";
 import { useRequest } from "./useRequest";
 import { Skeleton } from "./waiting";
 
@@ -22,9 +23,9 @@ export function App() {
   const datasets = useRequest(`datasets:${jobs.ended}:${removed}`, () => api.datasets(), 0);
 
   const opening = (
-    <section className="card">
+    <div className="sheet">
       <Skeleton rows={6} message="Opening the page…" />
-    </section>
+    </div>
   );
   const page = () => {
     // The banner above says what went wrong.
@@ -39,44 +40,33 @@ export function App() {
         <DataList datasets={datasets.data.filter((d) => !d.public)} onRemoved={() => setRemoved((n) => n + 1)} />
       );
     }
-    const dataset = datasets.data.find((d) => d.name === route.dataset);
+    const dataset = datasetOf(route, datasets.data);
     if (dataset) {
       return <Workspace key={dataset.name} dataset={dataset} config={config.data} jobs={jobs} taken={taken} />;
     }
     if (datasets.loading) return opening;
     return (
-      <p>
-        There is no dataset {route.dataset} on this computer. <a href={hashOf(HOME)}>Show your data</a>
-      </p>
+      <div className="sheet">
+        <p>
+          There is no dataset {route.dataset} on this computer. <a href={hashOf(HOME)}>Show your data</a>
+        </p>
+      </div>
     );
   };
 
   return (
     <>
-      <header className="topbar">
-        <div className="brand">
-          vecbench<small>test vector search on your own data</small>
-        </div>
-        <nav className="tabs" aria-label="Pages">
-          <a className="tab" href={hashOf(HOME)} aria-current={route.page === "learn" ? undefined : "page"}>
-            Your data
-          </a>
-          <a
-            className="tab"
-            href={hashOf({ page: "learn", topic: "points" })}
-            aria-current={route.page === "learn" ? "page" : undefined}
-          >
-            Learn
-          </a>
-        </nav>
-        {(route.page === "learn" || !health.data) && (
-          <span className="status-pill">
-            {health.data
+      <TopBar
+        route={route}
+        datasets={datasets.data ?? []}
+        status={
+          !health.data
+            ? "Connecting to the server…"
+            : route.page === "learn" && route.topic === "benchmarks"
               ? `FAISS ${health.data.faiss_version} · ${health.data.omp_threads} thread per request`
-              : "API: connecting…"}
-          </span>
-        )}
-      </header>
+              : undefined
+        }
+      />
       {health.error && (
         <div className="banner">
           The API is not reachable ({health.error}). Start it with <code>uv run vecbench serve</code>{" "}

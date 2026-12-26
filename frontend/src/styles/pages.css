@@ -1,0 +1,224 @@
+/* --- parts of a page ----------------------------------------------------------------------- */
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: 28px;
+}
+
+.page-head .note {
+  margin: 0;
+}
+
+.page-head h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* A part of a page: a line above it, no box around it. */
+.card {
+  padding: var(--space-5) 0;
+  border-top: 1px solid var(--line);
+}
+
+.card h2,
+.card h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.view-body > .card:first-child,
+.view-body > div > .card:first-child,
+.view-body > .card:first-of-type {
+  padding-top: 0;
+  border-top: none;
+}
+
+.side-results > .card {
+  border-top: none;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.toolbar button {
+  height: var(--control);
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--ink-2);
+  font: 500 var(--text-s) var(--font);
+  cursor: pointer;
+}
+
+.toolbar button:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.toolbar button:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+
+.toolbar button[aria-selected="true"] {
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  background: var(--selected);
+  color: var(--accent);
+}
+
+/* --- the numbers of a search --------------------------------------------------------------- */
+
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4) var(--space-6);
+}
+
+.metric .label {
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+}
+
+.metric .value {
+  font: 500 22px / 1.35 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.metrics > .note {
+  flex-basis: 100%;
+  max-width: 1100px;
+  margin: 0;
+  line-height: 1.6;
+}
+
+.metric .range {
+  color: var(--ink-3);
+  font: var(--text-xs) var(--mono);
+}
+
+/* --- the list of datasets ---------------------------------------------------------------- */
+
+.datasets th,
+.datasets td {
+  padding: 14px var(--space-4) 14px 0;
+  white-space: normal;
+}
+
+.datasets th:last-child,
+.datasets td:last-child {
+  padding-right: 0;
+}
+
+.datasets th.text,
+.datasets td.text:not(:first-child) {
+  padding-left: var(--space-6);
+}
+
+.datasets td.text:not(:first-child) {
+  color: var(--ink-2);
+}
+
+.dataset-name {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: var(--text-l);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.dataset-name:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.empty {
+  padding: var(--space-6) 0;
+}
+
+.empty > * {
+  max-width: 640px;
+}
+
+.empty h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+}
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  max-width: 320px;
+  margin-left: auto;
+  font-family: var(--font);
+  gap: var(--space-2);
+}
+
+.confirm p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* --- forms: the connect page and the question model ----------------------------------------- */
+
+.steps {
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+.steps .step {
+  padding: var(--space-5) 0;
+}
+
+.step h2 {
+  margin: 0;
+}
+
+/* What comes after the steps, on another page. */
+.steps-next {
+  margin-block: 0;
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
+.step > p,
+.step .note {
+  max-width: 720px;
+  margin: 0;
+}
+
+.step-number {
+  display: inline-block;
+  width: 28px;
+  margin-right: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  color: var(--ink-2);
+  font: var(--text-xs) / 26px var(--mono);
+  text-align: center;
+}

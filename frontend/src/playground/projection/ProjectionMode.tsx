@@ -1,4 +1,5 @@
-import { type RefObject, Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { type ReactNode, type RefObject, Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { About } from "../../About";
 import { type StoredPointsResponse, type StoredViewParams, api } from "../../api";
 import { useRequest } from "../../useRequest";
 import { Waiting } from "../../waiting";
@@ -6,16 +7,17 @@ import { SpaceSkeleton } from "../space/SpaceSkeleton";
 import { idOf } from "../space/encoding";
 import type { KeptCamera } from "../space/stage";
 import { Inspector } from "./Inspector";
+import type { DrawnSearch } from "./engine";
 import { KTimeline, PLAY_STEP_MS } from "./KTimeline";
-import { ScaleLegend, percent } from "./ScaleLegend";
+import { ScaleKey, ScaleLegend, percent } from "./ScaleLegend";
 import { type Group, type Scores, chance, decodeScores, distribution, kStops, neighborsAt, recallAt, smooth, stopIndex } from "./scores";
 
 const ProjectionSpace = lazy(() => import("./ProjectionSpace"));
 
-export const TITLE = "Map quality";
-
-/** What the reader chose in the map quality view; the page keeps it while the map shows a search. */
+/** What the reader chose on the projection; the page keeps it while another view is on screen. */
 export interface ProjectionSettings {
+  /** The numbers of the map are open: what the colors say, for every k. */
+  open: boolean;
   k: number;
   /** Smooth the colors over nearby dots; the numbers stay raw. */
   smoothed: boolean;
@@ -23,7 +25,7 @@ export interface ProjectionSettings {
   selected: { map: string; row: number } | null;
 }
 
-export const START_SETTINGS: ProjectionSettings = { k: 10, smoothed: false, selected: null };
+export const START_SETTINGS: ProjectionSettings = { open: false, k: 10, smoothed: false, selected: null };
 
 /** The inspected row on the map with this key, or null. */
 export function selectedRow(settings: ProjectionSettings, map: string): number | null {
@@ -41,8 +43,7 @@ export function Headline({ scores, k }: { scores: Scores; k: number }) {
     ["Random map", percent(chance(scores.n, k), 1), `What dots placed at random would keep: ${k} of ${count(scores.n - 1)}.`],
   ];
   return (
-    <>
-      <h2>{TITLE}</h2>
+    <div className="projection-headline">
       <p className="projection-hero">
         {percent(scores.meanRecall[k - 1] ?? Number.NaN, 1)}
         <small>
@@ -57,10 +58,11 @@ export function Headline({ scores, k }: { scores: Scores; k: number }) {
           </div>
         ))}
       </dl>
-    </>
+    </div>
   );
 }
 
+/** The default view of a stored dataset: its map, colored by quality, with the search on it. */
 export function ProjectionMode({
   dataset,
   view,
@@ -71,6 +73,12 @@ export function ProjectionMode({
   settings,
   onSettings,
   camera,
+  search,
+  highlight,
+  onHover,
+  onSearch,
+  waiting,
+  legend,
 }: {
   /** The stored dataset's name. */
   dataset: string;
@@ -85,6 +93,16 @@ export function ProjectionMode({
   settings: ProjectionSettings;
   onSettings: (settings: ProjectionSettings) => void;
   camera: RefObject<KeptCamera | null>;
+  search: DrawnSearch;
+  /** The result that the list of results points at, and the one whose mark is under the pointer. */
+  highlight: number | null;
+  onHover: (id: number | null) => void;
+  /** Search from the place of a dot. */
+  onSearch: (spot: number[]) => void;
+  /** Set while a new map or a slow search loads. */
+  waiting?: string;
+  /** The legend, with the color scale in it. */
+  legend: (scale: ReactNode) => ReactNode;
 }) {
   // Only once the map is here: the server fits a map once per request that finds none.
   const measured = useRequest(
@@ -139,7 +157,7 @@ export function ProjectionMode({
     setPlaying(!playing);
   };
 
-  if (!map) return <SpaceSkeleton message={loading} titles={[TITLE]} />;
+  if (!map) return <SpaceSkeleton single message={loading} />;
   const dim = view.dim === 3 ? 3 : 2;
   const describe = (row: number) => {
     const share = raw?.[row];
@@ -151,7 +169,7 @@ export function ProjectionMode({
   return (
     <>
       {measured.error && <div className="banner">The map could not be measured: {measured.error}</div>}
-      <Suspense fallback={<SpaceSkeleton message="Loading the projection view…" titles={[TITLE]} />}>
+      <Suspense fallback={<SpaceSkeleton single message="Loading the projection…" />}>
         <ProjectionSpace
           key={`${dataset}:${dim}`}
           dim={dim}
@@ -162,6 +180,10 @@ export function ProjectionMode({
           describe={describe}
           selection={selection}
           onSelect={select}
+          search={search}
+          highlight={highlight}
+          onHover={onHover}
+          waiting={waiting}
           inspector={
             row !== null &&
             raw && (
@@ -181,62 +203,62 @@ export function ProjectionMode({
                   setHidden(next);
                 }}
                 onSelect={select}
+                onSearch={() => {
+                  select(null);
+                  onSearch(map.points[row] ?? []);
+                }}
               />
             )
           }
-          redrawing={redrawing ? `Drawing the new t-SNE map of ${dataset}…` : undefined}
-          headline={
-            scores ? (
-              <Headline scores={scores} k={k} />
-            ) : (
-              <>
-                <h2>{TITLE}</h2>
-                {!measured.error && (
-                  <p className="note" role="status">
-                    <Waiting>Measuring every vector's neighborhood…</Waiting>
-                  </p>
-                )}
-              </>
+          quality={
+            settings.open &&
+            scores && (
+              <section className="projection-dock" aria-label="Map quality">
+                <Headline scores={scores} k={k} />
+                <div className="projection-scale">
+                  <ScaleLegend
+                    k={k}
+                    distribution={spread}
+                    mean={scores.meanRecall[k - 1]}
+                    smoothDots={scores.dots}
+                    smoothed={settings.smoothed}
+                    onSmooth={(smoothed) => onSettings({ ...settings, smoothed })}
+                  />
+                  <About title={`Recall over ${count(map.points.length)} of ${count(map.n_stored)} vectors`}>
+                    <p>
+                      A dot's color is the share of its {k} nearest neighbors in {map.dataset_dim}-D (cosine) that are
+                      also among its {k} nearest dots on the t-SNE map. Both searches are exact, over the same{" "}
+                      {count(map.points.length)} sampled vectors of {count(map.n_stored)}, and leave out the vector
+                      itself. In a denser sample the neighbors would be others.
+                    </p>
+                  </About>
+                </div>
+                <KTimeline
+                  scores={scores}
+                  stops={stops}
+                  stop={stop}
+                  onK={(chosen) => {
+                    setPlaying(false);
+                    onSettings({ ...settings, k: chosen });
+                  }}
+                  selected={row ?? undefined}
+                  playing={playing}
+                  onPlay={play}
+                />
+              </section>
             )
           }
-          footer={
-            <>
-              <div className="projection-dock">
-                {scores && (
-                  <KTimeline
-                    scores={scores}
-                    stops={stops}
-                    stop={stop}
-                    onK={(chosen) => {
-                      setPlaying(false);
-                      onSettings({ ...settings, k: chosen });
-                    }}
-                    selected={row ?? undefined}
-                    playing={playing}
-                    onPlay={play}
-                  />
-                )}
-                <ScaleLegend
-                  k={k}
-                  distribution={spread}
-                  mean={scores?.meanRecall[k - 1]}
-                  smoothDots={scores?.dots ?? 0}
-                  smoothed={settings.smoothed}
-                  onSmooth={(smoothed) => onSettings({ ...settings, smoothed })}
-                />
-              </div>
-              <p className="legend-note">
-                A dot's color is the share of its {k} nearest neighbors in {map.dataset_dim}-D (cosine) that are also
-                among its {k} nearest dots on the t-SNE map. Both searches are exact, over the same{" "}
-                {count(map.points.length)} sampled vectors of {count(map.n_stored)}, and leave out the vector
-                itself. In a denser sample the neighbors would be others.
-              </p>
-              <p className="space-hint">
-                {dim === 3 ? "Drag to rotate · scroll to zoom · right-drag to pan" : "Drag to pan · scroll to zoom"} ·
-                click a dot to inspect it · Escape clears it · R resets the view
-              </p>
-            </>
-          }
+          legend={legend(
+            scores ? (
+              <ScaleKey k={k} open={settings.open} onOpen={(open) => onSettings({ ...settings, open })} />
+            ) : (
+              !measured.error && (
+                <span className="legend-item" role="status">
+                  <Waiting>Measuring the map…</Waiting>
+                </span>
+              )
+            ),
+          )}
         />
       </Suspense>
     </>

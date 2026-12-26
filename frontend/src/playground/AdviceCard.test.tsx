@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Advice, AdviceSetting, ConfigResponse } from "../api";
-import { AdviceView, settingsFrom } from "./AdviceCard";
+import { AdviceView, adviceLine, settingsFrom } from "./AdviceCard";
 import type { Params } from "./params";
 
 const LIMITS: ConfigResponse["limits"] = {
@@ -91,7 +91,24 @@ const view = (advice: Advice, settings: Params | null = PARAMS, inUse = false) =
 const text = (html: string) =>
   html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 
+describe("adviceLine", () => {
+  it("names the best index overall, also when that is exact search", () => {
+    expect(adviceLine({ ...ADVICE, best: "fast" })).toBe("HNSW M=16 efC=40, efSearch 64");
+    expect(adviceLine(ADVICE)).toBe("Exact search");
+    expect(adviceLine({ ...ADVICE, best: "fast", fast: null })).toBe("Exact search");
+  });
+
+  it("tells a dataset without a measurement from an answer that is on its way", () => {
+    expect(adviceLine(null)).toBe("Not measured yet");
+    expect(adviceLine(undefined)).toBe("Loading…");
+  });
+});
+
 describe("AdviceView", () => {
+  it("says at once that its numbers are not those of the query on screen", () => {
+    expect(text(view(ADVICE).split("<details")[0] ?? "")).toContain("Average over 200 queries, not this query.");
+  });
+
   it("gives both answers with their reasons", () => {
     const shown = text(view(ADVICE));
     expect(shown).toMatch(/Best overall Exact search .*Exact search misses nothing\./);

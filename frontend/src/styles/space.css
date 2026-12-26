@@ -1,59 +1,57 @@
 /* --- vector space ---------------------------------------------------------------------- */
 
+/* It fills the place it is in: the stage takes what its toolbar and its legend leave. */
 .space {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--surface) 55%, transparent);
-  overflow: hidden;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
-.space-head {
+/* Under the map: its legend on the left, its tools on the right. No line: it belongs to the map. */
+.space-foot {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--line);
-}
-
-.space-head h2 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 400;
-  letter-spacing: 0.005em;
+  gap: 4px var(--space-4);
+  min-height: 56px;
+  padding: 6px var(--space-5) 10px;
 }
 
 .space-tools {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
+  margin-left: auto;
+  margin-right: -12px;
 }
 
 .space-tools button {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
+  height: var(--control);
+  padding: 0 12px;
   border: none;
+  border-radius: var(--radius-small);
   background: none;
   color: var(--ink-2);
-  padding: 5px 10px;
-  border-radius: var(--radius-small);
-  font-size: 12.5px;
+  font: var(--text-s) var(--font);
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.space-tools button:hover:not(:disabled) {
+.space-tools button:hover {
+  background: var(--hover);
   color: var(--ink);
-  background: var(--surface-2);
 }
 
 .space-tools-gap {
   width: 1px;
-  height: 18px;
-  margin: 0 6px;
-  background: var(--line);
+  height: 20px;
+  margin: 0 4px;
+  background: var(--line-strong);
 }
 
 .space-sync[aria-pressed="true"] {
@@ -64,19 +62,25 @@
   flex: none;
 }
 
-.space-tools button:disabled {
-  color: var(--ink-3);
-  cursor: default;
-}
-
+/* The stage has the map's own grays (`scene` in theme.ts), also for the labels, the hover text and
+   the inspector on it. One flat ground: the dots bring the color. */
 .space-stage {
+  --page: var(--scene-page);
+  --surface: var(--scene-surface);
+  --surface-2: var(--scene-surface-2);
+  --line: var(--scene-line);
+  --line-strong: var(--scene-line-strong);
+  --ink: var(--scene-ink);
+  --ink-2: var(--scene-ink-2);
+  --ink-3: var(--scene-ink-3);
   position: relative;
+  flex: 1;
   display: grid;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  background:
-    radial-gradient(70% 60% at 25% 45%, rgba(100, 139, 255, 0.06), transparent 70%),
-    radial-gradient(70% 60% at 75% 45%, rgba(100, 139, 255, 0.06), transparent 70%),
-    linear-gradient(180deg, rgba(5, 13, 27, 0) 0%, rgba(5, 13, 27, 0.55) 100%);
+  min-height: 0;
+  color: var(--ink);
+  background: var(--page);
 }
 
 .space-canvas {
@@ -92,9 +96,8 @@
 .space-view {
   position: relative;
   z-index: 1;
-  aspect-ratio: 1 / 0.74;
-  min-height: 360px;
-  max-height: 68vh;
+  min-width: 0;
+  min-height: 0;
   cursor: grab;
   outline: none;
   user-select: none;
@@ -115,37 +118,47 @@
 
 .space-view-head {
   position: absolute;
-  top: 16px;
-  left: 20px;
-  right: 20px;
+  top: 8px;
+  left: var(--space-5);
+  right: var(--space-5);
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 16px;
   pointer-events: none;
+  /* Readable over dots without hiding them: the two views must show the same ones. */
+  text-shadow:
+    0 0 3px var(--page),
+    0 0 3px var(--page),
+    0 0 6px var(--page);
 }
 
 .space-view-head h3 {
   margin: 0;
-  font-size: 21px;
-  font-weight: 400;
-  letter-spacing: 0.005em;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 600;
 }
 
+/* Out of the row: only its first line, which is short, stands next to the title. */
 .space-index {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  white-space: nowrap;
   text-align: right;
   font-family: var(--mono);
   line-height: 1.35;
 }
 
 .space-index span {
-  font-size: 14px;
+  font-size: var(--text-xs);
   color: var(--ink-2);
 }
 
 .space-index small {
   display: block;
-  font-size: 10.5px;
+  font-size: var(--text-xs);
   color: var(--ink-3);
 }
 
@@ -170,20 +183,19 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-small);
   color: var(--ink);
-  font: 11px/1.5 var(--mono);
-  padding: 6px 9px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  font: var(--text-xs) / 1.55 var(--mono);
+  padding: 8px 12px;
 }
 
 .space-axes {
   position: absolute;
-  left: 12px;
-  bottom: 10px;
-  width: 64px;
-  height: 64px;
+  left: 18px;
+  bottom: 8px;
+  width: 72px;
+  height: 72px;
   pointer-events: none;
   overflow: visible;
-  font: 9.5px var(--mono);
+  font: 10px var(--mono);
 }
 
 .space-ticks {
@@ -197,31 +209,21 @@
   position: absolute;
   left: 0;
   top: 0;
-  font: 10px var(--mono);
+  font: 12px var(--mono);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.space-foot {
-  border-top: 1px solid var(--line);
-  padding: 12px 18px 10px;
-}
-
-.space-hint {
-  margin: 8px 0 0;
-  color: var(--ink-3);
-  font-size: 11px;
-}
-
 /* --- legend ----------------------------------------------------------------------------- */
 
-.legend-items {
+.legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 6px;
-  margin: 0;
+  gap: 0 4px;
+  min-width: 0;
+  margin: 0 0 0 -10px;
   padding: 0;
   list-style: none;
 }
@@ -230,12 +232,14 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 4px 9px 4px 6px;
-  border: 1px solid transparent;
+  height: 34px;
+  padding: 0 10px;
+  border: none;
   border-radius: var(--radius-small);
   background: none;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--text-s);
+  white-space: nowrap;
 }
 
 button.legend-item {
@@ -243,8 +247,8 @@ button.legend-item {
 }
 
 button.legend-item:hover {
+  background: var(--hover);
   color: var(--ink);
-  border-color: var(--line);
 }
 
 button.legend-item[aria-pressed="false"] {
@@ -263,57 +267,123 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   flex: none;
 }
 
+/* Two digits always have their place: a new result must not break the row and move the map. */
 .legend-count {
-  font-family: var(--mono);
-  font-size: 11px;
+  min-width: 2ch;
+  text-align: left;
   color: var(--ink-3);
+  font: var(--text-xs) var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
-.legend-note {
-  margin: 8px 0 0;
-  max-width: 120ch;
-  color: var(--ink-2);
-  font-size: 11.5px;
-  line-height: 1.55;
+/* The colors of the dots in short; it opens the numbers of the map. */
+.scale-key i {
+  width: 92px;
+  height: 7px;
+  border-radius: 2px;
 }
 
-/* A stored dataset's map: its numbers, label over value, each with its meaning as a hint. */
+.scale-key::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: 4px 2px 0;
+  border: solid var(--ink-3);
+  border-width: 1.5px 0 0 1.5px;
+  transform: rotate(45deg);
+}
+
+.scale-key[aria-expanded="true"] {
+  background: var(--selected);
+  color: var(--accent);
+}
+
+.scale-key[aria-expanded="true"]::after {
+  margin-top: -4px;
+  transform: rotate(225deg);
+}
+
+/* The legend and the tools stay in one row: first they move together, then what is least needed goes. */
+@container main (max-width: 1080px) {
+  .space-foot {
+    column-gap: var(--space-2);
+  }
+
+  .legend {
+    margin-left: -6px;
+  }
+
+  .legend-item {
+    gap: 5px;
+    padding: 0 5px;
+  }
+
+  .legend:has(> :nth-child(6)) {
+    column-gap: 2px;
+    margin-left: -4px;
+  }
+
+  .legend:has(> :nth-child(6)) .legend-item {
+    padding: 0 3px;
+  }
+
+  .space-tools {
+    margin-right: -8px;
+  }
+
+  .space-tools button {
+    gap: 6px;
+    padding: 0 8px;
+  }
+}
+
+@container main (max-width: 980px) {
+  .scale-key .legend-count {
+    display: none;
+  }
+
+  /* Its icon and its hint still say what it does, and a screen reader still reads its name. */
+  .space-tools .space-sync {
+    gap: 0;
+    font-size: 0;
+  }
+}
+
+/* The numbers of a map: a name over a value, and what it means under both or as a hint. */
 .map-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 28px;
-  margin: 10px 0 0;
+  gap: var(--space-2) 28px;
+  margin: 12px 0 0;
 }
 
-.map-stat {
-  cursor: help;
+.about-body .map-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-5);
+  margin: 0 0 var(--space-3);
 }
 
 .map-stat dt {
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   color: var(--ink-3);
+  font-size: var(--text-xs);
 }
 
 .map-stat dd {
-  margin: 2px 0 0;
-  font: 13px var(--mono);
-  font-variant-numeric: tabular-nums;
+  margin: 1px 0 0;
   color: var(--ink);
+  font: var(--text-m) var(--mono);
+  font-variant-numeric: tabular-nums;
 }
 
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.map-stat dd.note {
+  color: var(--ink-2);
+  font: var(--text-xs) / 1.45 var(--font);
 }
-
 
 /* --- loading ---------------------------------------------------------------------------- */
 
-/* The skeleton: the views' frame with a faint grid of placeholder dots, fading out at the
-   edges like a point cloud. */
+/* The skeleton: the views' frame with a cloud of dots, drawn by cloud.ts. */
 .skeleton-view {
   cursor: default;
 }
@@ -321,18 +391,16 @@ button.legend-item[aria-pressed="false"] .legend-icon {
 .skeleton-cloud {
   position: absolute;
   inset: 0;
-  overflow: hidden;
-  background-image: radial-gradient(circle, rgba(100, 139, 255, 0.28) 1px, transparent 1.6px);
-  background-size: 18px 18px;
-  background-position: center;
-  mask-image: radial-gradient(46% 42% at 50% 55%, #000 35%, transparent 100%);
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .skeleton-bar {
-  width: 180px;
-  height: 10px;
-  border-radius: 999px;
-  background: var(--surface-2);
+  width: 260px;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--raised);
 }
 
 /* What the map waits for, over its middle. A new map of the same dataset dims the old one under it. */
@@ -346,12 +414,12 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
+  padding: 10px 18px;
   border: 1px solid var(--line-strong);
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  color: var(--ink-2);
-  font-size: 12.5px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--ink);
+  font-size: var(--text-s);
   width: max-content;
   max-width: calc(100% - 32px);
   pointer-events: none;
@@ -362,19 +430,6 @@ button.legend-item[aria-pressed="false"] .legend-icon {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .skeleton-cloud {
-    animation: skeleton-breathe 2.4s ease-in-out infinite;
-  }
-
-  .skeleton-cloud::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(100deg, transparent 35%, rgba(169, 188, 255, 0.28) 50%, transparent 65%);
-    background-size: 250% 100%;
-    animation: skeleton-sweep 1.8s var(--ease) infinite;
-  }
-
   .space-canvas {
     transition: opacity 240ms var(--ease);
   }
@@ -396,5 +451,18 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   }
   50% {
     opacity: 1;
+  }
+}
+
+/* Two views need some width each; under that, they stand on top of each other. */
+@media (max-width: 860px) {
+  .space-stage:not([data-views="1"]) {
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .space-view + .space-view {
+    border-top: 1px solid var(--line);
+    border-left: none;
   }
 }

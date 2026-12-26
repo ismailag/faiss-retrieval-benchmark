@@ -1,16 +1,30 @@
 import type { BufferAttribute } from "three";
-import { palette } from "../../theme";
-import { type SpacePoints, type Vec3, vec3 } from "../space/encoding";
+import type { SearchResponse } from "../../api";
+import { scene } from "../../theme";
+import {
+  type Mark,
+  type SpacePoints,
+  type Toggle,
+  type Vec3,
+  describePoint,
+  dotOf,
+  encode,
+  isStale,
+  placeOf,
+  vec3,
+} from "../space/encoding";
 import { AuroraCloud, LineLayer, type MarkItem, MarkLayer, QueryLayer, type ViewScale } from "../space/layers";
-import { Blend, Fader } from "../space/motion";
+import { BREATH_FRAME_MS, Blend, Fader, Tween, breath } from "../space/motion";
 import { nearestIndex } from "../space/picking";
+import { ResultLayers, STALE_ALPHA } from "../space/results";
 import { Stage, type StageOptions, type StageView, type ViewElements, createRig } from "../space/stage";
 
 import type { Group, Neighbor } from "./scores";
 
 /**
  * The projection view: one stage (`space/stage.ts`) with every dot of a map colored by its score,
- * and one selected dot with lines to its neighbors. New scores move the colors, never the dots.
+ * the search on it with the marks of the side-by-side views, and one selected dot with lines to its
+ * neighbors. New scores move the colors, never the dots.
  */
 
 const PICK_RADIUS_PX = 10;
@@ -23,18 +37,38 @@ const RECOLOR_MS = 420;
 /** Neighbors come and go faster than one step of playing k (KTimeline). */
 const NEIGHBOR_MS = 200;
 const DRAG_TOLERANCE_PX = 4;
+/** The search stays in the background while a dot is inspected: both have rings and lines. */
+const BEHIND_ALPHA = 0.15;
+const STRENGTH_MS = 160;
 
 /** Outlines, so the dot's own color stays visible inside; each group has its own shape. */
 export const GROUP_STYLE: Record<Group, { color: string; shape: MarkItem["shape"]; size: number }> = {
-  preserved: { color: palette.ink, shape: "hover", size: 17 },
-  displaced: { color: palette.missed, shape: "ring", size: 28 },
-  false: { color: palette.approxOnly, shape: "diamondOutline", size: 24 },
+  preserved: { color: scene.ink, shape: "hover", size: 17 },
+  displaced: { color: scene.missed, shape: "ring", size: 28 },
+  false: { color: scene.approxOnly, shape: "diamondOutline", size: 24 },
 };
 
 /** How strongly k neighbors are drawn: many fade and shrink, so they never cover the colors. */
 export function neighborStrength(k: number): { mark: number; line: number; size: number } {
   const share = Math.min(1, 10 / Math.max(1, k));
   return { mark: 0.95 * share ** 0.35, line: 0.5 * share ** 0.5, size: share ** 0.12 };
+}
+
+/** A search as the map draws it. */
+export interface DrawnSearch {
+  /** Missing until this map has an answer. */
+  result: SearchResponse | undefined;
+  /** The result belongs to an earlier request; it dims. */
+  pending: boolean;
+  /** Where the query lies on the map. */
+  query: readonly number[];
+  hidden: ReadonlySet<Toggle>;
+}
+
+/** How strongly a search is drawn: less behind an inspected dot, and while it is not up to date. */
+export function searchStrength({ result, pending, query }: DrawnSearch, inspecting: boolean): number {
+  if (inspecting) return BEHIND_ALPHA;
+  return isStale({ result, pending, dragging: false, query }) ? STALE_ALPHA : 1;
 }
 
 export interface Selection {
@@ -49,6 +83,8 @@ export interface ProjectionEngineOptions extends StageOptions {
   describe: (row: number) => string[];
   /** The reader clicked a dot, or (null) empty space or Escape. */
   onSelect: (row: number | null) => void;
+  /** The pointer is over the mark of the result with this id; null when it leaves it. */
+  onHover: (id: number | null) => void;
 }
 
 interface NeighborEntry {
@@ -63,17 +99,28 @@ interface View extends StageView {
   marks: MarkLayer;
   links: LineLayer;
   halo: QueryLayer;
+  results: ResultLayers;
+  queryHalo: QueryLayer;
+  query: QueryLayer;
 }
 
 export class ProjectionEngine extends Stage<View> {
   private blend = new Blend(0, RECOLOR_MS);
   /** The colors moved on the last frame: draw their end state once more. */
   private recoloring = false;
-  private hovered = -1;
+  private hoverKey = "";
+  /** The result under the pointer, as last reported. */
+  private hovered: number | null = null;
+  /** The result that the page points at, outside the view. */
+  private highlighted: number | null = null;
   private pressed: { x: number; y: number } | null = null;
   private selection: Selection | null = null;
   private neighbors = new Fader<NeighborEntry>(NEIGHBOR_MS);
   private neighborsDirty = false;
+  private search: DrawnSearch | null = null;
+  private readonly strength = new Tween([1], STRENGTH_MS);
+  private searchDirty = false;
+  private lastBreath = 0;
 
   constructor(
     stage: HTMLElement,
@@ -92,8 +139,19 @@ export class ProjectionEngine extends Stage<View> {
       marks: new MarkLayer(5),
       links: new LineLayer(4),
       halo: new QueryLayer("halo"),
+      results: new ResultLayers(),
+      queryHalo: new QueryLayer("halo"),
+      query: new QueryLayer("core"),
     };
-    view.scene.add(view.halo.object, view.links.object, view.marks.object, view.hover.object);
+    view.scene.add(
+      view.halo.object,
+      view.queryHalo.object,
+      ...view.results.objects,
+      view.links.object,
+      view.marks.object,
+      view.hover.object,
+      view.query.object,
+    );
     this.listen(els.root, "pointerdown", (event) => {
       this.active = view;
       this.finishGlide(view.rig);
@@ -117,9 +175,42 @@ export class ProjectionEngine extends Stage<View> {
     if (points === this.points) return;
     this.blend = new Blend(points.points.length, RECOLOR_MS);
     this.replacePoints(points);
-    // Equal to no row, so the next hover update redraws or removes the ring of the old map.
-    this.hovered = Number.NaN;
+    // Equal to no key, so the next hover update redraws or removes the ring of the old map.
+    this.hoverKey = "old map";
+    this.applySearch();
+  }
+
+  /** Draw a search on the map; null for none. */
+  setSearch(search: DrawnSearch | null): void {
+    this.search = search;
+    this.applySearch();
+  }
+
+  /** Put the hover ring on the result with this id while the pointer is on no dot; null: on none. */
+  setHighlight(id: number | null): void {
+    this.highlighted = id;
     this.hoverDirty = true;
+  }
+
+  private applySearch(): void {
+    const now = performance.now();
+    const result = this.search?.result;
+    // The scores color the dots here, so the cells of an IVF search are in the side-by-side views.
+    const encoding =
+      this.points && this.search && result
+        ? encode("approx", this.points, { ...result, ivf: null }, this.search.hidden)
+        : null;
+    for (const view of this.views) {
+      view.results.set(encoding, now, this.reduced);
+      view.projected = false;
+    }
+    this.applyStrength(now);
+    this.hoverDirty = true;
+  }
+
+  private applyStrength(now: number): void {
+    if (this.search) this.strength.set([searchStrength(this.search, this.selection !== null)], now, this.reduced);
+    this.searchDirty = true;
     this.dirty = true;
   }
 
@@ -150,7 +241,11 @@ export class ProjectionEngine extends Stage<View> {
     this.neighbors.set(entries, now, this.reduced || moved);
     this.neighborsDirty = true;
     this.hoverDirty = true;
-    this.dirty = true;
+    this.applyStrength(now);
+  }
+
+  private get queryAt(): Vec3 | null {
+    return this.search?.query.length ? vec3(this.search.query) : null;
   }
 
   private get selectedAt(): Vec3 | null {
@@ -158,10 +253,14 @@ export class ProjectionEngine extends Stage<View> {
     return point ? vec3(point) : null;
   }
 
-  /** Center on the selected dot and frame its k nearest dots. */
+  /** Center on the selected dot and frame its k nearest dots; without one, center on the query. */
   focus(): void {
     const at = this.selectedAt;
-    if (!at) return;
+    if (!at) {
+      const query = this.queryAt;
+      if (query) this.focusOn(query, 0);
+      return;
+    }
     let radius = 0;
     for (const n of this.selection?.neighbors ?? []) {
       if (n.group === "displaced") continue;
@@ -184,8 +283,11 @@ export class ProjectionEngine extends Stage<View> {
     this.pressed = null;
     // A drag rotates or pans the view; only a click without movement selects.
     if (!pressed || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > DRAG_TOLERANCE_PX) return;
-    const row = this.dotAt(view, ...this.local(view, event));
-    this.options.onSelect(row >= 0 ? row : null);
+    const [x, y] = this.local(view, event);
+    const mark = this.markAt(view, x, y);
+    const row = mark && this.points ? dotOf(this.points, mark.id) : this.dotAt(view, x, y);
+    // A result that the map does not draw as a dot has a mark, but nothing to inspect.
+    if (row >= 0 || !mark) this.options.onSelect(row >= 0 ? row : null);
   }
 
   /** The dot under the pointer, or -1. */
@@ -194,13 +296,40 @@ export class ProjectionEngine extends Stage<View> {
     return nearestIndex(view.cloudXY, x, y, PICK_RADIUS_PX);
   }
 
+  /** The mark of a result under the pointer; none while the search is behind an inspected dot. */
+  private markAt(view: View, x: number, y: number): Mark | undefined {
+    if (this.selection) return undefined;
+    this.ensureProjected(view);
+    return view.results.encoding?.marks[nearestIndex(view.results.screen, x, y, PICK_RADIUS_PX)];
+  }
+
   // --- frame --------------------------------------------------------------------------------
+
+  protected override ensureProjected(view: View): void {
+    if (view.projected || !this.positions) return;
+    super.ensureProjected(view);
+    view.results.project(view.rig.camera, view.rect.width, view.rect.height);
+  }
 
   protected animate(now: number): boolean {
     const busy = this.blend.busy(now);
     const redraw = busy || this.recoloring;
     this.recoloring = busy;
-    return this.drawNeighbors(now) || redraw;
+    const neighbors = this.drawNeighbors(now);
+    const search = this.drawSearch(now);
+    // The breathing halo needs few frames: it is slow.
+    const breathes = !this.reduced && this.queryAt !== null && now - this.lastBreath >= BREATH_FRAME_MS;
+    if (breathes) this.lastBreath = now;
+    return neighbors || search || redraw || breathes;
+  }
+
+  /** Rewrite the marks and lines of the search while they change; true if it did. */
+  private drawSearch(now: number): boolean {
+    if (!this.searchDirty) return false;
+    // After the last step of a transition, its end state is still drawn once.
+    this.searchDirty = this.strength.busy(now) || this.views.some((view) => view.results.busy(now));
+    for (const view of this.views) view.results.draw(now, this.strength.value(now)[0] ?? 1);
+    return true;
   }
 
   /** Rewrite the neighbors' marks and lines while they change; true if it did. */
@@ -218,7 +347,7 @@ export class ProjectionEngine extends Stage<View> {
         position: item.to,
         alpha: alpha * strength.mark,
       }));
-      if (from) marks.push({ position: from, color: palette.query, shape: "hover", alpha: 1, size: 28 });
+      if (from) marks.push({ position: from, color: scene.query, shape: "hover", alpha: 1, size: 28 });
       view.marks.set(marks);
       view.links.set(
         from
@@ -237,30 +366,70 @@ export class ProjectionEngine extends Stage<View> {
   protected updateHover(): void {
     this.hoverDirty = false;
     const p = this.pointer;
-    const row = p ? this.dotAt(p.view, p.x, p.y) : -1;
-    const at: Vec3 | null = row >= 0 ? vec3(this.points?.points[row]) : null;
+    let key = "";
+    let lines: string[] | null = null;
+    let at: Vec3 | null = null;
+    let hovered: number | null = null;
+    if (p && this.points) {
+      const mark = this.markAt(p.view, p.x, p.y);
+      const row = mark ? dotOf(this.points, mark.id) : this.dotAt(p.view, p.x, p.y);
+      if (mark) {
+        hovered = mark.id;
+        key = `mark:${mark.key}`;
+        at = mark.position;
+        // The first line of both names the same vector.
+        const quality = row >= 0 ? this.options.describe(row).slice(1) : [];
+        lines = [...describePoint("approx", this.points, this.search?.result, mark.id), ...quality];
+      } else if (row >= 0) {
+        key = `dot:${row}`;
+        at = vec3(this.points.points[row]);
+        // The inspector already describes the selected dot; a tip would cover its neighbors.
+        if (row !== this.selection?.row) lines = this.options.describe(row);
+      }
+    }
     for (const view of this.views) {
-      // The inspector already describes the selected dot; a tip would cover its neighbors.
-      this.showTip(view, row >= 0 && row !== this.selection?.row ? this.options.describe(row) : null);
+      this.showTip(view, lines);
       view.els.root.style.cursor = at ? "pointer" : "";
     }
-    if (row === this.hovered) return;
-    this.hovered = row;
+    if (hovered !== this.hovered) {
+      this.hovered = hovered;
+      this.options.onHover(hovered);
+    }
+    if (key === "" && this.highlighted !== null) {
+      at = placeOf(this.views[0]?.results.encoding?.marks ?? [], this.highlighted);
+      if (at) key = `list:${this.highlighted}:${at.join()}`;
+    }
+    if (key === this.hoverKey) return;
+    this.hoverKey = key;
     for (const view of this.views) {
-      view.hover.set(at ? [{ position: at, color: palette.query, shape: "hover", alpha: 0.85, size: 22 }] : []);
+      view.hover.set(at ? [{ position: at, color: scene.query, shape: "hover", alpha: 0.85, size: 22 }] : []);
     }
     this.dirty = true;
   }
 
   protected prepare(view: View, scale: ViewScale, now: number): void {
     view.cloud?.setTime(now);
-    for (const layer of [view.hover, view.marks, view.halo]) layer.setScale(scale);
+    for (const layer of [view.hover, view.marks, view.halo, view.results, view.queryHalo, view.query]) {
+      layer.setScale(scale);
+    }
     view.halo.set(this.selectedAt, 0, 0);
+    const pulse = this.reduced ? 0 : breath(now);
+    for (const part of [view.queryHalo, view.query]) part.set(this.queryAt, 0, pulse);
   }
 
   override dispose(): void {
     for (const view of this.views) {
-      for (const layer of [view.hover, view.marks, view.links, view.halo]) layer.dispose();
+      for (const layer of [
+        view.hover,
+        view.marks,
+        view.links,
+        view.halo,
+        view.results,
+        view.queryHalo,
+        view.query,
+      ]) {
+        layer.dispose();
+      }
     }
     super.dispose();
   }

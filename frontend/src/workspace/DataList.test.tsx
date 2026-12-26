@@ -22,7 +22,13 @@ describe("DataList", () => {
     const html = renderToStaticMarkup(<DataList datasets={[DOCS, { ...DOCS, name: "notes" }]} onRemoved={() => {}} />);
     expect(html).toContain('href="#/data/docs"');
     expect(html).toContain('href="#/data/notes"');
-    expect(textOf(html)).toContain("4,800 vectors · 1,024 dimensions");
+  });
+
+  it("compares the datasets in a table: size, and what a question to each one does", () => {
+    const html = renderToStaticMarkup(<DataList datasets={[DOCS]} onRemoved={() => {}} />);
+    const cells = (tag: string) => [...html.matchAll(new RegExp(`<${tag}[^>]*>(.*?)</${tag}>`, "gs"))].map((m) => textOf(m[1] ?? "").trim());
+    expect(cells("th").slice(0, 4)).toEqual(["Name", "Vectors", "Dimensions", "Questions"]);
+    expect(cells("td").slice(0, 4)).toEqual(["docs", "4,800", "1,024", readiness(DOCS)]);
   });
 
   it("asks before it removes a dataset", () => {

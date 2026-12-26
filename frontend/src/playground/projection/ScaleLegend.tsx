@@ -13,6 +13,24 @@ export function percent(share: number, digits = 0): string {
   return `${(share * 100).toFixed(digits)}%`;
 }
 
+/** The scale in short, for the legend: what a dot's color says. It opens the numbers of the map. */
+export function ScaleKey({ k, open, onOpen }: { k: number; open: boolean; onOpen: (open: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      className="legend-item scale-key"
+      aria-expanded={open}
+      title={`The color of a dot: the share of its ${k} nearest neighbors that are near it on the map. Click for the numbers.`}
+      onClick={() => onOpen(!open)}
+    >
+      <span>Map quality</span>
+      <span className="legend-count">0%</span>
+      <i style={{ background: auroraGradient }} />
+      <span className="legend-count">100%</span>
+    </button>
+  );
+}
+
 export function ScaleLegend({
   k,
   distribution,

@@ -10,10 +10,10 @@ A RAG system answers from the texts that its vector search finds. A fast index c
 It runs on your computer, for one person. There is no login and no cloud service.
 
 <p align="center">
-  <img alt="A question on the page of a dataset. Exact search found ten texts. The HNSW index lost nine of them, among them the best one, and gave nine other texts instead." src="docs/texts-lost.png" width="900">
+  <img alt="A question is typed on the page of a dataset. The HNSW index loses six of the ten best texts, and the page marks them in the list and on the map. The efSearch slider moves up, and all ten texts come back. Then the exact and the fast search stand side by side." src="docs/search.gif" width="900">
 </p>
 
-Made-up help-center texts, with an index that is weak on purpose (`M` 2, `efConstruction` 2, `efSearch` 10): it loses 9 of the 10 best texts, and still returns ten.
+Made-up help-center texts, with an index that is weak on purpose (`M` 4, `efConstruction` 8, `efSearch` 10): it loses 6 of the 10 best texts, and still returns ten. With a higher `efSearch` all of them come back, and the fast search loses a part of its lead.
 
 ## Start
 
@@ -54,14 +54,18 @@ New BGE-M3 vectors let you ask, but you then test that model, not the vectors th
 
 ## Read the result
 
-- **Texts** compares the fast index with an exact search, which looks at every vector and never loses one. If the exact search does not find the right text either, no index setting helps: look at the texts, how they are cut, or the model.
-- **Settings** start at the values of your Qdrant collection, or at usual ones. `efSearch` and `nprobe` work at once. Under **More settings**, `M`, `efConstruction` and `nlist` need **Rebuild the index**.
+- **Retrieved chunks** compares the fast index with an exact search, which looks at every vector and never loses one. If the exact search does not find the right text either, no index setting helps: look at the texts, how they are cut, or the model.
+- **Settings** start at the values of your Qdrant collection, or at usual ones. `efSearch` and `nprobe` work at once. Under **Advanced settings**, `M`, `efConstruction` and `nlist` need **Rebuild the index**.
 - **Find the best settings** measures many settings with your own vectors and names the best index. For a small collection that is often exact search: it is fast enough, and it loses nothing.
 
-The rest is closed until you open it:
+- **The numbers** under the search field are for this one query: recall, latency, speedup and, for IVF, the scanned vectors.
 
-- **Show the map** draws your data as dots, and searches from the spot that you click. The search itself never uses the map.
-- **More** holds the numbers of the search, **Map quality** (how much of each vector's neighborhood the map keeps) and, for a copy of a Qdrant collection, **Your real database**: a button repeats the same search in your Qdrant and shows which texts Qdrant itself lost. Everything else runs on the copy.
+The middle of the page shows one view at a time:
+
+- **Projection** draws your data as dots, with your question and its chunks on it. The color of a dot says how much of its neighborhood the map keeps. Click a dot to see what it is, or to search from it. The search itself never uses the map.
+- **Compare** shows the exact and the fast search side by side.
+- **Query details** holds the ranks and the scores of the search.
+- **Live database**, for a copy of a Qdrant collection, has a button that repeats the same search in your Qdrant and shows which texts Qdrant itself missed. Everything else runs on the copy.
 
 More detail, and the same steps as commands, are in the [guide](docs/guide.md).
 

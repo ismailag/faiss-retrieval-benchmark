@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PointsResponse, SearchResponse } from "../../api";
-import { palette } from "../../theme";
-import { type Toggle, describeCell, describePoint, encode, idOf, isStale, ordinal } from "./encoding";
+import { scene } from "../../theme";
+import { type Toggle, describeCell, describePoint, dotOf, encode, idOf, isStale, ordinal, placeOf } from "./encoding";
 
 // Six 3-D points and one IVF search with k = 3. The FAISS distances are deliberately not the
 // geometric ones, so a test can tell which source a value came from.
@@ -98,20 +98,20 @@ describe("encode", () => {
     const marks = pointMarks(encode("exact", POINTS, RESULT, NONE));
     expect(marks.map((m) => m.id)).toEqual([0, 1, 2]);
     for (const mark of marks) {
-      expect(mark).toMatchObject({ category: "correct", shape: "disc", color: palette.correct });
+      expect(mark).toMatchObject({ category: "correct", shape: "disc", color: scene.correct });
     }
   });
 
   it("draws correct as mint discs, missed as coral rings, approx-only as amber diamonds", () => {
     const byId = new Map(pointMarks(encode("approx", POINTS, RESULT, NONE)).map((m) => [m.id, m]));
     for (const id of [0, 1]) {
-      expect(byId.get(id)).toMatchObject({ category: "correct", shape: "disc", color: palette.correct });
+      expect(byId.get(id)).toMatchObject({ category: "correct", shape: "disc", color: scene.correct });
     }
-    expect(byId.get(2)).toMatchObject({ category: "missed", shape: "ring", color: palette.missed });
+    expect(byId.get(2)).toMatchObject({ category: "missed", shape: "ring", color: scene.missed });
     expect(byId.get(4)).toMatchObject({
       category: "approxOnly",
       shape: "diamond",
-      color: palette.approxOnly,
+      color: scene.approxOnly,
     });
   });
 
@@ -159,6 +159,27 @@ describe("encode", () => {
     expect(e.marks.map((m) => m.category)).toEqual(["correct", "correct"]);
     expect(e.links.map((l) => l.id)).toEqual([0, 1]);
     expect(e.sphere).toBeNull();
+  });
+});
+
+describe("placeOf", () => {
+  const marks = encode("approx", POINTS, RESULT, NONE).marks;
+
+  it("finds the mark of a result, found or not", () => {
+    expect(placeOf(marks, 4)).toEqual([2, 0, 0]);
+    expect(placeOf(marks, 2)).toEqual([0, 1, 0]);
+  });
+
+  it("does not take a cell for the result with the same number", () => {
+    // Id 1 is a result and also a cell; id 0 of a search without it is only a cell.
+    expect(placeOf(marks, 1)).toEqual([1, 0, 0]);
+    expect(placeOf(marks.filter((m) => m.key !== "correct:0"), 0)).toBeNull();
+  });
+
+  it("is null for what is not drawn: no result, hidden in the legend, or without a place", () => {
+    expect(placeOf(marks, 5)).toBeNull();
+    expect(placeOf(encode("approx", POINTS, RESULT, new Set<Toggle>(["missed"])).marks, 2)).toBeNull();
+    expect(placeOf(encode("approx", { points: [] }, RESULT, NONE).marks, 2)).toBeNull();
   });
 });
 
@@ -289,5 +310,16 @@ describe("stored datasets: cosine on a t-SNE map", () => {
   it("names similarities, and gives no browser distance on the map", () => {
     expect(describePoint("exact", MAP, COSINE, 1)).toEqual(["id 1", "rank 2 of 3 · similarity 0.9500", "true neighbor"]);
     expect(describePoint("approx", MAP, COSINE, 5)).toEqual(["id 5", "not in the top-3"]);
+  });
+});
+
+describe("dotOf", () => {
+  it("finds the dot of a result, and says when the map does not draw it", () => {
+    const sample = { points: [[0, 0], [1, 1]], rows: [40, 7] };
+    expect(dotOf(sample, 7)).toBe(1);
+    expect(dotOf(sample, idOf(sample, 0))).toBe(0);
+    expect(dotOf(sample, 8)).toBe(-1);
+    expect(dotOf(POINTS, 5)).toBe(5);
+    expect(dotOf(POINTS, 6)).toBe(-1);
   });
 });

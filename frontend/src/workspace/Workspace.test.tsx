@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { StoredDataset } from "../api";
 import { CONFIG, DOCS, NO_JOBS, textOf } from "../playground/fixtures";
-import { Workspace, askState, moreTabs } from "./Workspace";
+import { askState, sourceOf, viewsOf, Workspace } from "./Workspace";
 
 const LIVE = { host: "localhost:6333", problem: null };
 
@@ -22,27 +22,22 @@ describe("askState", () => {
   });
 });
 
-describe("moreTabs", () => {
-  const names = (dataset: StoredDataset, searched: boolean, chosen: boolean) =>
-    moreTabs(dataset, searched, chosen).map((tab) => tab.name);
+describe("viewsOf", () => {
+  const names = (dataset: StoredDataset, chosen: boolean) => viewsOf(dataset, chosen).map((view) => view.name);
 
-  it("offers only what can be used now", () => {
-    expect(names({ ...DOCS, live: LIVE }, false, false)).toEqual(["Map quality"]);
-    expect(names({ ...DOCS, live: LIVE }, true, true)).toEqual([
-      "Your real database",
-      "Numbers of this search",
-      "Map quality",
-    ]);
+  it("starts with the one map, and offers the comparison next to it", () => {
+    expect(names(DOCS, false)).toEqual(["Projection", "Compare"]);
   });
 
-  it("does not test the real database with a search that the user did not choose", () => {
-    expect(names({ ...DOCS, live: LIVE }, true, false)).not.toContain("Your real database");
+  it("offers only what can be used now", () => {
+    expect(names({ ...DOCS, live: LIVE }, false)).toEqual(["Projection", "Compare"]);
+    expect(names({ ...DOCS, live: LIVE }, true)).toEqual(["Projection", "Compare", "Live database"]);
   });
 
   it("says nothing about a real database that cannot be tested", () => {
-    expect(names(DOCS, true, true)).not.toContain("Your real database");
+    expect(names(DOCS, true)).not.toContain("Live database");
     const problem = { host: "localhost:6333", problem: "the copy has other vectors" };
-    expect(names({ ...DOCS, live: problem }, true, true)).not.toContain("Your real database");
+    expect(names({ ...DOCS, live: problem }, true)).not.toContain("Live database");
   });
 });
 
@@ -55,24 +50,47 @@ describe("Workspace", () => {
     expect(places).toEqual([...places].sort((a, b) => a - b));
   };
 
-  it("has the question, the texts and the settings first, then the map and the rest", () => {
-    inOrder(page(), "docs", "4,800 vectors", "Ask your data", "Texts", "Settings", "Best settings", "Show the map", "More Map quality");
+  it("has the search and the map in the main part, then the settings and the chunks", () => {
+    inOrder(
+      page(),
+      "docs",
+      "Search",
+      "Recall@10",
+      "Vector space",
+      "Projection",
+      "Compare",
+      "Retrieval",
+      "Advanced settings",
+      "Recommended settings",
+      "Retrieved chunks",
+    );
   });
 
-  it("keeps the map closed, and draws nothing, until it is opened", () => {
+  it("opens on the one map, not on the comparison", () => {
+    expect(page()).toMatch(/aria-pressed="true"[^>]*>Projection</);
+    expect(page()).toMatch(/aria-pressed="false"[^>]*>Compare</);
+    expect(page().match(/skeleton-view/g)).toHaveLength(1);
+  });
+
+  it("draws the map at once, and says so while it is on its way", () => {
+    for (const dataset of [DOCS, { ...DOCS, has_text: false, question_model: null }]) {
+      expect(textOf(page(dataset))).toContain("Drawing the t-SNE map of docs");
+      expect(page(dataset)).toContain("skeleton-cloud");
+    }
+  });
+
+  it("keeps the parts for experts closed", () => {
     expect(page()).not.toMatch(/<details[^>]* open/);
-    expect(textOf(page())).not.toContain("Drawing the t-SNE map");
   });
 
-  it("opens the map of data without text: a spot is the only way to search it", () => {
-    const html = page({ ...DOCS, has_text: false, question_model: null });
-    expect(html).toMatch(/<details[^>]* open/);
-    inOrder(html, "Show the map", "Drawing the t-SNE map", "Settings");
-    expect(textOf(html)).not.toContain("Your best texts");
+  it("asks for a spot, not for a question, when the data holds no text", () => {
+    const html = textOf(page({ ...DOCS, has_text: false, question_model: null }));
+    expect(html).toContain("To search, pick a dot on the map");
+    expect(html).not.toContain("Your best texts");
   });
 
-  it("says where the texts will stand before the first question", () => {
-    expect(textOf(page())).toContain("Your best texts come here");
+  it("says where the chunks will stand before the first question", () => {
+    expect(textOf(page())).toContain("nearest chunks appear here after a search");
   });
 
   it("asks for the question model only when there is text and no model yet", () => {
@@ -81,5 +99,13 @@ describe("Workspace", () => {
     expect(textOf(missing)).not.toContain("Your best texts");
     expect(page()).not.toContain("Which model made these vectors?");
     expect(page({ ...DOCS, has_text: false, question_model: null })).not.toContain("Which model made these vectors?");
+  });
+});
+
+describe("sourceOf", () => {
+  it("names what the numbers are for, also when the page picked it", () => {
+    expect(sourceOf(true, false)).toBe("Your question");
+    expect(sourceOf(false, true)).toBe("The spot you picked");
+    expect(sourceOf(false, false)).toBe("The first dot of the map");
   });
 });

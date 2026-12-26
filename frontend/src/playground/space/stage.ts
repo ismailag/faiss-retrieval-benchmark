@@ -13,7 +13,7 @@ import {
   WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { type Bounds, computeBounds } from "./bounds";
+import { type Bounds, computeBounds, homeDistance } from "./bounds";
 import { type SpacePoints, type Vec3, vec3 } from "./encoding";
 import { GridLayer, type ViewScale } from "./layers";
 import { Tween, easeInOut } from "./motion";
@@ -64,7 +64,8 @@ export interface StageOptions {
   dim: 2 | 3;
   /** Where the cameras start; the whole dataset in view when missing. */
   camera?: CameraState;
-  /** 3-D: how far the starting camera stands, in radii of the points; 2.2 when missing. */
+  /** 3-D: how far the starting camera stands in a view of the usual shape, in radii of the points;
+   * 2.2 when missing. */
   homeDistance?: number;
   /** The GPU context was lost; the view cannot draw any more. */
   onLost: () => void;
@@ -400,11 +401,13 @@ export abstract class Stage<V extends StageView> {
   reset(): void {
     const b = this.bounds;
     if (!b) return;
+    const rect = this.views[0]?.rect;
+    const distance = homeDistance(this.stageOptions.homeDistance ?? HOME_DISTANCE, rect ? rect.width / rect.height : 1);
     const to = this.flat
       ? this.state(new Vector3(b.middle[0], b.middle[1], 0), new Vector3(b.middle[0], b.middle[1], b.radius * 10), 1)
       : this.state(
           new Vector3(...b.center),
-          new Vector3(...b.center).addScaledVector(HOME_DIRECTION, b.radius * (this.stageOptions.homeDistance ?? HOME_DISTANCE)),
+          new Vector3(...b.center).addScaledVector(HOME_DIRECTION, b.radius * distance),
           1,
         );
     for (const rig of this.activeRigs) this.glide(rig, to);
