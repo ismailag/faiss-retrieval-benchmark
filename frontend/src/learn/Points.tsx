@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useRef, useState } from "react";
 import { type ConfigResponse, type DatasetParams, type SearchRequest, api } from "../api";
 import { Controls, DimensionChoice } from "../playground/Controls";
-import { MetricsBar, NeighborTable } from "../playground/Results";
+import { MetricStrip, MetricsBar, NeighborTable } from "../playground/Results";
 import { type Dimension, type Params, paramsFrom } from "../playground/params";
 import { approxLabel, approxRequest, loadingMessage, method } from "../playground/query";
 import { Legend } from "../playground/space/Legend";
@@ -110,6 +110,16 @@ export function Points({ config }: { config: ConfigResponse }) {
       title="Made-up points"
       about={`${params.n_points.toLocaleString("en-US")} points · ${params.dim} dimensions`}
       search={<p className="note">To search, click a point or drag the query.</p>}
+      metrics={
+        <MetricStrip
+          k={params.k}
+          approx={params.approx}
+          result={error ? undefined : result}
+          source="The query on the map"
+          searching={!error && (search.loading || points.loading)}
+          drawing={false}
+        />
+      }
       stage={
         <>
           {error && <div className="banner">Request failed: {error}</div>}

@@ -148,6 +148,76 @@
   white-space: nowrap;
 }
 
+/* The numbers of the query: one row of a fixed height, so a new result never moves the map. */
+.strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  height: 72px;
+  padding: 0 var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.strip-name {
+  flex: 0 1 132px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+
+.strip-name small {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+
+.strip dl {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  margin: 0;
+}
+
+.strip dl > div {
+  flex: 0 1 200px;
+  min-width: 0;
+  padding: 0 var(--space-4);
+  border-left: 1px solid var(--line);
+}
+
+.strip dt {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  line-height: 14px;
+}
+
+.strip dd {
+  margin: 0;
+  overflow: hidden;
+  font: 500 var(--text-xl) / 26px var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strip .strip-detail {
+  min-height: 14px;
+  color: var(--ink-3);
+  font: var(--text-xs) / 14px var(--mono);
+}
+
+.strip .skeleton-line {
+  width: 72px;
+  margin: 7px 0;
+}
+
+/* Under its line: above it is the search field. */
+.strip .about-body {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+
 .frame-stage {
   flex: 1;
   display: flex;
@@ -695,6 +765,28 @@
 }
 
 @media (max-width: 1000px) {
+  .strip {
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    height: auto;
+    padding-block: var(--space-3);
+  }
+
+  .strip-name {
+    flex: 1;
+  }
+
+  .strip dl {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    order: 1;
+    gap: var(--space-3) 0;
+  }
+
+  .strip dl > div {
+    flex: 1 0 150px;
+  }
+
   .frame {
     grid-template-rows: none;
     grid-template-columns: minmax(0, 1fr);

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { StoredDataset } from "../api";
 import { CONFIG, DOCS, NO_JOBS, textOf } from "../playground/fixtures";
-import { Workspace, askState, viewsOf } from "./Workspace";
+import { askState, sourceOf, viewsOf, Workspace } from "./Workspace";
 
 const LIVE = { host: "localhost:6333", problem: null };
 
@@ -98,5 +98,13 @@ describe("Workspace", () => {
     expect(textOf(missing)).not.toContain("Your best texts");
     expect(page()).not.toContain("Which model made these vectors?");
     expect(page({ ...DOCS, has_text: false, question_model: null })).not.toContain("Which model made these vectors?");
+  });
+});
+
+describe("sourceOf", () => {
+  it("names what the numbers are for, also when the page picked it", () => {
+    expect(sourceOf(true, false)).toBe("Your question");
+    expect(sourceOf(false, true)).toBe("The spot you picked");
+    expect(sourceOf(false, false)).toBe("The first dot of the map");
   });
 });

@@ -4,7 +4,7 @@ import { AdviceCard } from "../playground/AdviceCard";
 import { AskBox, type AskState } from "../playground/AskBox";
 import { DimensionChoice } from "../playground/Controls";
 import { MissCost, MissCostSkeleton, TextsPlaceholder, weakMatch } from "../playground/MissCost";
-import { MetricsBar, NeighborTable } from "../playground/Results";
+import { MetricStrip, MetricsBar, NeighborTable } from "../playground/Results";
 import { type Params, storedParams } from "../playground/params";
 import { ProjectionMode, type ProjectionSettings, START_SETTINGS } from "../playground/projection/ProjectionMode";
 import {
@@ -47,6 +47,12 @@ export function viewsOf({ live }: StoredDataset, searched: boolean, chosen: bool
   if (searched) views.push({ view: "numbers", name: "Query details" });
   if (chosen && live !== null && live.problem === null) views.push({ view: "live", name: "Live database" });
   return views;
+}
+
+/** What the numbers under the search field are for. */
+export function sourceOf(asked: boolean, picked: boolean): string {
+  if (asked) return "Your question";
+  return picked ? "The spot you picked" : "The first dot of the map";
 }
 
 /** What the question box says: `answered` means that the texts of this question are on screen. */
@@ -134,7 +140,7 @@ export function Workspace({
     (signal) =>
       api
         .storedSearch(name, mapped ? { ...body, dataset: sample } : body, signal)
-        .then((response) => ({ origin, wanted, response })),
+        .then((response) => ({ origin, wanted, response, drawing: points.loading })),
     120,
   );
   const searching = searchKey !== null && search.loading;
@@ -299,6 +305,16 @@ export function Workspace({
           error={asked === null ? undefined : searchError}
           onAsk={ask}
           onChangeModel={() => setChanging(true)}
+        />
+      }
+      metrics={
+        <MetricStrip
+          k={params.k}
+          approx={params.approx}
+          result={result}
+          source={sourceOf(asked !== null, spotted)}
+          searching={searching}
+          drawing={answer?.drawing ?? false}
         />
       }
       stage={stage}
