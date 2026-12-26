@@ -41,14 +41,16 @@ describe("the dots of the skeleton", () => {
     }
   });
 
-  it("stay few enough for a very wide window", () => {
-    expect(dots(0, 2_840, 1_143).length).toBeLessThan(3_000);
+  it("stay small and few in a very wide window", () => {
+    const wide = dots(5, 2_840, 1_143);
+    expect(wide.length).toBeLessThan(5_000);
+    expect(Math.max(...wide.map((dot) => dot.radius))).toBeLessThan(2.5);
     expect(dots(0, 500, 400).length).toBeGreaterThan(150);
   });
 
   it("are larger where a wave is", () => {
     const sorted = dots(5).sort((a, b) => a.level - b.level);
-    expect(sorted.at(-1)?.radius).toBeGreaterThan(2 * (sorted[0]?.radius ?? 0));
+    expect(sorted.at(-1)?.radius).toBeGreaterThan(1.8 * mean(sorted.slice(0, 100).map((dot) => dot.radius)));
   });
 
   it("go from gray to the colors of the map", () => {

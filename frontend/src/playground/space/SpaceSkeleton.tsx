@@ -3,8 +3,8 @@ import { Waiting } from "../../waiting";
 import { drawCloud } from "./cloud";
 import { TITLES } from "./encoding";
 
-/** About 30 pictures a second: enough for slow waves, and the computer is busy with the map. */
-const FRAME_MS = 30;
+/** At most about 60 pictures a second, also on a faster screen: the computer is busy with the map. */
+const FRAME_MS = 15;
 
 /** Dots in slow waves in the place of a view. Who asked for less movement gets one still picture. */
 function Cloud() {
