@@ -37,7 +37,7 @@ _ACCOUNT_ID = re.compile("[0-9a-f]{32}")
 _ANSWERS_NOTHING = "hi"
 """A text that the model rates with every request, next to the real ones. Cloudflare's docs do not
 say if a score is raw or already between 0 and 1, and one raw score can lie between them by
-chance. A raw score for this text, an example of the model's makers, is far below 0."""
+chance. The raw score of this text, an example of the model's makers, should be far below 0."""
 
 logger = logging.getLogger(__name__)
 
