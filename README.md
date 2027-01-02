@@ -10,10 +10,10 @@ A RAG system answers from the texts that its vector search finds. A fast index c
 It runs on your computer, for one person. There is no login, and no cloud service unless you turn one on.
 
 <p align="center">
-  <img alt="A question is typed on the page of a dataset. The HNSW index loses six of the ten best texts, and the page marks them in the list and on the map. The efSearch slider moves up, and all ten texts come back. Then the exact and the fast search stand side by side." src="docs/search.gif" width="900">
+  <img alt="A question is typed on the page of a dataset. The HNSW index loses four of the ten best texts. Relevance is turned on, and the page says that HNSW missed the most relevant chunk. Sorted by relevance, this lost chunk is at the top of the list. The efSearch slider moves up, and the chunk comes back, in the end with all ten best texts." src="docs/search.gif" width="900">
 </p>
 
-Made-up help-center texts, with an index that is weak on purpose (`M` 4, `efConstruction` 8, `efSearch` 10): it loses 6 of the 10 best texts, and still returns ten. With a higher `efSearch` all of them come back, and the fast search loses a part of its lead.
+Made-up help-center texts, with an index that is weak on purpose (`M` 8, `efConstruction` 16, `efSearch` 10): it loses 4 of the 10 best texts, and one of them holds the answer. With a higher `efSearch` all of them come back. The lost texts are measured. The relevance numbers are made up: for the film, a stand-in on the same computer took the place of the model at Cloudflare.
 
 ## Start
 
