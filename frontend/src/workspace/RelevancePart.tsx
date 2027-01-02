@@ -96,19 +96,25 @@ export function RelevancePart({
         {status ? (
           <>
             <p className="note">
-              <strong>Your question and the found chunks go to {status.host}</strong>, with every question. After a
-              change of a setting, your question goes there again, but only with chunks that are new.
+              <strong>Your question and the found chunks go to {status.provider}</strong> ({status.host}): with every
+              question, and again for new chunks when you change a setting.
             </p>
             <p className="note">
-              {status.model.split("/").at(-1)} at {status.provider} reads the question and a chunk together, and
-              predicts how relevant the chunk is, from 0 to 1. This is a prediction, not the truth. It changes no
-              search result. The model was made for English and Chinese. From {RELEVANT.toFixed(2)} on, this page calls
-              a chunk relevant: a choice, not a measured limit.
+              The model {status.model.split("/").at(-1)} predicts how relevant each chunk is, from 0 to 1. It was made
+              for English and Chinese, and reads only the start of a long chunk.
             </p>
-            {(!ready || failed) && (
+            {!ready || failed ? (
               <AccountForm accountId={accountId} onAccountId={setAccountId} give={giveAccount}>
                 {on ? "Use this account" : "Turn on"}
               </AccountForm>
+            ) : (
+              // Not over the form: it would push the button out of sight.
+              on && (
+                <p className="note">
+                  This is a prediction, not the truth. It changes no search result. From {RELEVANT.toFixed(2)} on, this
+                  page calls a chunk relevant: a choice, not a measured limit.
+                </p>
+              )
             )}
             {on && unasked && <p className="note">It starts with your next question.</p>}
             {on && !unasked && (

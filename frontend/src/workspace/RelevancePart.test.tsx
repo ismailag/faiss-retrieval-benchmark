@@ -55,19 +55,26 @@ describe("RelevancePart", () => {
   it("says what leaves this computer, where it goes and when, before the click", () => {
     const html = part();
     const says = textOf(html);
-    expect(html).toContain("<strong>Your question and the found chunks go to api.cloudflare.com</strong>");
-    expect(says).toContain("with every question");
-    expect(says).toContain("After a change of a setting, your question goes there again, but only with chunks that are new.");
-    expect(says.indexOf("go to api.cloudflare.com")).toBeLessThan(says.indexOf("Turn on"));
+    expect(html).toContain("<strong>Your question and the found chunks go to Cloudflare Workers AI</strong> (api.cloudflare.com)");
+    expect(says).toContain("with every question, and again for new chunks when you change a setting.");
+    expect(says.indexOf("go to Cloudflare")).toBeLessThan(says.indexOf("Turn on"));
   });
 
-  it("calls the number a prediction, and says what the model and the limit are", () => {
+  it("says what the model does and what it cannot do, before the click", () => {
     const says = textOf(part());
-    expect(says).toContain("bge-reranker-base at Cloudflare Workers AI");
+    expect(says).toContain("The model bge-reranker-base predicts how relevant each chunk is, from 0 to 1.");
+    expect(says).toContain("made for English and Chinese");
+    expect(says).toContain("reads only the start of a long chunk");
+  });
+
+  it("explains the numbers while it is on, but never over the form, whose button must stay in sight", () => {
+    const says = textOf(part({ on: true }));
     expect(says).toContain("a prediction, not the truth");
     expect(says).toContain("It changes no search result.");
-    expect(says).toContain("made for English and Chinese");
     expect(says).toContain("From 0.50 on, this page calls a chunk relevant: a choice, not a measured limit.");
+    for (const without of [part(), part({ ready: false }), part({ on: true, ratings: FAILED })]) {
+      expect(textOf(without)).not.toContain("From 0.50 on");
+    }
   });
 
   it("is one click away when the server knows an account", () => {

@@ -82,7 +82,7 @@ More detail, and the same steps as commands, are in the [guide](docs/guide.md).
 
 - It searches a **copy with FAISS**. Only the live test asks your real database: Qdrant with cosine or dot distance, one search at a time, not S3 Vectors yet. It tests the vector search alone, without the filters, hybrid search or reranker of your app, and it does not measure speed.
 - Above 100,000 vectors, a search reads a seeded sample of 100,000, and the page says so.
-- **Relevance** is a prediction, not the truth. Its model was made for English and Chinese, and of a long chunk it probably reads only the start.
+- **Relevance** is a prediction, not the truth. Its model was made for English and Chinese, and of a long chunk it reads only the start.
 - The text must be in a top-level field.
 - Not supported for questions: models without an OpenAI-style address, such as Amazon Bedrock models without a gateway, and vectors that were shortened with a `dimensions` option.
 - The automatic tests use stand-ins for Qdrant, Amazon S3 Vectors, Cloudflare and model services, not the real ones. They run on Linux; macOS is not tested.

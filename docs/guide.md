@@ -90,7 +90,7 @@ What to know:
 - **It is a prediction, not the truth.** It changes no search result, no recall and no time.
 - **Only the found chunks are rated.** A relevant chunk that neither search returned stays unknown. A higher `K` shows more of them.
 - **The model was made for English and Chinese.** For a question or a text in another language, the numbers can be wrong.
-- **Of a long chunk, it probably reads only the start:** the makers' own example cuts question and chunk together at 512 tokens, and Cloudflare does not say what it does.
+- **Of a long chunk, it reads only the start.** In a test on 2027-01-02, an answer at the start of a long text got 0.98, and the same answer after more than 1,200 other words got 0.00. Cloudflare does not say where it cuts. The makers' own example cuts question and chunk together at 512 tokens, which are about 400 English words.
 - When there is no answer, the page says why in Cloudflare's words, for example that the token is wrong or that the free amount of the day is used up. The search goes on working.
 
 See [how the number is made](methodology.md#predicted-relevance-of-chunks).

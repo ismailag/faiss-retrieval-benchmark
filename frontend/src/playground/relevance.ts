@@ -68,7 +68,7 @@ export function insights(result: SearchResponse, relevance: Relevance): Insight[
       {
         text:
           `No chunk is rated as relevant (best ${best.toFixed(2)}). The texts may hold no answer${loss}. ` +
-          "The model was made for English and Chinese.",
+          "The model was made for English and Chinese, and reads only the start of a long chunk.",
         mark: "no-answer",
       },
     ];

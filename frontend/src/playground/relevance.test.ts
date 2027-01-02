@@ -114,7 +114,7 @@ describe("insights", () => {
       {
         text:
           "No chunk is rated as relevant (best 0.08). The texts may hold no answer, and then a missed chunk costs " +
-          "little. The model was made for English and Chinese.",
+          "little. The model was made for English and Chinese, and reads only the start of a long chunk.",
         mark: "no-answer",
       },
     ]);
@@ -128,7 +128,8 @@ describe("insights", () => {
   it("speaks of no loss when nothing was missed", () => {
     expect(says({ 7: 0.9, 5: 0.5, 9: 0.1 }, PERFECT)).toEqual([]);
     expect(says({ 7: 0.08, 5: 0.02, 9: 0.01 }, PERFECT)[0]?.text).toBe(
-      "No chunk is rated as relevant (best 0.08). The texts may hold no answer. The model was made for English and Chinese.",
+      "No chunk is rated as relevant (best 0.08). The texts may hold no answer. The model was made for English and " +
+        "Chinese, and reads only the start of a long chunk.",
     );
   });
 
