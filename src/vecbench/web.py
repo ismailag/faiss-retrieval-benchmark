@@ -8,20 +8,25 @@ import http.client
 import json
 import urllib.error
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import IO
 from urllib.parse import urlsplit
 
 _REASON_CHARS = 200
+_USER_AGENT = "json-client/1.0"
+"""Neutral: it does not tell what the user works with. The name that urllib gives itself is one
+that some firewalls refuse."""
 
 
 class WebError(Exception):
     """Why a request has no answer: one line for the user, without a secret."""
 
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(self, message: str, status: int | None = None, said: str = "") -> None:
         super().__init__(message)
         self.status = status
         """The HTTP status of the refusal; None when the server did not answer."""
+        self.said = said
+        """The whole refusal in the server's words, without the secrets."""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -44,21 +49,33 @@ def sendable(key: str) -> bool:
     return key.isascii() and key.isprintable()
 
 
+def one_line(text: str) -> str:
+    """The start of a text for a message. Hide the secrets first: a cut one is hard to find."""
+    return " ".join(text.split())[:_REASON_CHARS]
+
+
 def post_json(
-    url: str, body: Mapping[str, object], *, key: str, timeout_s: float, max_bytes: int
+    url: str,
+    body: Mapping[str, object],
+    *,
+    key: str,
+    secrets: Sequence[str] = (),
+    timeout_s: float,
+    max_bytes: int,
 ) -> bytes:
     """The answer to ``body``, sent with ``key`` as the bearer token unless it is empty.
 
-    ``key`` must be ``sendable``. Raises ``WebError``.
+    ``key`` must be ``sendable``. No message shows it, nor the other ``secrets``. Raises
+    ``WebError``.
     """
     host = urlsplit(url).netloc
 
-    def shown(reason: object) -> str:
-        text = " ".join(str(reason).split())
-        # The key first: cut text could still hold a part of it.
-        return (text.replace(key, "***") if key else text)[:_REASON_CHARS]
+    def hidden(text: str) -> str:
+        for secret in filter(None, (key, *secrets)):
+            text = text.replace(secret, "***")
+        return text
 
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", "User-Agent": _USER_AGENT}
     if key:
         headers["Authorization"] = f"Bearer {key}"
     request = urllib.request.Request(
@@ -76,15 +93,15 @@ def post_json(
                 said = error.read(max_bytes).decode("utf-8", "replace")
             except (OSError, http.client.HTTPException):
                 said = ""
+            said = hidden(said or str(error.reason))
             raise WebError(
-                f"{host} answered with error {error.code}: {shown(said or error.reason)}",
-                error.code,
+                f"{host} answered with error {error.code}: {one_line(said)}", error.code, said
             ) from None
     except (OSError, http.client.HTTPException) as error:
         reason = error.reason if isinstance(error, urllib.error.URLError) else error
         if isinstance(reason, TimeoutError):
             raise WebError(f"{host} did not answer within {timeout_s:g} s") from None
-        raise WebError(f"cannot reach {host}: {shown(reason)}") from None
+        raise WebError(f"cannot reach {host}: {one_line(hidden(str(reason)))}") from None
     if len(answer) > max_bytes:
         raise WebError(f"the answer of {host} is too large")
     return answer
