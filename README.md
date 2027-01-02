@@ -7,7 +7,7 @@ A RAG system answers from the texts that its vector search finds. A fast index c
 3. **Change** the search settings and see the lost texts come back, or let vecbench measure the best settings for you.
 4. **Look** at your vectors on a 2-D or 3-D map, and see where the map can be trusted.
 
-It runs on your computer, for one person. There is no login and no cloud service.
+It runs on your computer, for one person. There is no login, and no cloud service unless you turn one on.
 
 <p align="center">
   <img alt="A question is typed on the page of a dataset. The HNSW index loses six of the ten best texts, and the page marks them in the list and on the map. The efSearch slider moves up, and all ten texts come back. Then the exact and the fast search stand side by side." src="docs/search.gif" width="900">
@@ -57,6 +57,7 @@ New BGE-M3 vectors let you ask, but you then test that model, not the vectors th
 - **Retrieved chunks** compares the fast index with an exact search, which looks at every vector and never loses one. If the exact search does not find the right text either, no index setting helps: look at the texts, how they are cut, or the model.
 - **Settings** start at the values of your Qdrant collection, or at usual ones. `efSearch` and `nprobe` work at once. Under **Advanced settings**, `M`, `efConstruction` and `nlist` need **Rebuild the index**.
 - **Find the best settings** measures many settings with your own vectors and names the best index. For a small collection that is often exact search: it is fast enough, and it loses nothing.
+- **Relevance** says if a lost chunk mattered. It is off until you turn it on. Then a model at Cloudflare reads your question with each found chunk and predicts how relevant the chunk is, and the page marks the relevant ones that the fast index lost. You need a [Cloudflare account](docs/guide.md#relevance-of-the-chunks); the free one is enough to try it.
 
 - **The numbers** under the search field are for this one query: recall, latency, speedup and, for IVF, the scanned vectors.
 
@@ -72,18 +73,19 @@ More detail, and the same steps as commands, are in the [guide](docs/guide.md).
 ## What stays private
 
 - The copy stays in the folder `data/` on your computer, which git ignores.
-- Your questions and texts leave your computer only when you choose your own model, and only to its address.
+- Your questions and texts leave your computer in two cases only: when you choose your own model, to its address, and while **Relevance** is on, to Cloudflare. The page says so before you start.
 - The live test sends the vector of your search to your own Qdrant, not its words, and only after a click. It reads and never writes.
-- Keys are not written to disk or to a log. After a restart you type them again, or set `QDRANT_API_KEY` and `QUESTION_MODEL_API_KEY` before you start.
+- Keys are not written to disk or to a log. After a restart you type them again, or set `QDRANT_API_KEY`, `QUESTION_MODEL_API_KEY`, and `CLOUDFLARE_ACCOUNT_ID` with `CLOUDFLARE_API_TOKEN` before you start.
 - The server listens only on your computer. A website that you visit cannot read, copy or remove your data through it.
 
 ## Limits
 
 - It searches a **copy with FAISS**. Only the live test asks your real database: Qdrant with cosine or dot distance, one search at a time, not S3 Vectors yet. It tests the vector search alone, without the filters, hybrid search or reranker of your app, and it does not measure speed.
 - Above 100,000 vectors, a search reads a seeded sample of 100,000, and the page says so.
+- **Relevance** is a prediction, not the truth. Its model was made for English and Chinese, and of a long chunk it probably reads only the start.
 - The text must be in a top-level field.
 - Not supported for questions: models without an OpenAI-style address, such as Amazon Bedrock models without a gateway, and vectors that were shortened with a `dimensions` option.
-- The automatic tests use stand-ins for Qdrant, Amazon S3 Vectors and model services, not the real ones. They run on Linux; macOS is not tested.
+- The automatic tests use stand-ins for Qdrant, Amazon S3 Vectors, Cloudflare and model services, not the real ones. They run on Linux; macOS is not tested.
 
 ## The benchmark
 
