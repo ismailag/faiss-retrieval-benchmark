@@ -2,6 +2,7 @@ import { type FocusEvent, useEffect, useRef } from "react";
 import type { QuestionModel, SearchResponse } from "../api";
 import { Skeleton, Waiting } from "../waiting";
 import { INDEX } from "./Results";
+import { type Order, type Ratings, byRelevance, insights, isRelevant } from "./relevance";
 
 /** What a search returns: chunks of text, or bare vectors for data without text. */
 const nounOf = ({ passages }: SearchResponse) => (passages ? "chunk" : "vector");
@@ -48,6 +49,8 @@ export interface ListedText {
   /** Its place in the list that it comes from. */
   rank: number;
   score: number;
+  /** Its predicted relevance: "waiting" for the answer, null without one. Missing in a list without relevance. */
+  relevance?: number | "waiting" | null;
   /** null when the source had no text for it, undefined when the data has no texts at all. */
   text: string | null | undefined;
   kind: Kind;
@@ -61,6 +64,19 @@ export interface Pointing {
   active?: number | null;
   /** The pointer or the focus is on a result of the list; null when it leaves it. */
   onPoint?: (id: number | null) => void;
+}
+
+/** The predicted relevance of a result, before its score. Both numbers have a name for a screen reader. */
+function RelevanceCell({ relevance }: { relevance: number | "waiting" | null }) {
+  return (
+    <>
+      <span className="hidden-label">relevance</span>
+      <span className="texts-relevance">
+        {relevance === "waiting" ? <span className="skeleton-line" /> : (relevance?.toFixed(2) ?? "–")}
+      </span>
+      <span className="hidden-label">cosine</span>
+    </>
+  );
 }
 
 /** The results of a search, one row each: rank, the start of the text, and the score on the right. */
@@ -81,8 +97,10 @@ export function TextList({
     onPoint?.(id);
   };
   return (
-    <ol className="texts">
-      {texts.map(({ rank, score, text, kind, id }) => {
+    <ol className="texts" data-rated={texts.some((t) => t.relevance !== undefined) || undefined}>
+      {texts.map(({ rank, score, relevance, text, kind, id }) => {
+        const relevant = relevance !== "waiting" && isRelevant(relevance);
+        const lost = relevant && kind === "missed";
         const line = (
           <>
             <span className="texts-rank">{String(rank).padStart(2, "0")}</span>
@@ -92,9 +110,10 @@ export function TextList({
             </span>
             {text && id !== undefined && <code className="texts-id">id {id}</code>}
             <span className="texts-score">
+              {relevance !== undefined && <RelevanceCell relevance={relevance} />}
               {score.toFixed(digits)}
               {/* Found is the rule; only what differs has its mark and its word. */}
-              {kind !== "found" && <span className={`status ${CHIP[kind]}`}>{kind}</span>}
+              {kind !== "found" && <span className={`status ${CHIP[kind]}`}>{lost ? `${kind}, relevant` : kind}</span>}
             </span>
           </>
         );
@@ -112,6 +131,8 @@ export function TextList({
           <li
             key={`${rank} ${id} ${text}`}
             data-kind={kind}
+            data-relevant={relevant ? "" : undefined}
+            data-lost={lost ? "" : undefined}
             data-active={id !== undefined && id === active ? "" : undefined}
             {...link}
           >
@@ -182,6 +203,72 @@ function reveal(row: Element): void {
   list.scrollTop += toReveal({ top: Math.max(top, title), bottom }, row.getBoundingClientRect());
 }
 
+/** The predicted relevance of the results, and what the user can do with it. */
+export interface ListRelevance {
+  ratings: Ratings;
+  order: Order;
+  onOrder: (order: Order) => void;
+  /** Ask once more after an error. */
+  onRetry: () => void;
+  /** Show the form for the account. */
+  onAccount: () => void;
+}
+
+const BY_COSINE = "Cosine similarity, the closest first: higher is closer";
+
+const COLUMNS: { by: Order; name: string; title: string }[] = [
+  { by: "relevance", name: "Relevance", title: "Predicted relevance to your question, from 0 to 1, the highest first" },
+  { by: "cosine", name: "Cosine", title: BY_COSINE },
+];
+
+/** The names of the two numbers of a row, over their columns. A click sorts by one of them. */
+export function SortBy({ order, onOrder }: Pick<ListRelevance, "order" | "onOrder">) {
+  return (
+    <div className="side-sort" role="group" aria-label="Sort by">
+      {COLUMNS.map(({ by, name, title }) => (
+        <button key={by} type="button" title={title} aria-pressed={by === order} onClick={() => onOrder(by)}>
+          {by === order && <i aria-hidden="true">↓</i>}
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** What the relevance says about this search, or why it says nothing yet. */
+function RelevanceLines({ result, relevance }: { result: SearchResponse; relevance: ListRelevance }) {
+  const { ratings, onRetry, onAccount } = relevance;
+  const failed = ratings.error !== undefined;
+  return (
+    <>
+      <div className="insights" role="status">
+        {ratings.complete &&
+          insights(result, ratings.relevance).map(({ text, mark }) => (
+            <p key={text} data-mark={mark}>
+              {text}
+            </p>
+          ))}
+        {!ratings.complete && !failed && (
+          <p>
+            <Waiting late>Rating the relevance of the chunks…</Waiting>
+          </p>
+        )}
+        {failed && <p className="problem">No relevance: {ratings.error}</p>}
+      </div>
+      {failed && (
+        <div className="insight-actions">
+          <button type="button" className="button" onClick={onRetry}>
+            Try again
+          </button>
+          <button type="button" className="button" onClick={onAccount}>
+            Check the account
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 /**
  * The results of one search: everything exact search found, with the missed ones marked, and what
  * took their places. Chunks open to their whole text; data without text shows the ids.
@@ -190,6 +277,7 @@ export function MissCost({
   result,
   loading,
   warning,
+  relevance,
   active = null,
   onPoint,
 }: {
@@ -197,6 +285,8 @@ export function MissCost({
   loading: boolean;
   /** Set when the texts may hold no answer to this question. */
   warning?: string;
+  /** Set when the chunks are rated against the question. */
+  relevance?: ListRelevance;
 } & Pointing) {
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -211,24 +301,40 @@ export function MissCost({
   const { name } = INDEX[result.approx_index];
   const missed = new Set(result.missed_ids);
   const incorrect = new Set(result.incorrect_ids);
+  const ratings = relevance?.ratings;
+  const ratingOf = (id: number): ListedText["relevance"] => {
+    const rating = ratings?.relevance.get(id);
+    return ratings && rating === undefined ? (ratings.error === undefined ? "waiting" : null) : rating;
+  };
   const listed = (list: SearchResponse["exact"], kind: (id: number) => Kind): ListedText[] =>
     list.ids.map((id, i) => ({
       rank: i + 1,
       score: list.scores[i] ?? Number.NaN,
+      relevance: ratingOf(id),
       text: texts ? (texts.get(id) ?? null) : undefined,
       kind: kind(id),
       id,
     }));
   const exact = listed(result.exact, (id) => (missed.has(id) ? "missed" : "found"));
   const instead = listed(result.approx, () => "approx-only").filter((_, i) => incorrect.has(result.approx.ids[i] ?? -1));
+  const byRating =
+    relevance?.order === "relevance" &&
+    byRelevance([...exact, ...instead], relevance.ratings.relevance).map((chunk, i) => ({ ...chunk, rank: i + 1 }));
+  const emptySlots = result.empty_slots > 0 && (
+    <p className="note">
+      {result.empty_slots} result slots stayed empty: the scanned cells held too few vectors.
+    </p>
+  );
 
   return (
     <section className="miss-cost" aria-busy={loading} ref={section}>
       <header className="side-head">
         <h2>Retrieved {noun}s</h2>
         <span className="count">{result.k}</span>
-        {result.metric === "cosine" ? (
-          <span className="side-order" title="Cosine similarity, the closest first: higher is closer">
+        {relevance ? (
+          <SortBy order={relevance.order} onOrder={relevance.onOrder} />
+        ) : result.metric === "cosine" ? (
+          <span className="side-order" title={BY_COSINE}>
             Cosine <i aria-hidden="true">↓</i>
           </span>
         ) : (
@@ -243,24 +349,32 @@ export function MissCost({
         </p>
       )}
       <p className="miss-sentence">{missSentence(result)}</p>
-      {warning && <p className="hint-warning">{warning}</p>}
-      <div className="miss-lists">
-        <div>
-          {(instead.length > 0 || result.empty_slots > 0) && <h4>Nearest by exact search</h4>}
-          <TextList texts={exact} digits={digits} active={active} onPoint={onPoint} />
-        </div>
-        {(instead.length > 0 || result.empty_slots > 0) && (
+      {/* Once the chunks are rated, their relevance says it better than their similarity. */}
+      {warning && !ratings?.complete && <p className="hint-warning">{warning}</p>}
+      {relevance && <RelevanceLines result={result} relevance={relevance} />}
+      {byRating ? (
+        <div className="miss-lists">
           <div>
-            <h4>Returned by {name} instead</h4>
-            <TextList texts={instead} digits={digits} active={active} onPoint={onPoint} />
-            {result.empty_slots > 0 && (
-              <p className="note">
-                {result.empty_slots} result slots stayed empty: the scanned cells held too few vectors.
-              </p>
-            )}
+            {instead.length > 0 && <h4>Chunks of both searches, the most relevant first</h4>}
+            <TextList texts={byRating} digits={digits} active={active} onPoint={onPoint} />
+            {emptySlots}
           </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="miss-lists">
+          <div>
+            {(instead.length > 0 || result.empty_slots > 0) && <h4>Nearest by exact search</h4>}
+            <TextList texts={exact} digits={digits} active={active} onPoint={onPoint} />
+          </div>
+          {(instead.length > 0 || result.empty_slots > 0) && (
+            <div>
+              <h4>Returned by {name} instead</h4>
+              <TextList texts={instead} digits={digits} active={active} onPoint={onPoint} />
+              {emptySlots}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

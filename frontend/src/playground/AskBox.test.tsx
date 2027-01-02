@@ -8,7 +8,7 @@ const OWN: StoredDataset = { ...DOCS, question_model: { name: "my-model", host: 
 const OTHER_MODEL: StoredDataset = { ...DOCS, dim: 384, question_model: null };
 const NO_TEXT: StoredDataset = { ...DOCS, name: "glove", has_text: false, question_model: null };
 
-const box = (state: AskState, dataset = DOCS, more: { error?: string } = {}) =>
+const box = (state: AskState, dataset = DOCS, more: { error?: string; rater?: string } = {}) =>
   renderToStaticMarkup(<AskBox dataset={dataset} state={state} onAsk={() => {}} onChangeModel={() => {}} {...more} />);
 
 describe("AskBox", () => {
@@ -62,6 +62,26 @@ describe("AskBox with the user's own model", () => {
       expect(box(state, OWN)).not.toContain("BGE-M3");
     }
     expect(box("idle")).toContain("Nothing leaves this computer");
+  });
+});
+
+describe("AskBox while the relevance of chunks is on", () => {
+  const rater = "api.cloudflare.com";
+
+  it("says that the question and the chunks leave this computer, and never the opposite", () => {
+    expect(textOf(box("idle", DOCS, { rater }))).toContain(
+      "Your question and the found chunks go to api.cloudflare.com, which rates them. The search itself runs on this computer.",
+    );
+    for (const state of ["idle", "searching", "answered"] as const) {
+      expect(box(state, DOCS, { rater })).not.toContain("Nothing leaves");
+    }
+    expect(box("idle")).not.toContain("cloudflare");
+  });
+
+  it("names both places when the user's own model gets the question too", () => {
+    const says = textOf(box("answered", OWN, { rater }));
+    expect(says).toContain("Your question goes to llm.example:8443, where my-model turns it into a vector");
+    expect(says).toContain("Your question and the found chunks go to api.cloudflare.com, which rates them.");
   });
 });
 

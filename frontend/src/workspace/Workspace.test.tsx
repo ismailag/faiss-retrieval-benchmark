@@ -62,8 +62,17 @@ describe("Workspace", () => {
       "Retrieval",
       "Advanced settings",
       "Recommended settings",
+      "Relevance",
       "Retrieved chunks",
     );
+  });
+
+  it("has relevance switched off at first, and only for data that takes questions", () => {
+    const part = (dataset?: StoredDataset) => /Relevance (\S+)/.exec(textOf(page(dataset)))?.[1];
+    expect(part()).toBe("Off");
+    expect(part({ ...DOCS, has_text: false, question_model: null })).toBeUndefined();
+    expect(part({ ...DOCS, question_model: null })).toBeUndefined();
+    expect(textOf(page())).toContain("Nothing leaves this computer.");
   });
 
   it("opens on the one map, not on the comparison", () => {

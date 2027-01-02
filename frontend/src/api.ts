@@ -23,6 +23,9 @@ export type NeighborhoodResponse = Schemas["NeighborhoodResponse"];
 export type Passage = Schemas["PassageOut"];
 export type PointsResponse = Schemas["PointsResponse"];
 export type PreservationResponse = Schemas["PreservationResponse"];
+export type RelevanceRequest = Schemas["RelevanceRequest"];
+export type RelevanceResponse = Schemas["RelevanceResponse"];
+export type RelevanceStatus = Schemas["RelevanceStatusResponse"];
 export type SearchCase = Schemas["SearchCase"];
 export type SearchRequest = Schemas["SearchRequest"];
 export type SearchResponse = Schemas["SearchResponse"];
@@ -118,6 +121,16 @@ export const api = {
   liveSearch: (name: string, body: LiveSearchRequest, signal: AbortSignal) =>
     request<LiveSearchResponse>(
       `/api/playground/stored/${encodeURIComponent(name)}/live-search`,
+      send("POST", body, signal),
+    ),
+  /** Where chunks can be rated against a question. Asking this sends nothing there. */
+  relevanceStatus: (signal: AbortSignal) => request<RelevanceStatus>("/api/relevance", { signal }),
+  giveRelevanceAccount: (accountId: string, apiToken: string) =>
+    request<void>("/api/relevance/account", send("PUT", { account_id: accountId, api_token: apiToken })),
+  /** Sends the question and the texts of these chunks to the provider, unless it rated them before. */
+  storedRelevance: (name: string, body: RelevanceRequest, signal: AbortSignal) =>
+    request<RelevanceResponse>(
+      `/api/playground/stored/${encodeURIComponent(name)}/relevance`,
       send("POST", body, signal),
     ),
   removeDataset: (name: string) =>

@@ -433,6 +433,62 @@
   font-style: normal;
 }
 
+/* Two numbers in a row: their names stand over them in a second line of the title, and sort the list. */
+.side-results {
+  --cosine-width: 46px;
+  --numbers-gap: 18px;
+}
+
+.side-head:has(.side-sort) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.side-sort {
+  flex: 0 0 100%;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--numbers-gap);
+}
+
+.side-sort button {
+  position: relative;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--ink-3);
+  font: var(--text-xs) / 22px var(--font);
+  text-align: right;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.side-sort button:last-child {
+  width: var(--cosine-width);
+}
+
+.side-sort button:hover,
+.side-sort button[aria-pressed="true"] {
+  color: var(--ink);
+}
+
+.side-sort button[aria-pressed="true"] {
+  text-decoration: none;
+}
+
+/* Left of the name, so that the names stay over their numbers. */
+.side-sort i {
+  position: absolute;
+  right: calc(100% + 3px);
+  font-style: normal;
+}
+
+.side-sort button:last-child i {
+  right: calc(100% - 1px);
+}
+
 .side .note {
   margin: 0;
 }
@@ -501,6 +557,11 @@
 
 .more-body .note {
   line-height: 1.55;
+}
+
+.more-body strong {
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .more-body .control,
@@ -746,9 +807,39 @@
   font-size: var(--text-s);
 }
 
-.hint-warning {
+.hint-warning,
+.insights [data-mark] {
   padding-left: 12px;
   border-left: 3px solid var(--scene-approx-only);
+}
+
+/* What the relevance says about the loss. */
+.insights {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: var(--text-s);
+}
+
+.insights:not(:empty),
+.insight-actions {
+  margin-bottom: 14px;
+}
+
+.insights p {
+  margin: 0;
+}
+
+.insights [data-mark="lost"] {
+  border-left-color: var(--scene-missed);
+  color: var(--ink);
+}
+
+.insight-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .miss-lists {
@@ -828,6 +919,12 @@
   background: var(--hover);
 }
 
+/* A relevant chunk that the index missed: its mark and its words say it too. */
+.texts li[data-lost] {
+  background: color-mix(in srgb, var(--scene-missed) 9%, transparent);
+  box-shadow: inset 3px 0 0 var(--scene-missed);
+}
+
 /* Open, or under the pointer on the map. */
 .texts li:has(details[open]),
 .texts li[data-active] {
@@ -862,6 +959,32 @@
 .texts-score .status {
   color: var(--ink-2);
   font: var(--text-xs) / 20px var(--font);
+}
+
+/* The relevance, then the cosine similarity, each under its name; the status under both. */
+.texts[data-rated] .texts-score {
+  display: grid;
+  grid-template-columns: 60px var(--cosine-width);
+  gap: 0 var(--numbers-gap);
+  justify-items: end;
+}
+
+.texts[data-rated] .status {
+  grid-column: 1 / -1;
+}
+
+.texts-relevance {
+  color: var(--ink-3);
+}
+
+.texts li[data-relevant] .texts-relevance {
+  color: var(--ink);
+}
+
+.texts-relevance .skeleton-line {
+  width: 36px;
+  height: 12px;
+  margin: 6px 0;
 }
 
 .texts-start {
