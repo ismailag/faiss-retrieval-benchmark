@@ -35,19 +35,19 @@ const ICONS = {
       <circle cx={8} cy={8} r={2.4} fill={scene.vectorScanned} />
     </Icon>
   ),
-  correct: (
+  correct: (color: string) => (
     <Icon>
-      <circle cx={8} cy={8} r={3.6} fill={scene.correct} />
+      <circle cx={8} cy={8} r={3.6} fill={color} />
     </Icon>
   ),
-  missed: (
+  missed: (color: string) => (
     <Icon>
-      <circle cx={8} cy={8} r={3.6} fill="none" stroke={scene.missed} strokeWidth={1.5} />
+      <circle cx={8} cy={8} r={3.6} fill="none" stroke={color} strokeWidth={1.5} />
     </Icon>
   ),
-  approxOnly: (
+  approxOnly: (color: string) => (
     <Icon>
-      <rect x={5} y={5} width={6} height={6} transform="rotate(45 8 8)" fill={scene.approxOnly} />
+      <rect x={5} y={5} width={6} height={6} transform="rotate(45 8 8)" fill={color} />
     </Icon>
   ),
   sphere: (
@@ -81,6 +81,8 @@ export interface LegendProps {
   /** Set on the projection: what the colors of its dots mean, or false while nobody knows. The marks
    * that only the comparison has are not named then. */
   scale?: ReactNode;
+  /** The colors of the results say something else than their class, so their icons are gray. */
+  shapesOnly?: boolean;
 }
 
 /** A stored dataset's map: what it draws and how much of each neighborhood it keeps. */
@@ -256,16 +258,18 @@ export function MapAbout({
   );
 }
 
-export function Legend({ dim, result, approx, hidden, onToggle, onMap, scale }: LegendProps) {
+export function Legend({ dim, result, approx, hidden, onToggle, onMap, scale, shapesOnly }: LegendProps) {
   const compare = scale === undefined;
+  const icon = (category: "correct" | "missed" | "approxOnly") =>
+    ICONS[category](shapesOnly ? scene.ink2 : scene[category]);
   const cells = approx === "ivf" && compare;
   const items: Item[] = [
     { icon: ICONS.query, label: "Query" },
     ...(compare ? [{ icon: ICONS.vector, label: "Vector" }] : []),
     ...(cells ? [{ icon: ICONS.scanned, label: "In a scanned cell" }] : []),
-    { icon: ICONS.correct, label: "Found", count: result?.matched_ids.length, toggle: "correct" },
-    { icon: ICONS.missed, label: "Missed", count: result?.missed_ids.length, toggle: "missed" },
-    { icon: ICONS.approxOnly, label: "Approximate only", count: result?.incorrect_ids.length, toggle: "approxOnly" },
+    { icon: icon("correct"), label: "Found", count: result?.matched_ids.length, toggle: "correct" },
+    { icon: icon("missed"), label: "Missed", count: result?.missed_ids.length, toggle: "missed" },
+    { icon: icon("approxOnly"), label: "Approximate only", count: result?.incorrect_ids.length, toggle: "approxOnly" },
     ...(onMap ? [] : [{ icon: ICONS.sphere, label: `Search ${dim === 3 ? "sphere" : "circle"}`, toggle: "sphere" as const }]),
     ...(cells ? [{ icon: ICONS.cells, label: "Cell center", toggle: "cells" as const }] : []),
   ];

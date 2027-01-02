@@ -21,6 +21,8 @@ const OFF: RelevanceState = {
   retry: () => {},
   order: "cosine",
   setOrder: () => {},
+  colored: false,
+  setColored: () => {},
   open: true,
   setOpen: () => {},
 };
@@ -28,7 +30,7 @@ const COMPLETE = { relevance: new Map([[1, 0.9], [2, 0.1], [3, null]]), complete
 const FAILED = { relevance: new Map(), complete: false, error: "refused the request (401)" };
 
 const part = (more: Partial<RelevanceState> = {}) =>
-  renderToStaticMarkup(<RelevancePart relevance={{ ...OFF, ...more }} />);
+  renderToStaticMarkup(<RelevancePart relevance={{ ...OFF, ...more }} onShowMap={() => {}} />);
 
 describe("relevanceLine", () => {
   const line = (more: Partial<RelevanceState>) => relevanceLine({ ...OFF, ...more });
@@ -95,6 +97,15 @@ describe("RelevancePart", () => {
     // The search for a question still runs: it has started.
     expect(textOf(part({ on: true }))).not.toContain("It starts with");
     expect(textOf(part({ unasked: true }))).not.toContain("It starts with");
+  });
+
+  it("can color the map, once there is a question to rate the chunks for", () => {
+    const button = /aria-pressed="(true|false)"[^>]*>Color the map by relevance</;
+    expect(part({ on: true }).match(button)?.[1]).toBe("false");
+    expect(part({ on: true, colored: true }).match(button)?.[1]).toBe("true");
+    for (const useless of [part(), part({ on: true, unasked: true })]) {
+      expect(useless).not.toContain("Color the map");
+    }
   });
 
   it("takes another account after an error, and only then", () => {

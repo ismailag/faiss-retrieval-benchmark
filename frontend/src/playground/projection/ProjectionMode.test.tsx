@@ -1,7 +1,10 @@
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import type { StoredPointsResponse } from "../../api";
 import { Headline, ProjectionMode, START_SETTINGS } from "./ProjectionMode";
-import { ScaleKey, ScaleLegend } from "./ScaleLegend";
+import { RelevanceKey, ScaleKey, ScaleLegend } from "./ScaleLegend";
+import type { DrawnSearch } from "./engine";
 import type { Scores } from "./scores";
 
 /** Four vectors that keep 0, 1, 1 and 2 of their 2 nearest neighbors. */
@@ -59,6 +62,59 @@ describe("the short color scale of the legend", () => {
     expect(key(false)).toContain("the share of its 10 nearest neighbors");
     expect(key(false)).toContain('aria-expanded="false"');
     expect(key(true)).toContain('aria-expanded="true"');
+  });
+
+  it("is another one, without numbers to open, while the marks show the relevance", () => {
+    const relevance = renderToStaticMarkup(<RelevanceKey />);
+    expect(text(relevance).trim()).toBe("Relevance 0 1");
+    expect(relevance).toContain("predicted relevance");
+    expect(relevance).not.toContain("<button");
+    const gradient = /linear-gradient\([^"]+/;
+    expect(relevance.match(gradient)?.[0]).toBe(key(false).match(gradient)?.[0]);
+  });
+});
+
+describe("the legend of the projection", () => {
+  const MAP: StoredPointsResponse = {
+    points: [[0, 0], [1, 1]],
+    rows: [3, 8],
+    dataset_dim: 4,
+    metric: "cosine",
+    n_stored: 2,
+    n_searched: 2,
+    quality_queries: 2,
+    quality: [],
+  };
+  const SEARCH: DrawnSearch = { result: undefined, pending: false, query: [], hidden: new Set() };
+  const scaleFor = (search: DrawnSearch) => {
+    let shown: ReactNode;
+    renderToStaticMarkup(
+      <ProjectionMode
+        dataset="glove"
+        view={{ dim: 2, seed: 7, n_points: 2 }}
+        map={MAP}
+        mapKey="map"
+        redrawing={false}
+        loading=""
+        settings={START_SETTINGS}
+        onSettings={() => {}}
+        camera={{ current: null }}
+        search={search}
+        highlight={null}
+        onHover={() => {}}
+        onSearch={() => {}}
+        legend={(scale) => {
+          shown = scale;
+          return null;
+        }}
+      />,
+    );
+    return text(renderToStaticMarkup(shown));
+  };
+
+  it("says what the colors mean: the quality of the map, or the relevance", () => {
+    expect(scaleFor(SEARCH)).toContain("Measuring the map");
+    expect(scaleFor({ ...SEARCH, relevance: new Map() }).trim()).toBe("Relevance 0 1");
   });
 });
 

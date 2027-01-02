@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyTheme, aurora, palette, scene } from "./theme";
+import { applyTheme, aurora, auroraColor, palette, scene } from "./theme";
 
 /** The colors of the dots and of what marks them, from before the redesign. They must not move. */
 const MARK_COLORS = {
@@ -17,14 +17,18 @@ const MARK_COLORS = {
   axisZ: "#7896e8",
 };
 
+const channels = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+
+/** Relative luminance of a hex color, as WCAG 2 defines it. */
+function luminance(hex: string): number {
+  const [r = 0, g = 0, b = 0] = channels(hex)
+    .map((v) => v / 255)
+    .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 /** Contrast ratio of two hex colors, as WCAG 2 defines it. */
 function contrast(a: string, b: string): number {
-  const luminance = (hex: string) => {
-    const [r = 0, g = 0, b = 0] = [1, 3, 5]
-      .map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255)
-      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
   const [low = 0, high = 0] = [luminance(a), luminance(b)].sort((x, y) => x - y);
   return (high + 0.05) / (low + 0.05);
 }
@@ -63,6 +67,22 @@ describe("theme", () => {
     for (const ink of [scene.ink, scene.ink2, scene.ink3]) {
       expect(contrast(ink, scene.page), ink).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it("gives a value the color that the scale has there", () => {
+    for (const { at, color } of aurora) expect(auroraColor(at)).toBe(color);
+    // Between two stops, each part of the color is between theirs.
+    const [from, to] = [channels("#3d72ff"), channels("#25c3f7")];
+    channels(auroraColor(0.4)).forEach((value, i) => {
+      const expected = (from[i] ?? 0) + ((to[i] ?? 0) - (from[i] ?? 0)) / 3;
+      expect(Math.abs(value - expected)).toBeLessThanOrEqual(0.51);
+    });
+  });
+
+  it("makes a higher value lighter, so its order reads without the hue", () => {
+    const light = Array.from({ length: 21 }, (_, i) => luminance(auroraColor(i / 20)));
+    for (let i = 1; i < light.length; i++) expect(light[i]).toBeGreaterThan(light[i - 1] ?? 1);
+    expect(contrast(auroraColor(0), scene.page)).toBeGreaterThan(2.5);
   });
 
   it("writes the workspace colors and the map colors under different names", () => {

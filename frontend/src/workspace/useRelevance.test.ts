@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SearchResponse } from "../api";
 import type { RequestState } from "../useRequest";
-import { type Answered, ratingsOnScreen, wantedChunks } from "./useRelevance";
+import { type Answered, ratingsOnScreen, relevanceOnMap, wantedChunks } from "./useRelevance";
 
 const timing = { median: 1, min: 1, max: 1 };
 const RESULT: SearchResponse = {
@@ -45,7 +45,8 @@ describe("ratingsOnScreen", () => {
   const WANTED = { question: "where?", rows: [4, 6, 9] };
   const answered = (question: string, chunks: [number, number | null][]): Answered => ({
     question,
-    response: { chunks: chunks.map(([row, relevance]) => ({ row, relevance })), n_sent: chunks.length },
+    relevance: new Map(chunks),
+    nSent: chunks.length,
   });
   const request = (more: Partial<RequestState<Answered>> = {}): RequestState<Answered> => ({
     data: undefined,
@@ -88,5 +89,28 @@ describe("ratingsOnScreen", () => {
 
   it("needs no error when every chunk on screen has its answer", () => {
     expect(shown({ data: ALL, error: "no capacity", errorKey: "now" })?.error).toBeUndefined();
+  });
+
+  it("stays the same object between two answers, so the map is not drawn again for nothing", () => {
+    expect(shown({ data: ALL })?.relevance).toBe(shown({ data: ALL, loading: true })?.relevance);
+    expect(shown({})?.relevance).toBe(shown({ loading: true })?.relevance);
+  });
+});
+
+describe("relevanceOnMap", () => {
+  const RATINGS = { relevance: new Map([[4, 0.9]]), complete: true };
+  const SHOWN = { on: true, colored: true, unasked: false, ratings: RATINGS };
+
+  it("colors the map only while the user wants it, for a typed question", () => {
+    expect(relevanceOnMap(SHOWN)).toBe(RATINGS.relevance);
+    expect(relevanceOnMap({ ...SHOWN, colored: false })).toBeUndefined();
+    expect(relevanceOnMap({ ...SHOWN, on: false })).toBeUndefined();
+    expect(relevanceOnMap({ ...SHOWN, unasked: true })).toBeUndefined();
+  });
+
+  it("keeps the map in this mode while the next question is searched, without numbers", () => {
+    const waiting = { ...SHOWN, ratings: undefined };
+    expect(relevanceOnMap(waiting)?.size).toBe(0);
+    expect(relevanceOnMap(waiting)).toBe(relevanceOnMap(waiting));
   });
 });

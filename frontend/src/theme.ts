@@ -107,6 +107,25 @@ export const aurora: readonly { at: number; color: string }[] = [
 /** The Aurora scale as a CSS gradient, from left to right. */
 export const auroraGradient = `linear-gradient(90deg, ${aurora.map((s) => `${s.color} ${s.at * 100}%`).join(", ")})`;
 
+/** The red, green and blue of the Aurora scale at a value from 0 to 1, each from 0 to 255. */
+export function auroraAt(at: number): number[] {
+  const next = Math.max(1, aurora.findIndex((stop) => stop.at >= at));
+  const [from, to] = [aurora[next - 1], aurora[next]];
+  if (!from || !to) throw new Error("The color scale needs a color at 0 and at 1.");
+  const part = (at - from.at) / (to.at - from.at);
+  return [1, 3, 5].map((digit) => {
+    const [a, b] = [from, to].map((stop) => Number.parseInt(stop.color.slice(digit, digit + 2), 16)) as [number, number];
+    return a + (b - a) * part;
+  });
+}
+
+/** The color of the Aurora scale at a value from 0 to 1. */
+export function auroraColor(at: number): string {
+  return `#${auroraAt(at)
+    .map((channel) => Math.round(channel).toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
 /** Write every color as a CSS custom property on the root element. */
 export function applyTheme(root: HTMLElement): void {
   for (const [prefix, colors] of [

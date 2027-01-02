@@ -9,7 +9,7 @@ import type { KeptCamera } from "../space/stage";
 import { Inspector } from "./Inspector";
 import type { DrawnSearch } from "./engine";
 import { KTimeline, PLAY_STEP_MS } from "./KTimeline";
-import { ScaleKey, ScaleLegend, percent } from "./ScaleLegend";
+import { RelevanceKey, ScaleKey, ScaleLegend, percent } from "./ScaleLegend";
 import { type Group, type Scores, chance, decodeScores, distribution, kStops, neighborsAt, recallAt, smooth, stopIndex } from "./scores";
 
 const ProjectionSpace = lazy(() => import("./ProjectionSpace"));
@@ -159,6 +159,8 @@ export function ProjectionMode({
 
   if (!map) return <SpaceSkeleton single message={loading} />;
   const dim = view.dim === 3 ? 3 : 2;
+  // One scale, one meaning: while the marks show the relevance, the dots are gray.
+  const rated = search.relevance !== undefined;
   const describe = (row: number) => {
     const share = raw?.[row];
     const id = idOf(map, row);
@@ -176,7 +178,7 @@ export function ProjectionMode({
           points={map}
           map={mapKey}
           camera={camera}
-          scores={colors}
+          scores={rated ? null : colors}
           describe={describe}
           selection={selection}
           onSelect={select}
@@ -212,6 +214,7 @@ export function ProjectionMode({
           }
           quality={
             settings.open &&
+            !rated &&
             scores && (
               <section className="projection-dock" aria-label="Map quality">
                 <Headline scores={scores} k={k} />
@@ -249,7 +252,9 @@ export function ProjectionMode({
             )
           }
           legend={legend(
-            scores ? (
+            rated ? (
+              <RelevanceKey />
+            ) : scores ? (
               <ScaleKey k={k} open={settings.open} onOpen={(open) => onSettings({ ...settings, open })} />
             ) : (
               !measured.error && (

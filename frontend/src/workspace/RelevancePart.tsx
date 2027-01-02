@@ -65,8 +65,15 @@ function AccountForm({
  * The switch for the relevance of the chunks, in the settings of the search. It says what leaves
  * this computer before anything does.
  */
-export function RelevancePart({ relevance }: { relevance: RelevanceState }) {
-  const { status, ready, on, turn, unasked, giveAccount, ratings, open, setOpen } = relevance;
+export function RelevancePart({
+  relevance,
+  onShowMap,
+}: {
+  relevance: RelevanceState;
+  /** Show the view of the map that can have these colors. */
+  onShowMap: () => void;
+}) {
+  const { status, ready, on, turn, unasked, giveAccount, ratings, colored, setColored, open, setOpen } = relevance;
   // It stays here after an error: mostly only the token is wrong.
   const [accountId, setAccountId] = useState("");
   const failed = ratings?.error !== undefined;
@@ -104,6 +111,20 @@ export function RelevancePart({ relevance }: { relevance: RelevanceState }) {
               </AccountForm>
             )}
             {on && unasked && <p className="note">It starts with your next question.</p>}
+            {on && !unasked && (
+              <button
+                type="button"
+                className="button"
+                aria-pressed={colored}
+                title="In the view Projection. Compare keeps its own colors."
+                onClick={() => {
+                  setColored(!colored);
+                  if (!colored) onShowMap();
+                }}
+              >
+                Color the map by relevance
+              </button>
+            )}
             {(on || ready) && (
               <button type="button" className="button" onClick={() => turn(!on)}>
                 {on ? "Turn off" : "Turn on"}

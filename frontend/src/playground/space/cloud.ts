@@ -1,4 +1,4 @@
-import { aurora } from "../../theme";
+import { auroraAt } from "../../theme";
 
 /**
  * The placeholder of a map that is not there yet: a grid of dots with slow waves in it. Where a wave
@@ -82,16 +82,10 @@ const REST = { color: [150, 150, 150], alpha: 0.3 };
 /** The color of each level of light: gray at rest, then through the scale of the map. */
 export const levelColors: readonly string[] = Array.from({ length: LEVELS }, (_, level) => {
   const t = level / (LEVELS - 1);
-  const at = t * BRIGHTEST;
-  const next = Math.max(1, aurora.findIndex((stop) => stop.at >= at));
-  const [from, to] = [aurora[next - 1], aurora[next]];
-  if (!from || !to) throw new Error("The color scale needs a color at 0 and at 1.");
-  const part = (at - from.at) / (to.at - from.at);
   const tint = smooth(0, 0.4, t);
-  const color = [1, 3, 5].map((digit, i) => {
-    const [a, b] = [from, to].map((stop) => Number.parseInt(stop.color.slice(digit, digit + 2), 16)) as [number, number];
+  const color = auroraAt(t * BRIGHTEST).map((channel, i) => {
     const rest = REST.color[i] ?? 0;
-    return Math.round(rest + (a + (b - a) * part - rest) * tint);
+    return Math.round(rest + (channel - rest) * tint);
   });
   return `rgba(${color.join(", ")}, ${(REST.alpha + (0.9 - REST.alpha) * t).toFixed(3)})`;
 });

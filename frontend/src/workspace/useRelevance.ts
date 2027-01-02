@@ -1,13 +1,6 @@
 import { useState } from "react";
-import {
-  type RelevanceRequest,
-  type RelevanceResponse,
-  type RelevanceStatus,
-  type SearchResponse,
-  type StoredDataset,
-  api,
-} from "../api";
-import { type Order, type Ratings, rowsToRate } from "../playground/relevance";
+import { type RelevanceRequest, type RelevanceStatus, type SearchResponse, type StoredDataset, api } from "../api";
+import { type Order, type Ratings, type Relevance, rowsToRate } from "../playground/relevance";
 import { type RequestState, useRequest } from "../useRequest";
 
 /** A slider passes many values until it stops: only the chunks of the last one are sent. */
@@ -16,8 +9,12 @@ const REST_MS = 400;
 /** An answer of the model, and the question that it is for. */
 export interface Answered {
   question: string;
-  response: RelevanceResponse;
+  relevance: Relevance;
+  nSent: number;
 }
+
+/** One object for all of them, so the map sees no change between two of them. */
+const UNRATED: Relevance = new Map();
 
 /**
  * The chunks that the model should rate now; null for none. A spot on the map has no words, so
@@ -41,8 +38,7 @@ export function ratingsOnScreen(
   request: RequestState<Answered>,
 ): Ratings | undefined {
   if (wanted === null) return undefined;
-  const known = request.data?.question === wanted.question ? request.data.response.chunks : [];
-  const relevance = new Map(known.map((chunk) => [chunk.row, chunk.relevance]));
+  const relevance = request.data?.question === wanted.question ? request.data.relevance : UNRATED;
   const complete = wanted.rows.every((row) => relevance.has(row));
   return { relevance, complete, error: complete || request.errorKey !== key ? undefined : request.error };
 }
@@ -68,9 +64,25 @@ export interface RelevanceState {
   retry: () => void;
   order: Order;
   setOrder: (order: Order) => void;
+  /** The user wants the relevance in the colors of the map. */
+  colored: boolean;
+  setColored: (colored: boolean) => void;
   /** The part with these settings is open. */
   open: boolean;
   setOpen: (open: boolean) => void;
+}
+
+/**
+ * The relevance that colors the map; undefined while the quality of the map does. Between two
+ * questions it is empty, so the map does not change to its other colors and back.
+ */
+export function relevanceOnMap({
+  on,
+  colored,
+  unasked,
+  ratings,
+}: Pick<RelevanceState, "on" | "colored" | "unasked" | "ratings">): Relevance | undefined {
+  return on && colored && !unasked ? (ratings?.relevance ?? UNRATED) : undefined;
 }
 
 /**
@@ -89,13 +101,18 @@ export function useRelevance(
   const [given, setGiven] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [order, setOrder] = useState<Order>("cosine");
+  const [colored, setColored] = useState(false);
   const [open, setOpen] = useState(false);
   const wanted = wantedChunks(on, question, result);
   const key = wanted && `${JSON.stringify(wanted)}|${attempt}`;
   const request = useRequest(
     key,
     (signal) =>
-      api.storedRelevance(name, wanted!, signal).then((response) => ({ question: wanted!.question, response })),
+      api.storedRelevance(name, wanted!, signal).then(({ chunks, n_sent }) => ({
+        question: wanted!.question,
+        relevance: new Map(chunks.map((chunk) => [chunk.row, chunk.relevance])),
+        nSent: n_sent,
+      })),
     REST_MS,
   );
   if (!usable || status.error !== undefined) return undefined;
@@ -113,10 +130,12 @@ export function useRelevance(
         retry();
       }),
     ratings: ratingsOnScreen(wanted, key, request),
-    nSent: request.data?.response.n_sent ?? 0,
+    nSent: request.data?.nSent ?? 0,
     retry,
     order,
     setOrder,
+    colored,
+    setColored,
     open,
     setOpen,
   };

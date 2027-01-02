@@ -283,7 +283,7 @@ button.legend-item[aria-pressed="false"] .legend-icon {
   border-radius: 2px;
 }
 
-.scale-key::after {
+button.scale-key::after {
   content: "";
   width: 6px;
   height: 6px;

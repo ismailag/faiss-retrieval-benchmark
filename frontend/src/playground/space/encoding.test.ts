@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { PointsResponse, SearchResponse } from "../../api";
-import { scene } from "../../theme";
-import { type Toggle, describeCell, describePoint, dotOf, encode, idOf, isStale, ordinal, placeOf } from "./encoding";
+import { auroraColor, scene } from "../../theme";
+import {
+  type Toggle,
+  describeCell,
+  describePoint,
+  describeRelevance,
+  dotOf,
+  encode,
+  idOf,
+  isStale,
+  ordinal,
+  placeOf,
+} from "./encoding";
 
 // Six 3-D points and one IVF search with k = 3. The FAISS distances are deliberately not the
 // geometric ones, so a test can tell which source a value came from.
@@ -115,6 +126,24 @@ describe("encode", () => {
     });
   });
 
+  it("colors the results by their relevance, and changes nothing else", () => {
+    const relevance = new Map<number, number | null>([[0, 0.03], [1, null], [2, 0.97]]);
+    const rated = encode("approx", POINTS, RESULT, NONE, relevance);
+    const color = new Map(pointMarks(rated).map((m) => [m.id, m.color]));
+    expect(color.get(0)).toBe(auroraColor(0.03));
+    expect(color.get(2)).toBe(auroraColor(0.97));
+    // No text, and no answer yet.
+    expect([color.get(1), color.get(4)]).toEqual([scene.unscored, scene.unscored]);
+
+    const plain = encode("approx", POINTS, RESULT, NONE);
+    const colorless = (e: Encoded) => ({
+      ...e,
+      // A cell is no result, so it keeps its color.
+      marks: e.marks.map((m) => (isPointMark(m) ? { ...m, color: "" } : m)),
+    });
+    expect(colorless(rated)).toEqual(colorless(plain));
+  });
+
   it("draws each listed id exactly once and nothing else", () => {
     const marks = pointMarks(encode("approx", POINTS, RESULT, NONE));
     const ids = marks.map((m) => m.id).sort((a, b) => a - b);
@@ -219,6 +248,15 @@ describe("describePoint", () => {
 
   it("names only the id while no result is shown", () => {
     expect(describePoint("exact", POINTS, undefined, 3)).toEqual(["id 3"]);
+  });
+});
+
+describe("describeRelevance", () => {
+  it("gives the number behind the color of a mark, or says that there is none", () => {
+    const relevance = new Map<number, number | null>([[7, 0.968], [8, null]]);
+    expect(describeRelevance(relevance, 7)).toBe("predicted relevance 0.97");
+    expect(describeRelevance(relevance, 8)).toBe("relevance not known");
+    expect(describeRelevance(relevance, 9)).toBe("relevance not known");
   });
 });
 
