@@ -327,6 +327,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/playground/stored/{name}/relevance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stored Relevance
+         * @description Ask a hosted model how relevant some chunks are to a question.
+         *
+         *     Sends the question and the texts that were not rated for it yet to the provider. Apart from
+         *     the search, so that no search waits for the provider or fails with it.
+         */
+        post: operations["stored_relevance_api_playground_stored__name__relevance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/playground/stored/{name}/search": {
         parameters: {
             query?: never;
@@ -338,6 +361,46 @@ export interface paths {
         put?: never;
         /** Stored Search */
         post: operations["stored_search_api_playground_stored__name__search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/relevance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Relevance Status
+         * @description Sends nothing to the provider.
+         */
+        get: operations["relevance_status_api_relevance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/relevance/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give Relevance Account
+         * @description Keep the user's account at the provider until the server stops. Sends nothing to it.
+         */
+        put: operations["give_relevance_account_api_relevance_account_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -699,6 +762,19 @@ export interface components {
         ErrorResponse: {
             /** Detail */
             detail: string;
+        };
+        /** GivenAccount */
+        GivenAccount: {
+            /**
+             * Account Id
+             * Format: password
+             */
+            account_id: string;
+            /**
+             * Api Token
+             * Format: password
+             */
+            api_token: string;
         };
         /** GivenKey */
         GivenKey: {
@@ -1191,6 +1267,59 @@ export interface components {
              * @description Cosine similarity, in full dimension.
              */
             similarities: number[];
+        };
+        /** RatedChunkOut */
+        RatedChunkOut: {
+            /**
+             * Relevance
+             * @description How relevant the text is to the question, from 0 to 1, as the model predicts it: not the truth. Null for a chunk without text, which is not sent.
+             */
+            relevance: number | null;
+            /** Row */
+            row: number;
+        };
+        /** RelevanceRequest */
+        RelevanceRequest: {
+            /**
+             * Question
+             * @description The user's question.
+             */
+            question: string;
+            /**
+             * Rows
+             * @description The chunks to rate: the ids of both result lists of a search. One that comes twice counts once.
+             */
+            rows: number[];
+        };
+        /** RelevanceResponse */
+        RelevanceResponse: {
+            /** Chunks */
+            chunks: components["schemas"]["RatedChunkOut"][];
+            /**
+             * N Sent
+             * @description Texts that were sent to the provider for this answer. The others were rated for the same question before, or are equal to one of these.
+             */
+            n_sent: number;
+        };
+        /**
+         * RelevanceStatusResponse
+         * @description The model that can rate chunks against a question.
+         */
+        RelevanceStatusResponse: {
+            /**
+             * Host
+             * @description Where the question and the texts of the chunks go.
+             */
+            host: string;
+            /** Model */
+            model: string;
+            /** Provider */
+            provider: string;
+            /**
+             * Ready
+             * @description An account at the provider is known: a typed one, or the one in the server's environment. The first request shows whether it works.
+             */
+            ready: boolean;
         };
         /** ResultPassageOut */
         ResultPassageOut: {
@@ -2515,6 +2644,87 @@ export interface operations {
             };
         };
     };
+    stored_relevance_api_playground_stored__name__relevance_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A stored dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RelevanceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelevanceResponse"];
+                };
+            };
+            /** @description The server listens on a network, or another website sent the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No stored dataset has this name. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No account at the provider is known. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The dataset's files changed after the import. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The provider gives no usable answer, and why. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     stored_search_api_playground_stored__name__search_post: {
         parameters: {
             query?: never;
@@ -2574,6 +2784,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    relevance_status_api_relevance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelevanceStatusResponse"];
+                };
+            };
+            /** @description The server listens on a network, or another website sent the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+        };
+    };
+    give_relevance_account_api_relevance_account_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GivenAccount"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The server listens on a network, or another website sent the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
