@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from fake_reranker import ACCOUNT_ID, TOKEN, raw_score, serve_reranker, shared_words, use
+from fake_reranker import ACCOUNT_ID, TOKEN, serve_reranker, use
 
 from vecbench import relevance
 from vecbench.relevance import (
@@ -64,52 +64,33 @@ def test_each_text_gets_its_own_score_in_the_order_of_the_texts(
     assert server.texts == [*TEXTS, *TEXTS]
 
 
-@pytest.mark.parametrize("texts", [TEXTS, ["reset my password"], ["my password how do I"]])
-def test_raw_scores_become_numbers_from_0_to_1(
-    monkeypatch: pytest.MonkeyPatch, texts: list[str]
-) -> None:
-    """The docs do not say if a score is raw. A raw score of one text can lie between 0 and 1
-    itself, so its own value does not tell."""
-    with serve_reranker(lambda q, text: raw_score(shared_words(q, text))) as server:
-        use(monkeypatch, server)
-        scores = CloudflareReranker(ACCOUNT).rate(QUESTION, texts)
-
-    expected = [shared_words(QUESTION, text) for text in texts]
-    assert scores == pytest.approx(expected, abs=1e-4)
-
-
-def test_a_very_large_raw_score_is_no_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    with serve_reranker(lambda _, text: 1e6 if text == "good" else -1e6) as server:
-        use(monkeypatch, server)
-        scores = CloudflareReranker(ACCOUNT).rate(QUESTION, ["good", "bad"])
-
-    assert scores == [1.0, 0.0]
-
-
 @pytest.mark.parametrize(
     "said",
     [
-        answer((0, 0.5), (2, 0.1)),
-        answer((0, 0.5), (0, 0.5), (2, 0.1)),
-        answer((0, 0.5), (1, 0.5), (3, 0.1)),
-        answer((0, 0.5), (1, 0.5), (2, 0.1), (3, 0.1)),
-        answer((0, 0.5), (1, math.nan), (2, 0.1)),
-        answer((0, 0.5), (1, math.inf), (2, 0.1)),
-        answer((0, 0.5), (1, None), (2, 0.1)),
-        answer((0, 0.5), (1, "high"), (2, 0.1)),
+        answer((0, 0.5)),
+        answer((0, 0.5), (0, 0.5)),
+        answer((0, 0.5), (2, 0.5)),
+        answer((0, 0.5), (1, 0.5), (2, 0.5)),
+        answer((0, 0.5), (1, 1.2)),
+        answer((0, 0.5), (1, -8.2)),
+        answer((0, 0.5), (1, math.nan)),
+        answer((0, 0.5), (1, math.inf)),
+        answer((0, 0.5), (1, None)),
+        answer((0, 0.5), (1, "high")),
         (200, b'{"result": null, "success": true}'),
         (200, b"<html>"),
         (200, b""),
     ],
     ids=[
-        *("a-text-without-a-score", "a-double-id", "a-wrong-id", "one-too-many", "not-a-number"),
-        *("infinity", "null", "a-word", "no-result", "not-json", "empty"),
+        *("a-text-without-a-score", "a-double-id", "a-wrong-id", "one-too-many", "above-1"),
+        *("below-0", "not-a-number", "infinity", "null", "a-word", "no-result", "not-json"),
+        "empty",
     ],
 )
 def test_an_answer_that_is_not_one_score_per_text_is_refused_as_a_whole(
     monkeypatch: pytest.MonkeyPatch, said: tuple[int, bytes]
 ) -> None:
-    """Two texts and the one that vecbench adds need the ids 0, 1 and 2."""
+    """Two texts need the ids 0 and 1, and scores from 0 to 1."""
     with serve_reranker(answer=said) as server:
         use(monkeypatch, server)
         with pytest.raises(RelevanceError, match="is not one usable score per text"):

@@ -1,9 +1,8 @@
 """Cloudflare's hosted reranker for tests: real HTTP in front of a function, as its docs say."""
 
 import json
-import math
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,9 +14,6 @@ from vecbench import relevance
 
 ACCOUNT_ID = "0123456789abcdef" * 2
 TOKEN = "s3cret-token"
-RAW_LIMIT = 10.0
-
-Score = Callable[[str, str], float]
 
 
 @dataclass
@@ -35,9 +31,8 @@ class FakeReranker:
 
     @property
     def texts(self) -> list[str]:
-        """Every text of a caller, in order: all but the last of each request, which vecbench
-        adds itself."""
-        return [c["text"] for body in self.requests for c in body["contexts"][:-1]]
+        """Every text that it got, in order."""
+        return [c["text"] for body in self.requests for c in body["contexts"]]
 
 
 def shared_words(question: str, text: str) -> float:
@@ -46,22 +41,14 @@ def shared_words(question: str, text: str) -> float:
     return len(words & set(text.split())) / len(words)
 
 
-def raw_score(share: float) -> float:
-    """What the model gives before the sigmoid function."""
-    if share in (0.0, 1.0):
-        return RAW_LIMIT if share else -RAW_LIMIT
-    return math.log(share / (1 - share))
-
-
 @contextmanager
 def serve_reranker(
-    score: Score = shared_words,
     *,
     answer: tuple[int, bytes] | None = None,
     location: str | None = None,
     held: threading.Event | None = None,
 ) -> Iterator[FakeReranker]:
-    """Serve ``score`` for ``ACCOUNT_ID`` and ``TOKEN`` on a free local port.
+    """Rate by ``shared_words`` for ``ACCOUNT_ID`` and ``TOKEN`` on a free local port.
 
     ``answer`` replaces every answer, ``location`` makes it a redirect, and a request waits for
     ``held``, if given.
@@ -89,7 +76,7 @@ def serve_reranker(
                 self._error(401, 10000, f"Authentication error {key}")
             else:
                 rated = [
-                    {"id": i, "score": score(body["query"], context["text"])}
+                    {"id": i, "score": shared_words(body["query"], context["text"])}
                     for i, context in enumerate(body["contexts"])
                 ]
                 rated.sort(key=lambda item: -item["score"])

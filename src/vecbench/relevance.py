@@ -11,7 +11,6 @@ with the user's account there. Nothing here writes or logs them, and no message 
 import hashlib
 import json
 import logging
-import math
 import os
 import re
 import threading
@@ -20,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Protocol, Self
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, FiniteFloat, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from vecbench.web import WebError, one_line, post_json, sendable
 
@@ -34,10 +33,6 @@ KEPT_SCORES = 20_000
 """The scores of some hundred questions, in a few MB."""
 
 _ACCOUNT_ID = re.compile("[0-9a-f]{32}")
-_ANSWERS_NOTHING = "hi"
-"""A text that the model rates with every request, next to the real ones. Cloudflare's docs do not
-say if a score is raw or already between 0 and 1, and one raw score can lie between them by
-chance. The raw score of this text, an example of the model's makers, should be far below 0."""
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +111,7 @@ def _account_of_the_environment() -> CloudflareAccount | None:
 
 class _Score(BaseModel):
     id: int
-    score: FiniteFloat
+    score: float = Field(ge=0, le=1)
 
 
 class _Result(BaseModel):
@@ -135,20 +130,19 @@ class _Refusal(BaseModel):
     errors: list[_Error]
 
 
-def _sigmoid(raw: float) -> float:
-    # Two forms of the same function: exp of a large positive number is an error.
-    return 1 / (1 + math.exp(-raw)) if raw >= 0 else math.exp(raw) / (1 + math.exp(raw))
-
-
 class CloudflareReranker:
-    """BGE Reranker Base on Cloudflare Workers AI."""
+    """BGE Reranker Base on Cloudflare Workers AI.
+
+    The docs do not give the range of its scores. Real requests on 2027-01-02 gave scores from 0 to
+    1, so they are used as they are, and an answer with any other score is refused.
+    """
 
     def __init__(self, account: CloudflareAccount) -> None:
         self.model = BGE_RERANKER
         self._account = account
 
     def rate(self, question: str, texts: Sequence[str]) -> list[float]:
-        contexts = [{"text": text} for text in (*texts, _ANSWERS_NOTHING)]
+        contexts = [{"text": text} for text in texts]
         # Without top_k, the docs do not promise a score for every text.
         answer = self._post({"query": question, "contexts": contexts, "top_k": len(contexts)})
         try:
@@ -159,10 +153,7 @@ class CloudflareReranker:
             raise RelevanceError(
                 f"the answer of {self.model.host} is not one usable score per text"
             ) from None
-        scores = [item.score for item in items]
-        if any(not 0 <= score <= 1 for score in scores):
-            scores = [_sigmoid(score) for score in scores]
-        return scores[:-1]
+        return [item.score for item in items]
 
     def _post(self, body: dict[str, object]) -> bytes:
         account = self._account

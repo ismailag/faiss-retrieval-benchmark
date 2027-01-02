@@ -122,8 +122,8 @@ The **Relevance** part of the web app rates the chunks of one typed question. It
 
 - **Model.** BGE Reranker Base (`@cf/baai/bge-reranker-base`) on Cloudflare Workers AI, a cross-encoder: it reads the question and one chunk together and gives one score.
 - **Chunks.** Those that exact or approximate search returned for the question, each once. A chunk without text is not rated.
-- **Scale.** The number is the model's score on a scale from 0 to 1. The makers' raw score has no fixed range, and 1 / (1 + e^(−score)) brings it to this scale. Cloudflare's docs do not say if its scores are raw, so each request also rates the text "hi", the makers' example of a text that answers nothing, which should have a raw score far below 0. If any score of an answer lies outside 0 to 1, all of them are raw and get the formula; else they are used as they are.
-- **Checks.** An answer counts only with exactly one finite score for each text. Else the page shows no number at all.
+- **Scale.** The number is the score as Cloudflare gives it, from 0 to 1. Its docs do not give the range. A test with made-up texts on 2027-01-02 showed it: 0.96 for the text that answers the question, and less than 0.01 for the others. The makers' own raw score has no fixed range.
+- **Checks.** An answer counts only with exactly one score from 0 to 1 for each text. Else the page shows no number at all.
 - **Words.** The page calls a chunk relevant from 0.50 on, the middle of the scale: a choice, not a measured limit. Every sentence uses the numbers as shown, with two digits, and a tie is no loss.
 - **Apart from the search.** The rating is a request of its own, after the answer of the search. It changes no ranking, no recall and no time. Recall still compares with exact search, never with this number.
 
