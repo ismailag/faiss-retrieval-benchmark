@@ -47,7 +47,7 @@ export function byRelevance<T extends { id?: number }>(chunks: readonly T[], rel
 /** One line about the relevance of the chunks, and what it points at, if that needs attention. */
 export interface Insight {
   text: string;
-  /** The search lost the best chunk, or no chunk answers the question. */
+  /** The search lost a relevant chunk and returned none, or no chunk answers the question. */
   mark?: "lost" | "no-answer";
 }
 
@@ -78,7 +78,11 @@ export function insights(result: SearchResponse, relevance: Relevance): Insight[
   const lost = missed.filter((value) => value >= RELEVANT).length;
   if (bestMissed > bestReturned) {
     const instead = returned.length > 0 ? ` The best one that it returned has ${bestReturned.toFixed(2)}.` : "";
-    lines.push({ text: `${name} missed the most relevant chunk (${bestMissed.toFixed(2)}).${instead}`, mark: "lost" });
+    lines.push({
+      text: `${name} missed the most relevant chunk (${bestMissed.toFixed(2)}).${instead}`,
+      // Relevant chunks can lie close together, such as 0.99 and 0.98: no alarm for a gap between two.
+      mark: bestReturned < RELEVANT ? "lost" : undefined,
+    });
   } else if (lost > 0) {
     const which = lost === 1 ? `chunk (${bestMissed.toFixed(2)})` : `chunks (best ${bestMissed.toFixed(2)})`;
     lines.push({
@@ -90,11 +94,11 @@ export function insights(result: SearchResponse, relevance: Relevance): Insight[
     });
   }
 
-  const place = result.exact.ids.findIndex((id) => shown(relevance.get(id) ?? -1) === best) + 1;
+  const place = result.exact.ids.findIndex((id) => isRelevant(relevance.get(id))) + 1;
   if (place === 0) {
-    lines.push({ text: "Exact search does not return the most relevant chunk: others are nearer by cosine." });
+    lines.push({ text: "Exact search does not return a relevant chunk: others are nearer by cosine." });
   } else if (place > 1) {
-    lines.push({ text: `The most relevant chunk is only number ${place} by cosine.` });
+    lines.push({ text: `Cosine puts the first relevant chunk only at number ${place}.` });
   }
   return lines;
 }

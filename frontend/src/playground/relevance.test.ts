@@ -84,6 +84,15 @@ describe("insights", () => {
     expect(ivf[0]?.text).toContain("IVF missed the most relevant chunk");
   });
 
+  it("gives no alarm when a relevant chunk came back too", () => {
+    expect(says({ 7: 0.99, 5: 0.98, 9: 0.97, 11: 0.1 })).toEqual([
+      { text: "HNSW missed the most relevant chunk (0.99). The best one that it returned has 0.98." },
+    ]);
+    expect(says({ 7: 0.99, 5: 0.5, 9: 0.1, 11: 0.1 })[0]?.mark).toBeUndefined();
+    expect(says({ 7: 0.99, 5: 0.49, 9: 0.1, 11: 0.1 })[0]?.mark).toBe("lost");
+    expect(says({ 7: 0.99, 5: null, 9: null, 11: null })[0]?.mark).toBe("lost");
+  });
+
   it("counts what came instead as returned", () => {
     expect(says({ 7: 0.8, 5: 0.1, 9: 0.1, 11: 0.9 })[0]?.text).toBe(
       "HNSW missed 1 relevant chunk (0.80), but it returned one that is rated at least as high (0.90).",
@@ -133,30 +142,35 @@ describe("insights", () => {
     );
   });
 
-  it("adds where cosine puts the most relevant chunk", () => {
+  it("adds where cosine puts the first relevant chunk", () => {
     expect(says({ 7: 0.2, 5: 0.3, 9: 0.9 }, PERFECT)).toEqual([
-      { text: "The most relevant chunk is only number 3 by cosine." },
+      { text: "Cosine puts the first relevant chunk only at number 3." },
     ]);
-    const both = says({ 7: 0.2, 5: 0.9, 9: 0.1, 11: 0.1 });
+    const both = says({ 7: 0.2, 5: 0.9, 9: 0.95, 11: 0.1 });
     expect(both.map((insight) => insight.text)).toEqual([
       "No missed chunk is rated as relevant (best 0.20), so the loss likely costs little.",
-      "The most relevant chunk is only number 2 by cosine.",
+      "Cosine puts the first relevant chunk only at number 2.",
     ]);
   });
 
-  it("does not blame cosine when its first chunk has the same number", () => {
+  it("does not blame cosine when its first chunk is relevant too", () => {
     expect(says({ 7: 0.9951, 5: 0.9983, 9: 0.1 }, PERFECT)).toEqual([]);
+    expect(says({ 7: 0.97, 5: 0.98, 9: 0.99 }, PERFECT)).toEqual([]);
+    expect(says({ 7: 0.5, 5: 0.99, 9: 0.1 }, PERFECT)).toEqual([]);
   });
 
-  it("says when exact search does not return the most relevant chunk", () => {
+  it("says when exact search does not return a relevant chunk", () => {
     expect(says({ 7: 0.2, 5: 0.3, 9: 0.1, 11: 0.9 }).at(-1)?.text).toBe(
-      "Exact search does not return the most relevant chunk: others are nearer by cosine.",
+      "Exact search does not return a relevant chunk: others are nearer by cosine.",
     );
+    expect(says({ 7: 0.92, 5: 0.3, 9: 0.1, 11: 0.93 }).map((insight) => insight.text)).toEqual([
+      "HNSW missed 1 relevant chunk (0.92), but it returned one that is rated at least as high (0.93).",
+    ]);
   });
 
   it("leaves out chunks without text", () => {
     expect(says({ 7: null, 5: 0.9, 9: null, 11: 0.1 })).toEqual([
-      { text: "The most relevant chunk is only number 2 by cosine." },
+      { text: "Cosine puts the first relevant chunk only at number 2." },
     ]);
     expect(says({ 7: 0.9, 5: null, 9: null, 11: null })[0]?.text).toBe("HNSW missed the most relevant chunk (0.90).");
     expect(says({ 7: null, 5: null, 9: null, 11: null })).toEqual([]);
