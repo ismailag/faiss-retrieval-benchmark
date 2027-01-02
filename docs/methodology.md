@@ -116,6 +116,20 @@ Each result stores what it ran on (`dataset`: description, source, size, and for
 - **Best overall**: exact search if its median p50 is at most 10 ms, if no fast index reaches the target, or if the best fast index is not measurably faster. Else the best fast index. The 10 ms limit is a choice, not a measurement: making a question's vector with BGE-M3 on the same CPU takes about 45 ms, so a faster search would not change what a user notices.
 - **Limits**: a setting outside the sweep can be better. The queries are the dataset's own, for an import without a query set vectors held out from it, so for text they are passages, not questions. The recall is a mean over the queries: single queries fall below it, most of all queries with no close vector, such as a question the texts do not answer. With few queries, a recall close to the target can fall on either side of it.
 
+## Predicted relevance of chunks
+
+The **Relevance** part of the web app rates the chunks of one typed question. It is not a benchmark, and no published number uses it. The code is in [`relevance.py`](../src/vecbench/relevance.py).
+
+- **Model.** BGE Reranker Base (`@cf/baai/bge-reranker-base`) on Cloudflare Workers AI, a cross-encoder: it reads the question and one chunk together and gives one score.
+- **Chunks.** Those that exact or approximate search returned for the question, each once. A chunk without text is not rated.
+- **Scale.** The number is the score as Cloudflare gives it, from 0 to 1. Its docs do not give the range. A test with made-up texts on 2027-01-02 showed it: 0.96 for the text that answers the question, and less than 0.01 for the others. The makers' own raw score has no fixed range.
+- **Checks.** An answer counts only with exactly one score from 0 to 1 for each text. Else the page shows no number at all.
+- **Long chunks.** The model reads only the start. In the same test, the answer alone got 0.96, the answer with more than 1,200 other words after it 0.98, and with the same words before it 0.00. The makers' example cuts question and chunk together at 512 tokens.
+- **Words.** The page calls a chunk relevant from 0.50 on, the middle of the scale: a choice, not a measured limit. Every sentence uses the numbers as shown, with two digits, and a tie is no loss. Relevant chunks can lie close together: in a test with real requests, all ten chunks of one question got 0.96 to 0.99. So a small gap between two of them is no finding: the sentence about a lost chunk is a warning only when the approximate search returned no relevant one, and the page speaks of the order by cosine only when a chunk that is not relevant comes first.
+- **Apart from the search.** The rating is a request of its own, after the answer of the search. It changes no ranking, no recall and no time. Recall still compares with exact search, never with this number.
+
+Limits: one model's prediction is not a judgment by people, and how good it is on your texts, or in languages other than English and Chinese, was not measured here. "The most relevant chunk" is the best of the found ones, not of the whole dataset.
+
 ## Projection benchmark (the playground's map)
 
 `uv run vecbench projection bench --published` measures how much of each vector's neighborhood a 2-D or 3-D map of a stored dataset keeps. The map is only the playground's picture: every search runs on the vectors, in their full dimension, never on the map. The code is in [`projection.py`](../src/vecbench/projection.py), [`projection_quality.py`](../src/vecbench/projection_quality.py) and [`projection_bench.py`](../src/vecbench/projection_bench.py); the result is `results/projection-glove-3k.json`, and `vecbench projection report FILE` prints it as a table. The definitions below are also stored in the result file.

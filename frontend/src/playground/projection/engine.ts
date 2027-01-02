@@ -1,12 +1,14 @@
 import type { BufferAttribute } from "three";
 import type { SearchResponse } from "../../api";
 import { scene } from "../../theme";
+import type { Relevance } from "../relevance";
 import {
   type Mark,
   type SpacePoints,
   type Toggle,
   type Vec3,
   describePoint,
+  describeRelevance,
   dotOf,
   encode,
   isStale,
@@ -63,6 +65,8 @@ export interface DrawnSearch {
   /** Where the query lies on the map. */
   query: readonly number[];
   hidden: ReadonlySet<Toggle>;
+  /** Set while the colors show how relevant the results are, and not how good the map is. */
+  relevance?: Relevance;
 }
 
 /** How strongly a search is drawn: less behind an inspected dot, and while it is not up to date. */
@@ -198,7 +202,7 @@ export class ProjectionEngine extends Stage<View> {
     // The scores color the dots here, so the cells of an IVF search are in the side-by-side views.
     const encoding =
       this.points && this.search && result
-        ? encode("approx", this.points, { ...result, ivf: null }, this.search.hidden)
+        ? encode("approx", this.points, { ...result, ivf: null }, this.search.hidden, this.search.relevance)
         : null;
     for (const view of this.views) {
       view.results.set(encoding, now, this.reduced);
@@ -377,9 +381,11 @@ export class ProjectionEngine extends Stage<View> {
         hovered = mark.id;
         key = `mark:${mark.key}`;
         at = mark.position;
+        lines = describePoint("approx", this.points, this.search?.result, mark.id);
+        const relevance = this.search?.relevance;
+        if (relevance) lines.push(describeRelevance(relevance, mark.id));
         // The first line of both names the same vector.
-        const quality = row >= 0 ? this.options.describe(row).slice(1) : [];
-        lines = [...describePoint("approx", this.points, this.search?.result, mark.id), ...quality];
+        else if (row >= 0) lines.push(...this.options.describe(row).slice(1));
       } else if (row >= 0) {
         key = `dot:${row}`;
         at = vec3(this.points.points[row]);

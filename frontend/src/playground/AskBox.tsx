@@ -7,16 +7,22 @@ import { KeyForm } from "../workspace/KeyForm";
 /** What happens with the question: nothing yet, its search runs, or its answer is on screen. */
 export type AskState = "idle" | "searching" | "answered";
 
-/** What happens with the question, and where it goes: it can leave this computer. */
-function status(state: AskState, { name, host }: QuestionModel): string {
+/** What happens with the question, and where it goes: it can leave this computer, for two reasons. */
+function status(state: AskState, { name, host }: QuestionModel, rater: string | undefined): string {
   if (state === "searching") {
     return host === null
       ? "Searching… The first question takes longer: the server loads the model."
       : `Searching… Your question went to ${host} first.`;
   }
-  return host === null
-    ? "Nothing leaves this computer."
-    : `Your question goes to ${host}, where ${name} turns it into a vector: with each search, again when you change a setting, and when the map is ready. The search itself runs on this computer.`;
+  const leaves: string[] = [];
+  if (host !== null) {
+    leaves.push(
+      `Your question goes to ${host}, where ${name} turns it into a vector: with each search, again when you change a setting, and when the map is ready.`,
+    );
+  }
+  if (rater !== undefined) leaves.push(`Your question and the found chunks go to ${rater}, which rates them.`);
+  if (leaves.length === 0) return "Nothing leaves this computer.";
+  return [...leaves, "The search itself runs on this computer."].join(" ");
 }
 
 /** Why a dataset takes no questions. */
@@ -33,12 +39,15 @@ function blocked({ name, has_text }: StoredDataset): string {
 export function AskBox({
   dataset,
   state,
+  rater,
   error,
   onAsk,
   onChangeModel,
 }: {
   dataset: StoredDataset;
   state: AskState;
+  /** Where the question and the found chunks go to be rated, if anywhere. */
+  rater?: string;
   /** Why the last question got no answer. */
   error?: string;
   onAsk: (question: string) => void;
@@ -47,7 +56,7 @@ export function AskBox({
   const [draft, setDraft] = useState("");
   const question = draft.trim();
   const model = dataset.question_model;
-  const says = model ? status(state, model) : blocked(dataset);
+  const says = model ? status(state, model, rater) : blocked(dataset);
   return (
     <div className="ask">
       <form

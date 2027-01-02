@@ -1,4 +1,5 @@
 """HTTP routes that change the data folder: look at a source, import, measure, check, remove.
+Also the routes that take the user's keys.
 
 They start programs, open connections to the hosts a request names, and write files, while the API
 has no login. So they work only when the server listens on this computer, and only for the page
@@ -6,8 +7,8 @@ that the server itself serves: another website that the user visits must not rea
 
 An API key comes with a request and goes to the source or to the job's process. It is never
 written, logged or sent back. The keys of the user's own question model and of the database behind
-a copy also stay in the memory of the server, because every later question and live search needs
-them.
+a copy, and the account for the relevance of chunks, also stay in the memory of the server, because
+every later question and live search needs them.
 """
 
 from datetime import datetime
@@ -17,6 +18,7 @@ from typing import Annotated, Any, Literal, Self
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, model_validator
 
+from vecbench import relevance
 from vecbench.advice import advice_path
 from vecbench.databases import (
     check_qdrant_url,
@@ -55,8 +57,9 @@ def only_own_page(request: Request) -> None:
     if not request.app.state.local:
         raise HTTPException(
             403,
-            "connecting, importing, measuring, removing and questions to your own model work "
-            "only when the server listens on this computer (`vecbench serve` without --host)",
+            "connecting, importing, measuring, removing, questions to your own model and "
+            "relevance work only when the server listens on this computer (`vecbench serve` "
+            "without --host)",
         )
     origin = request.headers.get("origin")
     own = f"{request.url.scheme}://{request.headers.get('host')}"
@@ -520,6 +523,48 @@ def give_source_key(
     if url is None:
         raise HTTPException(404, f"{name!r} is no copy of a database that takes a key")
     source_keys[url] = given.api_key.get_secret_value()
+
+
+class RelevanceStatusResponse(BaseModel):
+    """The model that can rate chunks against a question."""
+
+    provider: str
+    model: str
+    host: str = Field(description="Where the question and the texts of the chunks go.")
+    ready: bool = Field(
+        description="An account at the provider is known: a typed one, or the one in the server's "
+        "environment. The first request shows whether it works."
+    )
+
+
+@router.get("/api/relevance")
+def relevance_status(request: Request) -> RelevanceStatusResponse:
+    """Sends nothing to the provider."""
+    model = relevance.BGE_RERANKER
+    return RelevanceStatusResponse(
+        provider=model.provider,
+        model=model.name,
+        host=model.host,
+        ready=relevance.open_reranker(request.app.state.reranker_account) is not None,
+    )
+
+
+class GivenAccount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    account_id: SecretStr = Field(max_length=1_024)
+    api_token: SecretStr = Field(max_length=1_024)
+
+
+@router.put("/api/relevance/account", status_code=204)
+def give_relevance_account(given: GivenAccount, request: Request) -> None:
+    """Keep the user's account at the provider until the server stops. Sends nothing to it."""
+    try:
+        request.app.state.reranker_account = relevance.CloudflareAccount.pasted(
+            given.account_id.get_secret_value(), given.api_token.get_secret_value()
+        )
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
 
 
 @router.delete(

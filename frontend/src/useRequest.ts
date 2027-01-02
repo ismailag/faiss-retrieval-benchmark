@@ -5,6 +5,8 @@ export interface RequestState<T> {
   /** The key of the request that produced `data`. */
   dataKey: string | undefined;
   error: string | undefined;
+  /** The key of the request that failed with `error`. */
+  errorKey?: string;
   loading: boolean;
 }
 
@@ -53,7 +55,7 @@ export function useRequest<T>(
     setState((previous) => ({ ...previous, loading: true }));
     return startRequest(run, delayMs, {
       onData: (data) => setState({ data, dataKey: key, error: undefined, loading: false }),
-      onError: (message) => setState((previous) => ({ ...previous, error: message, loading: false })),
+      onError: (message) => setState((previous) => ({ ...previous, error: message, errorKey: key, loading: false })),
     });
     // `key` encodes every input of `run`, so `run` itself is not a dependency.
   }, [key, delayMs]);

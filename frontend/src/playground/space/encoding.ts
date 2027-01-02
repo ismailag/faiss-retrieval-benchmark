@@ -1,5 +1,6 @@
 import type { SearchResponse } from "../../api";
-import { scene } from "../../theme";
+import { auroraColor, scene } from "../../theme";
+import type { Relevance } from "../relevance";
 
 /**
  * The one map from a search result to what the vector space draws: which ids get a mark, in
@@ -98,11 +99,18 @@ export function ordinal(n: number): string {
   return `${n}${suffix}`;
 }
 
+/** The color of a result by its relevance; gray without a number. */
+function relevanceColor(relevance: number | null | undefined): string {
+  return typeof relevance === "number" ? auroraColor(relevance) : scene.unscored;
+}
+
+/** With `relevance`, the color of a result says how relevant it is; its shape still says its class. */
 export function encode(
   mode: Mode,
   points: SpacePoints,
   result: SearchResponse,
   hidden: ReadonlySet<Toggle>,
+  relevance?: Relevance,
 ): Encoding {
   const marks: Mark[] = [];
   // A stored dataset is searched whole and drawn in part, so the API says where each result lies.
@@ -110,14 +118,14 @@ export function encode(
   const at = (id: number) => vec3(places ? places.get(id) : points.points[id]);
   const shown = (category: Category) => !hidden.has(TOGGLE[category]);
   const categoryOf = new Map<number, Category>();
-  const add = (id: number, category: Category, position: Vec3) => {
+  const add = (id: number, category: Category, position: Vec3, color = STYLE[category].color) => {
     if (!shown(category)) return;
-    marks.push({ key: `${category}:${id}`, id, category, position, ...STYLE[category] });
+    marks.push({ key: `${category}:${id}`, id, category, position, color, shape: STYLE[category].shape });
   };
   const addPoints = (ids: number[], category: Category) => {
     for (const id of ids) {
       categoryOf.set(id, category);
-      add(id, category, at(id));
+      add(id, category, at(id), relevance && relevanceColor(relevance.get(id)));
     }
   };
 
@@ -208,6 +216,12 @@ export function describePoint(
   const q = vec3(result.query);
   const distance = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
   return [...lines, `distance ${distance.toFixed(4)} (computed in the browser)`, `not in the top-${result.k}`];
+}
+
+/** Hover text for the color of a result that `encode` drew with `relevance`. */
+export function describeRelevance(relevance: Relevance, id: number): string {
+  const value = relevance.get(id);
+  return typeof value === "number" ? `predicted relevance ${value.toFixed(2)}` : "relevance not known";
 }
 
 export function describeCell(result: SearchResponse, cell: number): string[] {

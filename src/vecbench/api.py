@@ -6,7 +6,8 @@ seed. A search on a stored dataset in the data folder (``vecbench data import``)
 that ``vecbench.retrieval`` keeps in memory; they do not change after they are built, so
 concurrent requests can share them. The routes in this module only read. Those that change the
 data folder are in ``vecbench.data_api``, with their own rules on who may use them. The live
-search follows these rules too, because it asks the user's own database.
+search and the relevance of chunks follow these rules too, because they ask the user's own
+database and a provider that the user pays.
 There is no authentication: this is a local, single-user tool, served on 127.0.0.1 by default.
 
 Model names: a whole response body ends in ``Response``, an object inside a body (a list
@@ -28,9 +29,9 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
-from vecbench import data_api, live, playground
+from vecbench import data_api, live, playground, relevance
 from vecbench.advice import DEFAULT_TARGET_RECALL, Advice, advice_path, advise
 from vecbench.embed import EmbeddingError
 from vecbench.jobs import JobRunner
@@ -71,6 +72,7 @@ from vecbench.store import (
     SourceHnsw,
     StoredDatasetError,
     read_manifest,
+    read_passages,
     source_vector_count,
 )
 
@@ -316,6 +318,29 @@ class LiveSearchRequest(StoredStart):
     )
 
 
+MAX_RATED_ROWS = 2 * int(STORED_LIMITS.k.max)
+"""Both lists of the largest search, with no chunk in common."""
+
+
+class RelevanceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(max_length=MAX_QUESTION_CHARS, description="The user's question.")
+    rows: list[Annotated[int, Field(ge=0)]] = Field(
+        min_length=1,
+        max_length=MAX_RATED_ROWS,
+        description="The chunks to rate: the ids of both result lists of a search. One that comes "
+        "twice counts once.",
+    )
+
+    @field_validator("question")
+    @classmethod
+    def _has_words(cls, question: str) -> str:
+        if not question.strip():
+            raise ValueError("question must not be blank")
+        return question.strip()
+
+
 class NeighborsOut(BaseModel):
     ids: list[int] = Field(
         description="Point indexes for synthetic data; dataset rows for a stored dataset."
@@ -446,6 +471,22 @@ class LiveSearchResponse(BaseModel):
     n_indexed: int | None = Field(
         description="How many of them are in the source's HNSW index, by its own count. 0: it has "
         "none and compares every vector."
+    )
+
+
+class RatedChunkOut(BaseModel):
+    row: int
+    relevance: float | None = Field(
+        description="How relevant the text is to the question, from 0 to 1, as the model predicts "
+        "it: not the truth. Null for a chunk without text, which is not sent."
+    )
+
+
+class RelevanceResponse(BaseModel):
+    chunks: list[RatedChunkOut]
+    n_sent: int = Field(
+        description="Texts that were sent to the provider for this answer. The others were rated "
+        "for the same question before, or are equal to one of these."
     )
 
 
@@ -968,6 +1009,60 @@ def live_search(
     )
 
 
+@router.post(
+    "/api/playground/stored/{name}/relevance",
+    dependencies=[Depends(data_api.only_own_page)],
+    responses={
+        **STORED_ERRORS,
+        403: {
+            "model": ErrorResponse,
+            "description": "The server listens on a network, or another website sent the request.",
+        },
+        409: {"model": ErrorResponse, "description": "No account at the provider is known."},
+        502: {
+            "model": ErrorResponse,
+            "description": "The provider gives no usable answer, and why.",
+        },
+    },
+)
+def stored_relevance(
+    name: DatasetName, request: RelevanceRequest, data_dir: DataDir, http: Request
+) -> RelevanceResponse:
+    """Ask a hosted model how relevant some chunks are to a question.
+
+    Sends the question and the texts that were not rated for it yet to the provider. Apart from
+    the search, so that no search waits for the provider or fails with it.
+    """
+    reranker = relevance.open_reranker(http.app.state.reranker_account)
+    if reranker is None:
+        raise HTTPException(
+            409,
+            "no Cloudflare account is known: give your account ID and API token, or set "
+            f"{relevance.ACCOUNT_VARIABLE} and {relevance.TOKEN_VARIABLE} for the server",
+        )
+    cache: relevance.RelevanceCache = http.app.state.relevance_cache
+    rows = list(dict.fromkeys(request.rows))
+    try:
+        n_rows = source_vector_count(read_manifest(data_dir, name))
+        if max(rows) >= n_rows:
+            raise ValueError(f"{name!r} has no row {max(rows)}: its rows are 0 to {n_rows - 1}")
+        passages = read_passages(data_dir, name, rows)
+        if passages is None:
+            raise ValueError(f"dataset {name!r} holds no text to rate")
+        rated = cache.rate(reranker, request.question, [p.text for p in passages])
+    except relevance.RelevanceError as error:
+        raise HTTPException(502, str(error)) from error
+    except (FileNotFoundError, ValueError) as error:
+        raise _stored_error(error) from error
+    return RelevanceResponse(
+        chunks=[
+            RatedChunkOut(row=row, relevance=score)
+            for row, score in zip(rows, rated.scores, strict=True)
+        ],
+        n_sent=rated.n_sent,
+    )
+
+
 @router.get(
     "/api/playground/stored/{name}/advice",
     responses={
@@ -1140,6 +1235,9 @@ def create_app(
     app.state.model_keys = {}
     # The keys of the databases that copies came from, by the address of the server: the same.
     app.state.source_keys = {}
+    # The account that the user typed for the relevance of chunks, and its answers: the same.
+    app.state.reranker_account = None
+    app.state.relevance_cache = relevance.RelevanceCache()
     app.include_router(router)
     app.include_router(data_api.router)
     if web_dir is not None and (web_dir / "index.html").is_file():

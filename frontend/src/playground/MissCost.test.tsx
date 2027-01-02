@@ -1,8 +1,18 @@
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { SearchResponse } from "../api";
 import { textOf } from "./fixtures";
-import { MissCost, MissCostSkeleton, TextsPlaceholder, missSentence, weakMatch, toReveal } from "./MissCost";
+import {
+  type ListRelevance,
+  MissCost,
+  MissCostSkeleton,
+  SortBy,
+  TextsPlaceholder,
+  missSentence,
+  toReveal,
+  weakMatch,
+} from "./MissCost";
 
 const timing = { median: 1, min: 1, max: 1 };
 
@@ -163,6 +173,109 @@ describe("MissCost", () => {
   it("says that the empty slots of IVF brought no text", () => {
     const empty = { ...RESULT, approx_index: "ivf" as const, approx: { ids: [5], scores: [0.91] }, incorrect_ids: [], empty_slots: 2 };
     expect(text(panel(empty))).toContain("2 result slots stayed empty");
+  });
+});
+
+describe("MissCost with the predicted relevance", () => {
+  const RATED: ListRelevance = {
+    ratings: { relevance: new Map([[5, 0.12], [7, 0.97], [9, null], [11, 0.413]]), complete: true },
+    order: "cosine",
+    onOrder: () => {},
+    onRetry: () => {},
+    onAccount: () => {},
+  };
+  /** Only chunk 5 has its number yet. */
+  const PARTLY = { relevance: new Map([[5, 0.12]]), complete: false };
+  const rated = (more: Partial<ListRelevance> = {}, props: { warning?: string; result?: SearchResponse } = {}) =>
+    renderToStaticMarkup(<MissCost result={RESULT} loading={false} relevance={{ ...RATED, ...more }} {...props} />);
+  const rows = (html: string) => (html.match(/<li.*?<\/li>/gs) ?? []).map((row) => text(row).trim());
+
+  it("shows both numbers of every chunk, and a dash for one without text", () => {
+    expect(rows(rated())).toEqual([
+      expect.stringMatching(/^01 found about rivers id 5 relevance 0\.12 cosine 0\.91/),
+      expect.stringMatching(/^02 about .* id 7 relevance 0\.97 cosine 0\.82 missed/),
+      expect.stringMatching(/^03 found no text in the source relevance – cosine 0\.73/),
+      expect.stringMatching(/^03 about trees id 11 relevance 0\.41 cosine 0\.64 approx-only/),
+    ]);
+  });
+
+  it("shows nothing of it while it is off", () => {
+    expect(panel(RESULT)).not.toMatch(/relevan/i);
+  });
+
+  it("marks a relevant chunk that the index missed, in words too, and no other", () => {
+    const marked = (html: string) => (html.match(/<li[^>]* data-lost[^>]*>.*?<\/li>/gs) ?? []).map(text);
+    expect(marked(rated())).toEqual([expect.stringMatching(/id 7 .* missed, relevant/)]);
+    expect(text(rated()).match(/, relevant/g)).toHaveLength(1);
+    // Relevant but found, and missed but not relevant: neither is a loss.
+    const other = { relevance: new Map([[5, 0.97], [7, 0.12], [9, null], [11, 0.99]]), complete: true };
+    expect(marked(rated({ ratings: other }))).toEqual([]);
+    expect(text(rated({ ratings: other }))).not.toContain(", relevant");
+  });
+
+  it("sorts by relevance: one list of both searches, with the place of each chunk in it", () => {
+    const html = rated({ order: "relevance" });
+    expect(rows(html)).toEqual([
+      expect.stringMatching(/^01 about .* id 7 .* missed, relevant/),
+      expect.stringMatching(/^02 about trees id 11 .* approx-only/),
+      expect.stringMatching(/^03 found about rivers id 5 relevance 0\.12/),
+      expect.stringMatching(/^04 found no text in the source relevance –/),
+    ]);
+    expect(text(html)).toContain("Chunks of both searches, the most relevant first");
+    expect(text(html)).not.toMatch(/Nearest by exact search|instead/);
+  });
+
+  it("needs no name for the one list when both searches agree", () => {
+    const html = rated({ order: "relevance" }, { result: PERFECT });
+    expect(rows(html)).toHaveLength(3);
+    expect(text(html)).not.toContain("both searches");
+  });
+
+  it("still says that slots of IVF stayed empty", () => {
+    const empty = { ...RESULT, approx_index: "ivf" as const, approx: { ids: [5], scores: [0.91] }, incorrect_ids: [], empty_slots: 2 };
+    expect(text(rated({ order: "relevance" }, { result: empty }))).toContain("2 result slots stayed empty");
+  });
+
+  it("says what the relevance means for the loss, in the place of the hint by similarity", () => {
+    const html = rated({}, { warning: "No text is close." });
+    expect(text(html)).toContain("HNSW missed 1 of the 3 nearest chunks. The best of them has rank 2.");
+    expect(html).toContain(
+      '<p data-mark="lost">HNSW missed the most relevant chunk (0.97). The best one that it returned has 0.41.</p>',
+    );
+    expect(html).not.toContain("No text is close.");
+  });
+
+  it("waits for new chunks: the known numbers stay, and nothing is said about the loss yet", () => {
+    const html = rated({ ratings: PARTLY }, { warning: "No text is close." });
+    expect(text(html)).toContain("Rating the relevance of the chunks…");
+    expect(rows(html)[0]).toContain("relevance 0.12");
+    expect(html.match(/class="skeleton-line"/g)).toHaveLength(3);
+    expect(text(html)).not.toMatch(/most relevant chunk|rated as relevant/);
+    expect(html).toContain("No text is close.");
+  });
+
+  it("says why there is no answer, and offers what the user can do", () => {
+    const html = rated({ ratings: { ...PARTLY, error: "no capacity now" } }, { warning: "No text is close." });
+    expect(text(html)).toContain("No relevance: no capacity now");
+    expect(html).toMatch(/<button[^>]*>Try again<\/button>.*<button[^>]*>Check the account<\/button>/);
+    expect(text(html)).not.toContain("Rating the relevance");
+    expect(html).not.toContain("skeleton-line");
+    expect(rows(html)[1]).toContain("relevance – cosine 0.82");
+    expect(html).toContain("No text is close.");
+  });
+
+  it("names both numbers over their columns, and sorts by the one that is clicked", () => {
+    const chosen: string[] = [];
+    const sort = (order: "cosine" | "relevance") => SortBy({ order, onOrder: (by) => chosen.push(by) });
+    const names = (order: "cosine" | "relevance") =>
+      [...renderToStaticMarkup(sort(order)).matchAll(/aria-pressed="(\w+)">(.*?)<\/button>/g)].map(
+        ([, pressed, name = ""]) => [text(name).trim(), pressed],
+      );
+    expect(names("cosine")).toEqual([["Relevance", "false"], ["↓ Cosine", "true"]]);
+    expect(names("relevance")).toEqual([["↓ Relevance", "true"], ["Cosine", "false"]]);
+    const buttons = sort("cosine").props.children as ReactElement<{ onClick: () => void }>[];
+    for (const button of buttons) button.props.onClick();
+    expect(chosen).toEqual(["relevance", "cosine"]);
   });
 });
 

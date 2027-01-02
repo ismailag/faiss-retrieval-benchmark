@@ -10,17 +10,13 @@ and every question are sent there. Its API key comes from the caller or the envi
 never written, and no message shows it.
 """
 
-import http.client
-import json
 import logging
 import os
-import urllib.error
-import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import IO, Literal
+from typing import Literal
 from urllib.parse import urlsplit
 
 import numpy as np
@@ -40,6 +36,7 @@ from vecbench.retrieval import open_dataset
 from vecbench.search import normalize_rows
 from vecbench.sources import Progress
 from vecbench.store import Manifest, read_manifest, read_passages
+from vecbench.web import WebError, post_json, sendable
 
 QUESTION_MODELS_FOLDER = ".question-models"
 """Folder of the checked models inside the data folder. Dataset names cannot start with a dot, so
@@ -50,7 +47,6 @@ REQUEST_TIMEOUT_S = 60.0
 """How long the model may stay silent. A local server first loads its model."""
 MAX_ANSWER_BYTES = 32 * 1024 * 1024
 """More than the vectors of ``CHECKED_TEXTS`` texts need as JSON (about 2 MB at 4,096-d)."""
-_REASON_CHARS = 200
 
 CHECKED_TEXTS = 20
 _CHECK_SEED = 0
@@ -150,21 +146,6 @@ def model_url(url: str) -> str:
     return url.rstrip("/").removesuffix("/embeddings").rstrip("/")
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """A redirect would send the key and the texts to a host that the user did not name."""
-
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: IO[bytes],
-        code: int,
-        msg: str,
-        headers: http.client.HTTPMessage,
-        newurl: str,
-    ) -> None:
-        return None
-
-
 class _AnswerItem(BaseModel):
     index: int
     embedding: list[float]
@@ -183,10 +164,8 @@ class WebEmbedder:
         self._host = urlsplit(url).netloc
         self._name = name
         self._key = (api_key or os.environ.get(KEY_VARIABLE) or "").strip()
-        if not (self._key.isascii() and self._key.isprintable()):
-            # http.client would refuse it too, with the key in its message.
+        if not sendable(self._key):
             raise EmbeddingError("the API key of the model has characters that no key can have")
-        self._opener = urllib.request.build_opener(_NoRedirect)
 
     def embed(self, texts: Sequence[str]) -> Embedded:
         """One vector per text, in order, from one request.
@@ -207,47 +186,26 @@ class WebEmbedder:
         return Embedded(vectors=vectors, truncated=0)
 
     def _post(self, body: dict[str, object]) -> bytes:
-        headers = {"Content-Type": "application/json"}
-        if self._key:
-            headers["Authorization"] = f"Bearer {self._key}"
-        request = urllib.request.Request(
-            self._url, data=json.dumps(body).encode(), headers=headers, method="POST"
-        )
         try:
-            with self._opener.open(request, timeout=REQUEST_TIMEOUT_S) as response:
-                answer: bytes = response.read(MAX_ANSWER_BYTES + 1)
-        except urllib.error.HTTPError as error:
-            with error:
-                raise EmbeddingError(self._refusal(error)) from None
-        except (OSError, http.client.HTTPException) as error:
-            reason = error.reason if isinstance(error, urllib.error.URLError) else error
-            if isinstance(reason, TimeoutError):
-                raise EmbeddingError(
-                    f"{self._host} did not answer within {REQUEST_TIMEOUT_S:g} s"
-                ) from None
-            raise EmbeddingError(f"cannot reach {self._host}: {self._shown(reason)}") from None
-        if len(answer) > MAX_ANSWER_BYTES:
-            raise EmbeddingError(f"the answer of {self._host} is too large for {self._name}")
-        return answer
+            return post_json(
+                self._url,
+                body,
+                key=self._key,
+                timeout_s=REQUEST_TIMEOUT_S,
+                max_bytes=MAX_ANSWER_BYTES,
+            )
+        except WebError as error:
+            raise EmbeddingError(self._why(error)) from None
 
-    def _refusal(self, error: urllib.error.HTTPError) -> str:
-        if error.code in (401, 403):
+    def _why(self, error: WebError) -> str:
+        if error.status in (401, 403):
             return (
-                f"{self._host} refused the request ({error.code}): it needs an API key that may "
+                f"{self._host} refused the request ({error.status}): it needs an API key that may "
                 f"use {self._name} ({KEY_VARIABLE})"
             )
-        if 300 <= error.code < 400:
-            return f"{self._host} sends the request to another address: give that address"
-        try:
-            said = error.read(MAX_ANSWER_BYTES).decode("utf-8", "replace")
-        except (OSError, http.client.HTTPException):
-            said = ""
-        return f"{self._host} answered with error {error.code}: {self._shown(said or error.reason)}"
-
-    def _shown(self, reason: object) -> str:
-        text = " ".join(str(reason).split())
-        # The key first: cut text could still hold a part of it.
-        return (text.replace(self._key, "***") if self._key else text)[:_REASON_CHARS]
+        if error.status is not None and 300 <= error.status < 400:
+            return f"{error}: give that address"
+        return str(error)
 
 
 def open_model(

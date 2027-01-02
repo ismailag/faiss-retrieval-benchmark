@@ -99,10 +99,10 @@ export default function ProjectionSpace({
   useEffect(() => engine.current?.setPoints(points), [points]);
   useEffect(() => engine.current?.setScores(scores), [points, scores]);
   useEffect(() => engine.current?.setSelection(selection), [points, selection]);
-  const { result, pending, query, hidden } = search;
+  const { result, pending, query, hidden, relevance } = search;
   useEffect(
-    () => engine.current?.setSearch({ result, pending, query, hidden }),
-    [result, pending, query, hidden],
+    () => engine.current?.setSearch({ result, pending, query, hidden, relevance }),
+    [result, pending, query, hidden, relevance],
   );
   useEffect(() => engine.current?.setHighlight(highlight), [highlight]);
 
@@ -134,7 +134,7 @@ export default function ProjectionSpace({
           tabIndex={0}
           role="application"
           aria-roledescription={`${dim}-D scatter plot`}
-          aria-label={`Map colored by neighborhood recall. ${dim === 3 ? "Drag to rotate" : "Drag to pan"}, scroll to zoom, click a dot to inspect it. F focuses on it or on the query, Escape clears it, R resets the view.`}
+          aria-label={`Map colored by ${relevance ? "the relevance of the results" : "neighborhood recall"}. ${dim === 3 ? "Drag to rotate" : "Drag to pan"}, scroll to zoom, click a dot to inspect it. F focuses on it or on the query, Escape clears it, R resets the view.`}
         >
           {/* The map's axes have no units, so their labels stay hidden (space.css). */}
           <div

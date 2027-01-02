@@ -22,6 +22,23 @@ describe("answers without a body", () => {
   });
 });
 
+describe("relevance", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends the account, the question and the chunks in the body, never in the address", async () => {
+    const fetched = vi.fn(async (_path: string, _init?: RequestInit) => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetched);
+
+    await api.giveRelevanceAccount("my-account", "my-token");
+    await api.storedRelevance("my docs", { question: "my question", rows: [3, 1] }, new AbortController().signal);
+
+    expect(fetched.mock.calls.map(([path, init]) => [init?.method, path, JSON.parse(String(init?.body))])).toEqual([
+      ["PUT", "/api/relevance/account", { account_id: "my-account", api_token: "my-token" }],
+      ["POST", "/api/playground/stored/my%20docs/relevance", { question: "my question", rows: [3, 1] }],
+    ]);
+  });
+});
+
 describe("advice", () => {
   afterEach(() => vi.unstubAllGlobals());
   const advice = () => api.storedAdvice("docs", 0.95, new AbortController().signal);

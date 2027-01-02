@@ -26,8 +26,10 @@ import { Skeleton } from "../waiting";
 import { Frame, StageHead, ViewSwitch } from "./Frame";
 import { LiveTest } from "./LiveTest";
 import { ModelSetup } from "./ModelSetup";
+import { RelevancePart } from "./RelevancePart";
 import { SearchSettings } from "./SearchSettings";
 import type { Jobs } from "./jobs";
+import { relevanceOnMap, useRelevance } from "./useRelevance";
 
 // three.js loads with the vector space, the first time a page draws it.
 const VectorSpace = lazy(() => import("../playground/space/VectorSpace"));
@@ -162,6 +164,9 @@ export function Workspace({
   const drawn = map && search.dataKey?.startsWith(`${mapKey}|`) ? search.data?.response : undefined;
   const onMap = drawn?.approx_index === params.approx ? drawn : undefined;
   const query = queryPoint(from, drawn?.query, map?.points ?? []);
+  // Apart from the search: it never waits for the relevance, and never changes with it.
+  const relevance = useRelevance(dataset, asked, result);
+  const rated = relevance && relevanceOnMap(relevance);
 
   const pick = useCallback(
     (spot: number[]) => {
@@ -205,6 +210,7 @@ export function Workspace({
       onToggle={toggle}
       onMap
       scale={scale}
+      shapesOnly={scale !== undefined && rated !== undefined}
     />
   );
   const compare = map ? (
@@ -274,7 +280,7 @@ export function Workspace({
           settings={projection}
           onSettings={setProjection}
           camera={projectionCamera}
-          search={{ result: onMap, pending, query, hidden }}
+          search={{ result: onMap, pending, query, hidden, relevance: rated }}
           highlight={listed}
           onHover={setMarked}
           onSearch={pick}
@@ -314,6 +320,15 @@ export function Workspace({
           result={result}
           loading={searching && answer?.wanted !== wanted}
           warning={weakMatch(result, model)}
+          relevance={
+            relevance?.ratings && {
+              ratings: relevance.ratings,
+              order: relevance.order,
+              onOrder: relevance.setOrder,
+              onRetry: relevance.retry,
+              onAccount: () => relevance.setOpen(true),
+            }
+          }
           active={marked}
           onPoint={setListed}
         />
@@ -330,6 +345,7 @@ export function Workspace({
         <AskBox
           dataset={dataset}
           state={askState(asked !== null, answer !== undefined, searching)}
+          rater={relevance?.on ? relevance.status?.host : undefined}
           error={asked === null ? undefined : searchError}
           onAsk={ask}
           onChangeModel={() => setChanging(true)}
@@ -352,6 +368,7 @@ export function Workspace({
         <>
           <SearchSettings dataset={dataset} params={params} config={config} searching={searching} onChange={setParams} />
           <AdviceCard dataset={dataset} params={params} config={config} jobs={jobs} onUse={setParams} />
+          {relevance && <RelevancePart relevance={relevance} onShowMap={() => setWantedView("projection")} />}
         </>
       }
       results={

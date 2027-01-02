@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { scene } from "../../theme";
 import { textOf } from "../fixtures";
 import { Legend, coordinates, gestures, inspecting, type MapInfo, mapNote, mapStats } from "./Legend";
 
@@ -118,12 +119,20 @@ describe("how to use the projection", () => {
 });
 
 describe("the legend", () => {
-  const legend = (scale?: ReactNode) =>
-    textOf(
-      renderToStaticMarkup(
-        <Legend dim={3} result={undefined} approx="ivf" hidden={new Set()} onToggle={() => {}} onMap scale={scale} />,
-      ),
+  const html = (scale?: ReactNode, shapesOnly?: boolean) =>
+    renderToStaticMarkup(
+      <Legend
+        dim={3}
+        result={undefined}
+        approx="ivf"
+        hidden={new Set()}
+        onToggle={() => {}}
+        onMap
+        scale={scale}
+        shapesOnly={shapesOnly}
+      />,
     );
+  const legend = (scale?: ReactNode) => textOf(html(scale));
 
   it("names the marks of the comparison, with the cells of an IVF search", () => {
     for (const word of ["Query", "Vector", "In a scanned cell", "Found", "Missed", "Approximate only", "Cell center"]) {
@@ -137,5 +146,16 @@ describe("the legend", () => {
       expect(shown).not.toMatch(/Vector|cell/i);
     }
     expect(legend("COLORS")).toContain("COLORS");
+  });
+
+  it("shows only the shapes of the results while their colors say something else", () => {
+    const classes = [scene.correct, scene.missed, scene.approxOnly];
+    for (const color of classes) {
+      expect(html("COLORS")).toContain(color);
+      expect(html("COLORS", true)).not.toContain(color);
+    }
+    // The same row, so the map under it keeps its place.
+    const gray = (shown: string) => classes.reduce((row, color) => row.replaceAll(color, scene.ink2), shown);
+    expect(html("COLORS", true)).toBe(gray(html("COLORS")));
   });
 });

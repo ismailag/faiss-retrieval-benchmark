@@ -31,6 +31,21 @@ export function ScaleKey({ k, open, onOpen }: { k: number; open: boolean; onOpen
   );
 }
 
+/** The same scale while the marks show the relevance of the results. */
+export function RelevanceKey() {
+  return (
+    <span
+      className="legend-item scale-key"
+      title="The color of a mark: the predicted relevance of this chunk to your question. Only the chunks that a search returned are rated, so the dots are gray."
+    >
+      <span>Relevance</span>
+      <span className="legend-count">0</span>
+      <i style={{ background: auroraGradient }} />
+      <span className="legend-count">1</span>
+    </span>
+  );
+}
+
 export function ScaleLegend({
   k,
   distribution,

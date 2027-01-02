@@ -2,7 +2,7 @@
 
 What the app does in detail, and the commands behind it. To start, see the [README](../README.md).
 
-- **The app:** [connect](#connect-your-data), [the page of a dataset](#the-page-of-a-dataset), [ask](#ask-a-question), [retrieved chunks](#retrieved-chunks), [your real database](#your-real-database), [recommended settings](#recommended-settings), [map quality](#map-quality), [made-up points](#made-up-points)
+- **The app:** [connect](#connect-your-data), [the page of a dataset](#the-page-of-a-dataset), [ask](#ask-a-question), [retrieved chunks](#retrieved-chunks), [relevance of the chunks](#relevance-of-the-chunks), [your real database](#your-real-database), [recommended settings](#recommended-settings), [map quality](#map-quality), [made-up points](#made-up-points)
 - **The commands:** [import](#import-vectors-with-a-command), [new vectors](#new-vectors-from-the-text-with-bge-m3), [question model](#check-the-model-for-questions), [index advice](#which-index-for-your-data)
 
 ## Connect your data
@@ -48,7 +48,7 @@ The model that made the dataset's vectors embeds the question, and the search us
 
 With BGE-M3, the first question takes longer, because the server checks and loads the 586 MB model: about 5 s when the file is in the disk cache, and up to 40 s when it is not; in one probe on the reference laptop, on about 3,000 vectors, later questions took 0.5 to 0.8 s, of which 45 to 77 ms made the vector, and the server used 1.3 GB of memory.
 
-With BGE-M3 the question goes only to your own server; with your own model it also goes to that model's address, and the page names that address first. It goes there again when you change a setting, and when the map is ready after you asked, because each of these searches again. The server does not store or log it. The key of your own model stays in the memory of the server, so after a restart the page asks for it again when a question fails.
+With BGE-M3 the question goes only to your own server; with your own model it also goes to that model's address, and the page names that address first. It goes there again when you change a setting, and when the map is ready after you asked, because each of these searches again. While [Relevance](#relevance-of-the-chunks) is on, it goes to Cloudflare too. The server does not store or log it. The key of your own model stays in the memory of the server, so after a restart the page asks for it again when a question fails.
 
 ## The numbers of a search
 
@@ -62,7 +62,38 @@ These numbers are no benchmark: the next query can have others. The [recommended
 
 Recall says how many results an approximate search lost, not what they were. The list **Retrieved chunks** starts with one sentence (how many of the nearest chunks were missed, and the rank of the best of them), lists the chunks exact search found with the missed ones marked, and lists the chunks that took their places. A click on a chunk opens its whole text. A chunk under the pointer gets a ring on the map, and a mark under the pointer lights up its chunk. For data without text, the list shows the ids. A weak HNSW graph can lose the best text for a question while it still returns ten texts, and nothing in its answer says so; raise `M`, `efConstruction` or `efSearch` and the text comes back.
 
-When BGE-M3 finds no text close to the question (best cosine similarity below 0.5), the page says that the texts may hold no answer: exact search still returns its ten nearest texts, their scores are close together, an approximate search loses more of them, and the loss costs little. The limit is a hint chosen in a probe, not a rule.
+When BGE-M3 finds no text close to the question (best cosine similarity below 0.5), the page says that the texts may hold no answer: exact search still returns its ten nearest texts, their scores are close together, an approximate search loses more of them, and the loss costs little. The limit is a hint chosen in a probe, not a rule. Once the chunks are rated, their [relevance](#relevance-of-the-chunks) says it instead.
+
+## Relevance of the chunks
+
+Recall counts the lost chunks. It does not say if a lost one mattered. **Relevance**, the last part of the settings, asks a second model, a reranker: [BGE Reranker Base](https://huggingface.co/BAAI/bge-reranker-base), which runs on [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/models/bge-reranker-base/). A vector search compares two vectors that were made apart; this model reads your question and one chunk together, and predicts how relevant the chunk is, from 0 to 1. It is off at first, and for every dataset again. It needs a typed question and data with text: a spot on the map has no words.
+
+**What leaves your computer.** While it is on, your question and the chunks that one of the two searches found go to `api.cloudflare.com`. After a change of a setting, your question goes there again, but only with the chunks that are new for it, and the page says how many were sent. Cloudflare [says](https://developers.cloudflare.com/workers-ai/platform/data-usage/) that it does not keep them after the answer and does not train models with them.
+
+**Your account.** You need an account ID and an API token:
+
+1. In the Cloudflare dashboard, open **Workers AI** and choose **Use REST API** ([Cloudflare's steps](https://developers.cloudflare.com/workers-ai/get-started/rest-api/)).
+2. Create a Workers AI API token there and copy it. A token that you make elsewhere needs the permissions *Workers AI - Read* and *Workers AI - Edit*.
+3. Copy the account ID from the same page.
+
+Type both on the page, where the server keeps them in memory until it ends, or set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` before you start it. Cloudflare bills in neurons, of which 10,000 are free each day; by its [price list](https://developers.cloudflare.com/workers-ai/platform/pricing/) (read on 2026-12-28), one question with 11 chunks of 500 tokens takes about 2.
+
+**What you see.**
+
+- Each chunk has its relevance next to its cosine similarity. A click on **Relevance** or **Cosine** sorts the list by it. Sorted by relevance, it is one list with the chunks of both searches.
+- A missed chunk with 0.50 or more is marked as **missed, relevant**. 0.50 is the middle of the scale: a choice, not a measured limit.
+- One or two sentences say what the loss means for this question, for example "HNSW missed the most relevant chunk (0.97). The best one that it returned has 0.41." When no chunk reaches 0.50, the page says that the texts may hold no answer.
+- **Color the map by relevance** gives the marks on the **Projection** the color of their relevance. Their shapes still say found, missed and approximate only. All other dots are gray then, because only found chunks are rated.
+
+What to know:
+
+- **It is a prediction, not the truth.** It changes no search result, no recall and no time.
+- **Only the found chunks are rated.** A relevant chunk that neither search returned stays unknown. A higher `K` shows more of them.
+- **The model was made for English and Chinese.** For a question or a text in another language, the numbers can be wrong.
+- **Of a long chunk, it reads only the start.** In a test on 2027-01-02, an answer at the start of a long text got 0.98, and the same answer after more than 1,200 other words got 0.00. Cloudflare does not say where it cuts. The makers' own example cuts question and chunk together at 512 tokens, which are about 400 English words.
+- When there is no answer, the page says why in Cloudflare's words, for example that the token is wrong or that the free amount of the day is used up. The search goes on working.
+
+See [how the number is made](methodology.md#predicted-relevance-of-chunks).
 
 ## Your real database
 
